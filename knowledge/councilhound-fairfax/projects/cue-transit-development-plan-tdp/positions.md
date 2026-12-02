@@ -6,9 +6,9 @@ description: Recorded member positions and unresolved questions on CUE Transit D
 resource: https://councilhound.net/topics/cue-transit-development-plan-tdp
 generated:
   by: councilhound-curator/claude-sonnet-4-6
-  at: '2026-06-02T00:00:00Z'
-timestamp: '2026-06-02'
-stale_after: '2026-09-22T23:00:00Z'
+  at: '2026-12-01T00:00:00Z'
+timestamp: '2026-12-01'
+stale_after: '2026-12-08T23:30:00Z'
 ---
 
 <!-- Curator-owned page: updated incrementally as new meetings land. Human edits are preserved. -->

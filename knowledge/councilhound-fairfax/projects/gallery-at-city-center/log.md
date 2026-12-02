@@ -35,3 +35,8 @@
 ## 2026-09-19
 
 - Meeting history updated through 2026-07-07.
+
+## 2026-12-02
+
+- Meeting history updated through 2026-10-26.
+- Added 2026-10-26 Planning Commission public hearing to Recent activity; added two new open questions raised by the hearing record; no member positions recorded (no minutes available). (curator: claude-sonnet-4-6, through 2026-10-26)

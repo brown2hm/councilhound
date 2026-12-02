@@ -2,13 +2,13 @@
 type: project-history
 title: CUE Transit Development Plan (TDP) — meeting history
 description: Dated record of every meeting action on CUE Transit Development Plan (TDP), through
-  2026-06-02.
+  2026-12-01.
 resource: https://councilhound.net/topics/cue-transit-development-plan-tdp
 generated:
   by: process:councilhound-okf
-  at: '2026-06-02T00:00:00Z'
-timestamp: '2026-06-02'
-stale_after: '2026-09-22T23:00:00Z'
+  at: '2026-12-01T00:00:00Z'
+timestamp: '2026-12-01'
+stale_after: '2026-12-08T23:30:00Z'
 ---
 
 <!-- Pipeline-owned page: regenerated from the meeting record. Edits here will be overwritten. -->
@@ -37,4 +37,11 @@ stale_after: '2026-09-22T23:00:00Z'
 **Agenda item 2a**: Discussion of a grant supplemental appropriation resolution in the amount of $1,815,512 for FY 2026 federal, state, local, and use of balance sheet funds for expenditures
 - Outcome: Budget Director Gwen Riddle presented the staff report on the $1,815,512 supplemental appropriation resolution. No Council action was taken at this work session.
 - [2a] $22,964 in Northern Virginia Transportation Commission (NVTC) funds were received for the CUE Bus Transit Development Plan Update to true-up funding needed to complete the project.
+- Status after: **in_progress**
+
+## 2026-12-01 — City Council Special Meeting & Work Session
+
+**Agenda item 4a**: CUE Transit Development Plan (TDP) Update
+- Outcome: Staff presented an update on the CUE Transit Development Plan. Discussion held; no vote taken.
+- [4a] Staff provided an update on the CUE Transit Development Plan during the work session; no action was taken.
 - Status after: **in_progress**

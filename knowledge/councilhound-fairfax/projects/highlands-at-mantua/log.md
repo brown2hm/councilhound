@@ -32,3 +32,8 @@
 ## 2026-09-19
 
 - Meeting history updated through 2026-07-27.
+
+## 2026-12-02
+
+- Meeting history updated through 2026-09-22.
+- Added 2026-09-22 City Council final approvals: unanimous Comp Plan amendment, 4-2 rezoning/GDP amendment and Certificate of Appropriateness (Hall and McQuillen opposed); recorded CoA conditions from transcript; updated open questions and member positions accordingly. (curator: claude-sonnet-4-6, through 2026-09-22)
