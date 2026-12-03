@@ -69,6 +69,22 @@ export function stripSection(body: string, heading: string): string {
   return body.replace(re, "").trim();
 }
 
+/** The bundle's history page is a chronological log, oldest meeting first.
+ * A reader opening it wants what just happened, so the page shows the
+ * newest meeting first. Only the order of the dated "## YYYY-MM-DD — …"
+ * sections changes; meetings on one date keep their order, and a body with
+ * any other h2 is left exactly as written. */
+export function newestFirst(body: string): string {
+  const parts = body.split(/^(?=## )/m);
+  const preamble = parts[0].startsWith("## ") ? "" : parts.shift() ?? "";
+  const dated = /^## (\d{4}-\d{2}-\d{2})\b/;
+  if (parts.length < 2 || !parts.every((part) => dated.test(part))) return body;
+  const sections = parts
+    .map((text, i) => ({ text: text.endsWith("\n") ? text : text + "\n", date: dated.exec(text)![1], i }))
+    .sort((a, b) => (a.date === b.date ? a.i - b.i : a.date < b.date ? 1 : -1));
+  return preamble + sections.map((x) => (x.text.endsWith("\n\n") ? x.text : x.text + "\n")).join("");
+}
+
 export const WIKI_PAGE_LABELS: Record<string, string> = {
   overview: "Overview",
   history: "Meeting history",
