@@ -32,3 +32,8 @@
 ## 2026-09-19
 
 - Meeting history updated through 2026-07-27.
+
+## 2026-12-02
+
+- Meeting history updated through 2026-09-22.
+- Added 2026-09-22 City Council final approvals: unanimous Comprehensive Plan Amendment, 4-2 Rezoning/GDP Amendment and Certificate of Appropriateness (Hall and McQuillen opposed); recorded member positions and resolved no new open questions. (curator: claude-sonnet-4-6, through 2026-09-22)

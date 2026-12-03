@@ -20,3 +20,8 @@
 ## 2026-09-19
 
 - Meeting history updated through 2026-06-02.
+
+## 2026-12-02
+
+- Meeting history updated through 2026-12-01.
+- Added 2026-12-01 City Council Special Meeting & Work Session staff update on the TDP to overview; no new member positions or resolved open questions to record. (curator: claude-sonnet-4-6, through 2026-12-01)

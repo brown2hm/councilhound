@@ -1,13 +1,13 @@
 ---
 type: project-history
 title: Courthouse Plaza — meeting history
-description: Dated record of every meeting action on Courthouse Plaza, through 2026-07-28.
+description: Dated record of every meeting action on Courthouse Plaza, through 2026-12-01.
 resource: https://councilhound.net/development/Courthouse-Plaza
 generated:
   by: process:councilhound-okf
-  at: '2026-07-28T00:00:00Z'
-timestamp: '2026-07-28'
-stale_after: '2026-09-22T23:00:00Z'
+  at: '2026-12-01T00:00:00Z'
+timestamp: '2026-12-01'
+stale_after: '2026-12-07T23:30:00Z'
 ---
 
 <!-- Pipeline-owned page: regenerated from the meeting record. Edits here will be overwritten. -->
@@ -169,3 +169,19 @@ stale_after: '2026-09-22T23:00:00Z'
 - Outcome: Post-submission work session held; no council action taken.
 - [11b] The Combined Courthouse LLC redevelopment at Courthouse Plaza was discussed in a post-submission work session; public comment during the initial comment period also referenced this proposal.
 - Status after: **in_progress**
+
+## 2026-10-26 — Planning Commission Regular Meeting
+
+**Agenda item 5a**: Courthouse Plaza – Public Hearing (10300 Willard Way and 3922 Blenheim Boulevard) ([watch the moment](https://fairfax.granicus.com/MediaPlayer.php?view_id=13&clip_id=4693&starttime=129&entrytime=129))
+- Outcome: Scheduled per agenda; no minutes or actions report available.
+- [5a] A public hearing was scheduled for the phased redevelopment of Courthouse Plaza Shopping Center, proposing two upper-story residential mixed-use buildings with first-floor retail, structured parking, expanded open space, and an expanded street network on approximately 10.34 acres across two phases.
+
+## 2026-12-01 — City Council Special Meeting & Work Session
+
+**Agenda item 9**: Public hearing and Council action on a request from Combined Courthouse, LLC on the redevelopment of 10300 Willard Way and 3922 Blenheim Boulevard (Z-26-00137 and SE-26-00138) ([watch the moment](https://fairfax.granicus.com/MediaPlayer.php?view_id=13&clip_id=4726&starttime=14923&entrytime=14923))
+- Outcome: Three motions each approved 4-3 (Councilmembers Hall, McQuillen, and Peterson opposed): (1) rezoning Z-26-00137 from CR/CG with proffers to PD-M Planned Development Mixed Use; (2) special exception SE-26-00138 to allow height greater than 48 feet; (3) Certificate of Appropriateness. All subject to conformance with the Master Development Plan and Commitments.
+- Vote (passed): Approve rezoning application Z-26-00137 to rezone 10300 Willard Way and 3922 Blenheim Boulevard from CR/CG with proffers to PD-M Planned Development Mixed Use, retaining the transition overlay district, in compliance with the Master Development Plan and Commitments. — Amos: yes, Bates: yes, Hall: no, Hardy-Chandler: yes, McQuillen: no, Peterson: no, Read: yes
+- Vote (passed): Adopt a resolution to approve special exception SE-26-00138 to allow height greater than 48 feet at Courthouse Plaza (10300 Willard Way and 3922 Blenheim Boulevard), with development in conformance with the Master Development Plan and Commitments. — Amos: yes, Bates: yes, Hall: no, Hardy-Chandler: yes, McQuillen: no, Peterson: no, Read: yes
+- Vote (passed): Approve Certificate of Appropriateness for Courthouse Plaza (10300 Willard Way and 3922 Blenheim Boulevard), with modifications in general conformance with plans received September 2026 and recommended by the Board of Architectural Review on September 16, 2026, subject to conditions. — Amos: yes, Bates: yes, Hall: no, Hardy-Chandler: yes, McQuillen: no, Peterson: no, Read: yes
+- [9] Council approved 4-3 the rezoning, special exception, and Certificate of Appropriateness for the redevelopment of Courthouse Plaza at 10300 Willard Way and 3922 Blenheim Boulevard.
+- Status after: **approved**

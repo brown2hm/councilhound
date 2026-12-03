@@ -4,9 +4,8 @@ title: The Mosby Building 10560 Main Street
 description: The potential applicant is proposing to convert an existing 7-story office building
   to mixed-use with 107 multifamily units on upper floors and ground floor non-residential
   uses and "live/work units" on approximately 3.25 acres.
-resource: https://councilhound.net/development/The-Mosby-Building-10560-Main-Street
+resource: https://councilhound.net/topics/mosby-building-10560-main-street
 tags:
-- private-development
 - pre-application
 generated:
   by: process:councilhound-okf

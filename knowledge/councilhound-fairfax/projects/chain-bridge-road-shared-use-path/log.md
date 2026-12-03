@@ -22,3 +22,8 @@
 ## 2026-09-19
 
 - Pipeline refresh.
+
+## 2026-12-02
+
+- Meeting history updated through 2026-11-10.
+- Added open question about public comments following the 2026-11-10 City Council public hearing on the 60% design plans, at which no speakers came forward and no Council action was taken. (curator: claude-sonnet-4-6, through 2026-11-10)
