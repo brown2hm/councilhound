@@ -5,7 +5,7 @@ import Markdown from "@/components/Markdown";
 import WikiTrustBadges from "@/components/WikiTrust";
 import { api, formatDate } from "@/lib/api";
 import { requireRecord } from "@/lib/not-found";
-import { resolveBody, WIKI_PAGE_LABELS } from "@/lib/wiki";
+import { newestFirst, resolveBody, WIKI_PAGE_LABELS } from "@/lib/wiki";
 
 export const dynamic = "force-dynamic";
 
@@ -82,7 +82,7 @@ export default async function TopicWikiPage({
           </div>
           <div className="text-[14px] leading-[1.6]">
             {/* no impact page without a city record, so no metrics to resolve */}
-            <Markdown>{resolveBody(p.body, new Map(), wiki.entity_slug, null)}</Markdown>
+            <Markdown>{resolveBody(p.page === "history" ? newestFirst(p.body) : p.body, new Map(), wiki.entity_slug, null)}</Markdown>
           </div>
         </section>
       ))}
