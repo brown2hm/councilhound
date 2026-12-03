@@ -667,7 +667,10 @@ export interface MapLocation {
 
 export interface SearchResult {
   kind: "transcript" | "agenda_item";
-  match: "keyword" | "semantic";
+  /** "topic": an agenda item filed under a tracked topic whose name matches,
+   * whether or not the item's own text contains the words */
+  match: "keyword" | "semantic" | "topic";
+  topic?: { slug: string; name: string } | null;
   meeting_id: number;
   meeting_title: string;
   body: string;
