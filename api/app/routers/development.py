@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from councilhound.db.models import CityProject, Entity, ProjectEvaluation, WikiPage
 
 from app.db import db_session
+from app.decisions import council_decision
 from app.wiki import entity_has_wiki, wiki_payload
 
 router = APIRouter()
@@ -323,6 +324,7 @@ def get_project(slug: str, session: Session = Depends(db_session)):
         "project_type": row.project_type,
         "division": row.division,
         "official_status": row.official_status,
+        "council_decision": council_decision(session, row.entity_id, row.official_status),
         "description": row.description,
         "requests": row.requests,
         "address": row.address,
