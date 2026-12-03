@@ -21,6 +21,7 @@ from councilhound.changes import recent_changes as compute_recent_changes, statu
 from councilhound.notify import SITE_BASE_URL
 
 from app.db import db_session
+from app.decisions import council_decision
 from app.links import clip_link
 from app.ratelimit import check_geocode_rate
 from app.wiki import entity_has_wiki, wiki_payload
@@ -517,6 +518,7 @@ def _city_record(session: Session, entity: Entity) -> dict | None:
         "project_type": row.project_type,
         "division": row.division,
         "official_status": row.official_status,
+        "council_decision": council_decision(session, entity.id, row.official_status),
         "description": row.description,
         "requests": row.requests,
         "address": row.address,
