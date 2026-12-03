@@ -22,6 +22,21 @@ const VIRIDIS: [number, number, number][] = [
   [31, 158, 137], [53, 183, 121], [109, 205, 89], [180, 222, 44], [253, 231, 37],
 ];
 
+
+/** The quiet street map under every impact layer: OpenStreetMap's standard
+ * tiles, greyed and lightened in CSS (.basemap-muted) so the heat colours
+ * carry the map. These were CARTO's light_all tiles until CARTO began
+ * answering keyless requests with an "API KEY REQUIRED" placeholder. */
+function Basemap() {
+  return (
+    <TileLayer
+      className="basemap-muted"
+      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+    />
+  );
+}
+
 function viridis(t: number): string {
   const x = Math.min(Math.max(t, 0), 1) * (VIRIDIS.length - 1);
   const i = Math.min(Math.floor(x), VIRIDIS.length - 2);
@@ -458,10 +473,7 @@ function BikeMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           <LayersControl.Overlay checked name="Bike-in capture (heatmap)">
             <LayerGroup>
@@ -579,10 +591,7 @@ function CorridorMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           {heat.length > 0 && (
             <LayersControl.Overlay checked name="New bike spending (heatmap)">
@@ -663,10 +672,7 @@ function TrailMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           {heat.length > 0 && (
             <LayersControl.Overlay checked name="Trail-user spending (heatmap)">
@@ -774,10 +780,7 @@ function CaptureMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           <LayersControl.Overlay checked name="Spending captured (heatmap)">
             <LayerGroup>
@@ -849,10 +852,7 @@ function WalkMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           {hasWalkIn && (
             <LayersControl.Overlay checked name="Walk-in capture (heatmap)">
