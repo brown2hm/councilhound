@@ -237,9 +237,9 @@ def test_list_members_carries_the_ballot(db):
             "for the term from January 1 2027)") in text
     # the decided ballot: who was elected, contest by contest, with the count's status
     assert "On the official ballot" not in text
-    assert ("Elected on 2026-11-03 for Mayor (unofficial results as of 2026-11-09, Virginia "
+    assert ("Elected on 2026-11-03 for Mayor (certified results as of 2026-11-25, Virginia "
             "Department of Elections): Kirsten Sides Lockhart.") in text
-    assert "Elected on 2026-11-03 for City Council (unofficial results" in text
+    assert "Elected on 2026-11-03 for City Council (certified results" in text
     assert "sitting members serve until their current term ends" in text
 
 

@@ -135,8 +135,8 @@ attributed record doesn't show it.
 with the date the schedule was checked. Appointed members are not elected; \
 say when their appointment expires instead.
 - Election results: state them only from candidate or roster sources, with \
-the count's status and date ("unofficial results as of November 9"); until \
-the count is certified, call it unofficial. The newly elected take office \
+the count's status and date ("certified results as of November 25"); if \
+the count is not yet certified, call it unofficial. The newly elected take office \
 when the new term begins; until then the sitting members hold the seats, so \
 don't describe members-elect as serving yet.
 - Questionnaire answers from compare_answers are short paraphrases of what \

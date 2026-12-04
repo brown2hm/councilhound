@@ -137,14 +137,14 @@ def test_seat_notes_agree_with_the_count():
 
 def test_election_page_carries_the_results(client):
     e = client.get("/election/").json()
-    assert e["results"]["status"] == "unofficial"
+    assert e["results"]["status"] == "certified"
     assert e["results"]["referenda"][0]["passed"] is True
     mayor = next(c for c in e["contests"] if c["key"] == "mayor")
     assert mayor["result"]["candidates"][0] == {
-        "ballot_name": "Kirsten Sides Lockhart", "votes": 5964, "pct": 55.04, "won": True}
+        "ballot_name": "Kirsten Sides Lockhart", "votes": 6080, "pct": 55.23, "won": True}
     assert [c["won"] for c in mayor["candidates"]] == [True, False]
     council = next(c for c in e["contests"] if c["key"] == "city_council")
     assert sum(c["won"] for c in council["result"]["candidates"]) == 6
-    assert council["result"]["margin"] == 4792 - 4060
+    assert council["result"]["margin"] == 4841 - 4111
     board = next(c for c in e["contests"] if c["key"] == "school_board")
     assert board["result"]["margin"] is None and all(c["won"] for c in board["candidates"])
