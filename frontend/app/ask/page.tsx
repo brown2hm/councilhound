@@ -149,8 +149,9 @@ interface Turn {
 
 /** One answer: the reasoning with its topic and member cards, and its
  * sources beside it. Each turn numbers its sources from 1, so anchors carry
- * the turn. */
-function Answer({ result, turn }: { result: AskResponse; turn: number }) {
+ * the turn. Only the latest answer keeps its sources open; an earlier one
+ * folds them to a single line the reader can reopen. */
+function Answer({ result, turn, latest }: { result: AskResponse; turn: number; latest: boolean }) {
   const indexes = new Set(result.citations.map((c) => c.index));
   // dated sources in date order, then the undated records (rosters, member summaries)
   const sources = [...result.citations].sort(
@@ -163,6 +164,9 @@ function Answer({ result, turn }: { result: AskResponse; turn: number }) {
   const members = result.members ?? [];
   const [showAll, setShowAll] = useState(false);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
+  // the reader's own choice wins over the default for the turn's place in the thread
+  const [opened, setOpened] = useState<boolean | null>(null);
+  const open = opened ?? latest;
 
   // a citation number whose source is folded away opens the list first,
   // then jumps once the row is on the page
@@ -172,6 +176,7 @@ function Answer({ result, turn }: { result: AskResponse; turn: number }) {
     const row = id ? document.getElementById(id) : null;
     if (!id || !row || row.offsetParent !== null) return;
     e.preventDefault();
+    setOpened(true);
     setShowAll(true);
     setJumpTo(id);
   }
@@ -262,57 +267,84 @@ function Answer({ result, turn }: { result: AskResponse; turn: number }) {
       </div>
 
       {/* on wide screens the list keeps to the viewport and scrolls on its own, so a
-          long one doesn't push the follow-up box far below the answer */}
-      <aside className="min-w-0 lg:sticky lg:top-6 lg:flex lg:max-h-[calc(100dvh-3rem)] lg:flex-col lg:self-start">
+          long one doesn't push the next question far below the answer */}
+      <aside className={`min-w-0 lg:self-start ${open ? "lg:sticky lg:top-6 lg:flex lg:max-h-[calc(100dvh-3rem)] lg:flex-col" : ""}`}>
         <div className="mb-0.5 flex items-baseline justify-between gap-3">
-          <h2 className="text-base font-semibold">Sources</h2>
-          <span className="text-[12px] text-muted">{sources.length}, in date order</span>
+          <h3 className="text-base font-semibold">Sources</h3>
+          {latest ? (
+            <span className="text-[12px] text-muted">{sources.length}, in date order</span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setOpened(!open)}
+              aria-expanded={open}
+              aria-controls={`sources-${turn}`}
+              className="text-[13px] font-semibold text-muted underline underline-offset-2 hover:text-ink"
+            >
+              {open ? "Hide" : `Show ${sources.length === 1 ? "the 1 source" : `all ${sources.length} sources`}`}
+            </button>
+          )}
         </div>
-        <p className="mb-1 text-[12px] text-muted">
-          Click a number in the answer to jump to it.
-          {missing > 0 && ` ${missing} cited source${missing === 1 ? " was" : "s were"} not returned and stay unlinked.`}
-        </p>
-        <ul className="lg:-mr-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-3 lg:[scrollbar-width:thin]">
-          {sources.map((c, i) => (
-            <SourceRow key={c.index} c={c} turn={turn} folded={!showAll && i >= SOURCES_PREVIEW} />
-          ))}
-          {sources.length === 0 && <li className="border-t border-hairline py-3 text-sm text-muted">No sources were returned for this answer.</li>}
-        </ul>
-        {sources.length > SOURCES_PREVIEW && (
-          <button
-            type="button"
-            onClick={() => setShowAll((v) => !v)}
-            aria-expanded={showAll}
-            className="mt-1 w-full border-t border-hairline pt-2.5 text-left text-[13px] font-semibold text-muted underline underline-offset-2 hover:text-ink lg:hidden"
-          >
-            {showAll ? "Show fewer sources" : `Show all ${sources.length} sources`}
-          </button>
-        )}
+        {/* folded rows stay in the page so a citation number can still find its source */}
+        <div id={`sources-${turn}`} className={open ? "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" : "hidden"}>
+          <p className="mb-1 text-[12px] text-muted">
+            Click a number in the answer to jump to it.
+            {missing > 0 && ` ${missing} cited source${missing === 1 ? " was" : "s were"} not returned and stay unlinked.`}
+          </p>
+          <ul className="lg:-mr-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-3 lg:[scrollbar-width:thin]">
+            {sources.map((c, i) => (
+              <SourceRow key={c.index} c={c} turn={turn} folded={!showAll && i >= SOURCES_PREVIEW} />
+            ))}
+            {sources.length === 0 && <li className="border-t border-hairline py-3 text-sm text-muted">No sources were returned for this answer.</li>}
+          </ul>
+          {sources.length > SOURCES_PREVIEW && (
+            <button
+              type="button"
+              onClick={() => setShowAll((v) => !v)}
+              aria-expanded={showAll}
+              className="mt-1 w-full border-t border-hairline pt-2.5 text-left text-[13px] font-semibold text-muted underline underline-offset-2 hover:text-ink lg:hidden"
+            >
+              {showAll ? "Show fewer sources" : `Show all ${sources.length} sources`}
+            </button>
+          )}
+        </div>
       </aside>
+    </div>
+  );
+}
+
+/** A question as its own turn in the thread, set over the answer column. */
+function Asked({ question, id }: { question: string; id?: string }) {
+  return (
+    <div id={id} className="mb-5 flex scroll-mt-24 justify-end lg:pr-[456px]">
+      <h2 className="max-w-[min(100%,620px)] rounded-2xl rounded-br-md bg-card px-4 py-2.5 text-base font-medium leading-[1.4] text-ink">
+        <span className="sr-only">You asked: </span>
+        {question}
+      </h2>
     </div>
   );
 }
 
 function AskInner() {
   const searchParams = useSearchParams();
-  const [question, setQuestion] = useState(searchParams.get("q") ?? "");
-  const [followUp, setFollowUp] = useState("");
+  const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
-  // the question in flight, and whether it continues the conversation
-  const [pending, setPending] = useState<{ question: string; followUp: boolean } | null>(null);
+  // the question in flight
+  const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [steps, setSteps] = useState<string[]>([]);
   const autoSubmitted = useRef(false);
-  const pendingRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const loading = pending !== null;
 
-  async function submit(q: string, asFollowUp = false) {
-    if (!q.trim() || loading) return;
-    const earlier = asFollowUp ? turns : [];
-    setPending({ question: q, followUp: asFollowUp });
+  // one box takes the first question and every follow-up
+  async function submit(q: string) {
+    if (q.trim().length < 3 || loading) return;
+    const earlier = turns;
+    setPending(q);
+    setDraft("");
     setError(null);
     setSteps([]);
-    if (!asFollowUp) setTurns([]);
     try {
       // newline-delimited JSON: a line per lookup the hound makes, then the answer
       const resp = await fetch(`${API}/ask/stream`, {
@@ -356,12 +388,22 @@ function AskInner() {
       if (!answer) throw new Error("The answer was cut off. Try again in a minute.");
       const result: AskResponse = answer;
       setTurns([...earlier, { question: q, result }]);
-      if (asFollowUp) setFollowUp("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
+      // hand the question back so it can be sent again, unless a new one was started
+      setDraft((d) => d || q);
     } finally {
       setPending(null);
     }
+  }
+
+  function startOver() {
+    setTurns([]);
+    setError(null);
+    setDraft("");
+    // drop ?q= so a reload doesn't ask the first question again
+    window.history.replaceState(null, "", "/ask");
+    inputRef.current?.focus();
   }
 
   useEffect(() => {
@@ -373,15 +415,24 @@ function AskInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // bring a follow-up's progress into view as it starts
+  // a follow-up, and then its answer, start at the top of the window
   useEffect(() => {
-    if (pending?.followUp) pendingRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [pending]);
+    const id = pending !== null ? (turns.length > 0 ? "asked-pending" : null) : turns.length > 1 ? `asked-${turns.length - 1}` : null;
+    if (id) document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [pending, turns.length]);
+
+  // when an answer lands the box is ready for the next question; not on touch
+  // screens, where focus would raise the keyboard over the answer
+  useEffect(() => {
+    if (turns.length > 0 && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
+  }, [turns.length]);
+
+  const inThread = turns.length > 0 || loading;
 
   // one live region for both states so a screen reader is told the answer
   // is being fetched, and told when it fails
   const status = (
-    <div role="status" aria-live="polite" ref={pendingRef} className="mt-4 scroll-mb-24">
+    <div role="status" aria-live="polite" className={inThread ? "lg:pr-[456px]" : "mt-4"}>
       {loading && (
         <div className="text-sm text-muted">
           <div className="flex items-center gap-2.5">
@@ -402,58 +453,59 @@ function AskInner() {
       {error && <p className="text-sm text-tint-rust-text">{error}</p>}
     </div>
   );
-  const inThread = turns.length > 0 || pending?.followUp;
   // only the latest answer's suggestions: earlier ones have been moved past
   const suggestions = turns.at(-1)?.result.follow_ups ?? [];
   // an answer drawing on candidate sources points to the full ballot guide
   const aboutElection =
     electionAheadNow() && (turns.at(-1)?.result.citations ?? []).some((c) => c.kind === "candidate");
 
-  const form = (
-    <>
-      <div className="mb-2 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <Image src="/brand/hound.png" alt="" width={34} height={30} className="h-[30px] w-auto" />
-        <h1 className="text-lg font-semibold tracking-[-0.3px]">Ask the hound</h1>
-        <span className="text-[13px] text-muted">Answers only from the public record, with sources you can check.</span>
-      </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit(question);
-        }}
-        className="flex items-center gap-2 rounded-[14px] border border-ink bg-white p-1.5 pl-4"
+  const heading = (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+      <Image src="/brand/hound.png" alt="" width={34} height={30} className="h-[30px] w-auto" />
+      <h1 className="text-lg font-semibold tracking-[-0.3px]">Ask the hound</h1>
+      <span className="text-[13px] text-muted">Answers only from the public record, with sources you can check.</span>
+    </div>
+  );
+
+  const composer = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit(draft);
+      }}
+      className="flex items-center gap-2 rounded-[14px] border border-ink bg-white p-1.5 pl-4"
+    >
+      <input
+        ref={inputRef}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder={
+          inThread ? "Ask a follow-up — “How did each member vote?”" : "What has the council decided about affordable housing this year?"
+        }
+        aria-label={inThread ? "Your follow-up question" : "Your question"}
+        className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-soft"
+      />
+      <button
+        disabled={loading || draft.trim().length < 3}
+        className="shrink-0 rounded-[9px] bg-ink px-[18px] py-2.5 text-sm font-semibold leading-none text-white hover:bg-ink-active disabled:opacity-60"
       >
-        <input
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          placeholder="What has the council decided about affordable housing this year?"
-          aria-label="Your question"
-          className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-soft"
-        />
-        <button
-          disabled={loading}
-          className="shrink-0 rounded-[9px] bg-ink px-[18px] py-2.5 text-sm font-semibold leading-none text-white hover:bg-ink-active disabled:opacity-60"
-        >
-          {loading && !pending?.followUp ? "Searching…" : inThread ? "Start over" : "Ask"}
-        </button>
-      </form>
-      {!inThread && status}
-    </>
+        {loading ? "Searching…" : "Ask"}
+      </button>
+    </form>
   );
 
   if (!inThread) {
     return (
       <div className="mx-auto max-w-[760px] px-4 pb-16 pt-12 sm:px-8">
-        {form}
-        {!loading && !error && (
+        <div className="mb-2">{heading}</div>
+        {composer}
+        {status}
+        {!error && (
           <div className="mt-5 flex flex-wrap gap-2">
             {starters().map((s) => (
               <button
                 key={s}
-                onClick={() => {
-                  setQuestion(s);
-                  submit(s);
-                }}
+                onClick={() => submit(s)}
                 className="rounded-full bg-card px-4 py-2 text-sm font-medium text-body hover:bg-strong"
               >
                 {s}
@@ -466,78 +518,76 @@ function AskInner() {
   }
 
   return (
-    <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-10 sm:px-8">
-      {form}
+    <div className="mx-auto max-w-[1280px] px-4 pt-10 sm:px-8">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        {heading}
+        <button
+          type="button"
+          onClick={startOver}
+          disabled={loading}
+          className="rounded-xl border border-hairline bg-canvas px-3.5 py-1.5 text-[13px] font-semibold hover:border-ink disabled:opacity-60"
+        >
+          New question
+        </button>
+      </div>
+
       {turns.map((t, i) => (
         <section key={i} aria-label={`Answer to: ${t.question}`} className={i === 0 ? "mt-7" : "mt-10 border-t border-hairline pt-8"}>
-          {i > 0 && (
-            <div className="mb-3 text-[11px] font-semibold uppercase tracking-[1px] text-muted">
-              Follow-up
-              <p className="mt-1 text-lg font-semibold normal-case tracking-[-0.2px] text-ink">{t.question}</p>
-            </div>
-          )}
-          <Answer result={t.result} turn={i} />
+          <Asked question={t.question} id={`asked-${i}`} />
+          <Answer result={t.result} turn={i} latest={i === turns.length - 1 && !loading} />
         </section>
       ))}
 
-      <div className="mt-10 max-w-[760px] border-t border-hairline pt-6">
-        {!loading && (suggestions.length > 0 || aboutElection) && (
-          <div className="mb-3">
-            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[1px] text-muted">Ask next</div>
-            <div className="flex flex-wrap gap-2">
-              {aboutElection && (
-                <Link
-                  href="/election"
-                  className="rounded-full bg-forest-deep px-4 py-2 text-left text-sm font-semibold text-white hover:bg-forest"
-                >
-                  Compare every candidate side by side on the election page →
-                </Link>
-              )}
-              {suggestions.map((s) => (
-                <button
-                  key={s}
-                  onClick={() => submit(s, true)}
-                  className="rounded-full bg-card px-4 py-2 text-left text-sm font-medium text-body hover:bg-strong"
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
+      <div className={turns.length === 0 ? "mt-7" : loading ? "mt-10 border-t border-hairline pt-8" : "mt-6"}>
+        {/* tall enough while searching that the new question can reach the top of the window */}
+        {pending !== null && (
+          <div className={turns.length > 0 ? "min-h-[70dvh]" : ""}>
+            <Asked question={pending} id="asked-pending" />
+            {status}
           </div>
         )}
-        {pending?.followUp ? (
-          <div className="mb-3 text-[11px] font-semibold uppercase tracking-[1px] text-muted">
-            Follow-up
-            <p className="mt-1 text-lg font-semibold normal-case tracking-[-0.2px] text-ink">{pending.question}</p>
-          </div>
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit(followUp, true);
-            }}
-            className="flex items-center gap-2 rounded-[14px] border border-hairline bg-white p-1.5 pl-4 focus-within:border-ink"
-          >
-            <input
-              value={followUp}
-              onChange={(e) => setFollowUp(e.target.value)}
-              placeholder="Ask a follow-up — “How did each member vote?”"
-              aria-label="Your follow-up question"
-              className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-soft"
-            />
-            <button
-              disabled={loading || followUp.trim().length < 3}
-              className="shrink-0 rounded-[9px] bg-ink px-[18px] py-2.5 text-sm font-semibold leading-none text-white hover:bg-ink-active disabled:opacity-60"
-            >
-              Follow up
-            </button>
-          </form>
-        )}
-        {status}
-        <p className="mt-6 text-[12px] text-muted">
+        {pending === null && status}
+      </div>
+
+      {turns.length > 0 && (
+        <p className="mt-8 text-[12px] text-muted lg:pr-[456px]">
           Summaries are machine-generated from the meeting record. Check the source before relying on a detail.
           {turns.length > HISTORY_TURNS && ` Follow-ups draw on the last ${HISTORY_TURNS} answers.`}
         </p>
+      )}
+
+      {!loading && (suggestions.length > 0 || aboutElection) && (
+        <div className="mt-6 lg:pr-[456px]">
+          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[1px] text-muted">Ask next</div>
+          <div className="flex flex-wrap gap-2">
+            {aboutElection && (
+              <Link
+                href="/election"
+                className="rounded-full bg-forest-deep px-4 py-2 text-left text-sm font-semibold text-white hover:bg-forest"
+              >
+                Compare every candidate side by side on the election page →
+              </Link>
+            )}
+            {suggestions.map((s) => (
+              <button
+                key={s}
+                onClick={() => submit(s)}
+                className="rounded-full bg-card px-4 py-2 text-left text-sm font-medium text-body hover:bg-strong"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* the box stays at the foot of the window, over the answer column only,
+          so the sources beside it are never covered */}
+      <div className="pointer-events-none sticky bottom-0 z-10 lg:pr-[456px]">
+        <div className="h-6 bg-gradient-to-t from-canvas to-transparent" />
+        <div className="pointer-events-auto bg-canvas pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {composer}
+        </div>
       </div>
     </div>
   );
