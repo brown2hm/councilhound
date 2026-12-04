@@ -9,6 +9,7 @@ import {
   formatDate,
   PUBLIC_API_URL,
   type ChangesResponse,
+  type DissentQuote,
   type EntityChange,
   type HotTopic,
   type HotTopicsResponse,
@@ -16,6 +17,7 @@ import {
   type UpcomingAgendaTopic,
   type UpcomingDetail,
   type UpcomingEvent,
+  type VoteInfo,
 } from "@/lib/api";
 import { voteShape } from "@/lib/briefing";
 import { electionAhead, electionInNews } from "@/lib/election";
@@ -37,6 +39,10 @@ interface Decision {
   text: string;
   meetingId: number;
   label: string | null; // the agenda item's label, to tie status moves to their vote
+  otherTallies: string[]; // the item's other motions, when it took more than one vote
+  tieBroken?: boolean; // members split evenly; it carried on the presiding officer's vote
+  said?: DissentQuote | null; // a dissenter's own sentence, with the moment it was said
+  watchUrl?: string | null; // where the item starts in the recording
 }
 
 const TINTS: Record<string, string> = {
@@ -56,7 +62,9 @@ function deriveDecisions(details: MeetingDetail[]): Decision[] {
       if (/\b(minutes|remote participation|adoption of (the )?agenda|adjourn)\b/i.test(item.title)) {
         continue;
       }
-      const vote = item.votes[0];
+      // an item can take several motions; the closest one is the news
+      const noes = (v: VoteInfo) => Object.values(v.vote_breakdown ?? {}).filter((c) => c === "no").length;
+      const vote = item.votes.reduce<VoteInfo | undefined>((best, v) => (!best || noes(v) > noes(best) ? v : best), undefined);
       const text = item.outcome ?? vote?.description ?? "";
       if (vote) {
         const shape = voteShape(vote, item.outcome);
@@ -85,6 +93,13 @@ function deriveDecisions(details: MeetingDetail[]): Decision[] {
           text,
           meetingId: m.id,
           label: item.label ?? null,
+          otherTallies: item.votes
+            .filter((v) => v !== vote)
+            .map((v) => voteShape(v, null).tally)
+            .filter(Boolean),
+          tieBroken: shape.tieBroken,
+          said: item.dissent_quote ?? null,
+          watchUrl: item.watch_url,
         });
       } else if (item.outcome && /recommend/i.test(item.outcome) && m.body === "planning_commission") {
         decisions.push({
@@ -99,6 +114,7 @@ function deriveDecisions(details: MeetingDetail[]): Decision[] {
           text: item.outcome,
           meetingId: m.id,
           label: item.label ?? null,
+          otherTallies: [],
         });
       }
     }
@@ -218,6 +234,7 @@ interface Lede {
   eyebrow: string;
   headline: React.ReactNode;
   quote?: string; // the agenda's own words
+  said?: { text: string; speaker: string; slug: string | null; href: string | null; at: string }; // a member's own words
   meta: React.ReactNode;
 }
 
@@ -284,25 +301,56 @@ function hearingLede(entry: DocketEntry, today: string): Lede {
   };
 }
 
+// "Public hearing and Council action on proposed amendments to X" is the
+// agenda's phrasing; the news is the amendments to X.
+const plainTitle = (title: string) =>
+  title
+    .replace(/^(public hearing|council action|consideration|discussion)( and (council )?(action|consideration))?( on| of)? (the )?(proposed )?/i, "")
+    .replace(/^./, (c) => c.toLowerCase());
+
+const clock = (seconds: number) => {
+  const s = Math.floor(seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${m}:${String(s % 60).padStart(2, "0")}`;
+};
+
 function contestedLede(d: Decision): Lede {
   const who = BODY_LABELS[d.body] ?? d.body;
   const verb = d.badge === "FAILED" ? "rejected" : `split ${d.tally || ""} on`.replace("  ", " ");
+  const others = d.otherTallies.length
+    ? ` ${d.otherTallies.length === 1 ? "A second motion on the item went" : "Other motions on the item went"} ${d.otherTallies.join(", ")}.`
+    : "";
   return {
     eyebrow: `${d.badge === "FAILED" ? "Failed vote" : "Split vote"} · ${who} · ${fmtShort(d.date)}`,
     headline: (
       <>
         {who} {verb}{" "}
         <Link href={`/meetings/${d.meetingId}`} className="underline decoration-mint/60 decoration-2 underline-offset-[6px] hover:decoration-mint">
-          {clip(d.title, 120)}
+          {clip(plainTitle(d.title), 120)}
         </Link>
         .
       </>
     ),
-    quote: d.text ? clip(d.text, 220) : undefined,
+    // the dissenter's own words lead when the transcript has them
+    said: d.said
+      ? { text: d.said.text, speaker: d.said.speaker, slug: d.said.slug, href: d.said.watch_url, at: clock(d.said.start_seconds) }
+      : undefined,
+    quote: !d.said && d.text ? clip(d.text, 220) : undefined,
     meta: (
       <>
-        {d.dissent.length > 0 && <>Voting no: {d.dissent.join(", ")}. </>}
-        <Link href={`/meetings/${d.meetingId}`} className="underline underline-offset-2 hover:text-white">
+        {d.dissent.length > 0 && <>Voting no: {d.dissent.join(", ")}.</>}
+        {d.tieBroken && (d.body === "city_council" ? " The Mayor broke the tie." : " It carried on a tie-breaking vote.")}
+        {others}{" "}
+        {!d.said && d.watchUrl && (
+          <>
+            <a href={d.watchUrl} className="underline underline-offset-2 hover:text-ink">
+              watch the item
+            </a>
+            {" · "}
+          </>
+        )}
+        <Link href={`/meetings/${d.meetingId}`} className="underline underline-offset-2 hover:text-ink">
           the full meeting
         </Link>
       </>
@@ -472,6 +520,29 @@ function LedeBlock({ lede }: { lede: Lede }) {
       <h1 className="max-w-[860px] font-display text-[16px] font-medium leading-snug text-ink [text-wrap:balance] sm:text-[17px]">
         {lede.headline}
       </h1>
+      {lede.said && (
+        <figure className="mt-2 max-w-[760px] border-l-2 border-ochre pl-3">
+          <blockquote className="font-display text-[15px] leading-snug text-ink">“{lede.said.text}”</blockquote>
+          <figcaption className="mt-1 text-[12px] text-muted">
+            {lede.said.slug ? (
+              <Link href={`/members/${lede.said.slug}`} className="font-semibold text-body underline-offset-2 hover:underline">
+                {lede.said.speaker}
+              </Link>
+            ) : (
+              <span className="font-semibold text-body">{lede.said.speaker}</span>
+            )}
+            , who voted no
+            {lede.said.href && (
+              <>
+                {" · "}
+                <a href={lede.said.href} className="font-semibold text-body underline underline-offset-2 hover:text-ink">
+                  ▶ Watch this moment ({lede.said.at})
+                </a>
+              </>
+            )}
+          </figcaption>
+        </figure>
+      )}
       {lede.quote && (
         <p className="mt-2 max-w-[760px] border-l-2 border-hairline pl-3 font-display text-[13px] italic leading-snug text-muted">
           {lede.quote}

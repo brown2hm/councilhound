@@ -98,6 +98,17 @@ export interface NamedInDiscussion {
   first: { start_seconds: number; watch_url: string | null; excerpt: string };
 }
 
+/** One sentence a member who voted no said during the item, verbatim, with
+ * the moment it was said. */
+export interface DissentQuote {
+  speaker: string;
+  slug: string | null;
+  last_name: string;
+  text: string;
+  start_seconds: number;
+  watch_url: string | null;
+}
+
 export interface AgendaItemInfo {
   id: number;
   label: string;
@@ -110,6 +121,7 @@ export interface AgendaItemInfo {
   entities: AgendaItemEntity[];
   documents: MeetingDocument[];
   discussion: ItemDiscussion | null; // null without an index point or a transcript
+  dissent_quote?: DissentQuote | null; // null without a no vote or a clear objection on the record
 }
 
 export interface MeetingDetail extends Omit<MeetingSummary, "agenda_item_count" | "status"> {
