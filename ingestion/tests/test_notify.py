@@ -280,6 +280,9 @@ def test_briefing_reads_as_decisions_not_a_wall(db_session, monkeypatch):
     rezoning = resolve_entity(s, "case_number", "Z-26-00137")
     school = resolve_entity(s, "project", "Providence Elementary School")
     school.current_status = "approved"
+    street = resolve_entity(s, "location", "10300 Willard Way")
+    room = resolve_entity(s, "location", "Work Session Room 111")
+    relief = resolve_entity(s, "topic", "Plaza traffic study")
     item = AgendaItem(meeting_id=m.id, label="9", start_seconds=900,
                       title="Public hearing and Council action on a request from Combined Courthouse, LLC")
     closed = AgendaItem(meeting_id=m.id, label="2", title="Action out of closed meeting")
@@ -300,6 +303,12 @@ def test_briefing_reads_as_decisions_not_a_wall(db_session, monkeypatch):
         EntityUpdate(entity_id=school.id, meeting_id=m.id,
                      update_text="[11b] Council discussed the contract during the work session; "
                                  "no action was taken.", status_after="in_progress"),
+        # an item's side topics and addresses belong to its decision, not the list
+        EntityUpdate(entity_id=street.id, meeting_id=m.id, agenda_item_id=item.id,
+                     update_text="[9] Site of the redevelopment."),
+        EntityUpdate(entity_id=relief.id, meeting_id=m.id, agenda_item_id=item.id,
+                     update_text="[9] Traffic study cited in the hearing."),
+        EntityUpdate(entity_id=room.id, meeting_id=m.id, update_text="Work session held here."),
     ])
     s.flush()
     _follow(s, "w@example.com", kind="briefing")
@@ -316,3 +325,5 @@ def test_briefing_reads_as_decisions_not_a_wall(db_session, monkeypatch):
     # discussion is listed by name, never as a status change
     assert "STATUS CHANGES" not in text
     assert "ALSO DISCUSSED (no vote)" in text and "Providence Elementary School" in text
+    for noise in ("10300 Willard Way", "Work Session Room 111", "Plaza traffic study"):
+        assert noise not in text, noise
