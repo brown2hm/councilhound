@@ -205,3 +205,64 @@ def test_weekly_briefing_cadence(db_session, monkeypatch):
     s.flush()
     assert notify.notify_subscribers(s, now=later)["emails_sent"] == 0
     assert sub.last_sent_at == now
+
+
+def test_mail_allowlist(monkeypatch):
+    from councilhound import mail
+    monkeypatch.delenv("MAIL_ALLOWLIST", raising=False)
+    assert mail.mail_allowed("anyone@example.com")
+    monkeypatch.setenv("MAIL_ALLOWLIST", " Tester@Example.com , other@example.com")
+    assert mail.mail_allowed("tester@example.com")
+    assert mail.mail_allowed("OTHER@example.com")
+    assert not mail.mail_allowed("resident@example.com")
+    # held back before any SMTP connection is attempted
+    monkeypatch.setattr(mail, "SMTP_HOST", "smtp.invalid")
+    monkeypatch.setattr(mail.smtplib, "SMTP", lambda *a, **k: (_ for _ in ()).throw(AssertionError("connected")))
+    assert mail.send_email("resident@example.com", "s", "t") is False
+
+
+def test_replay_digest_for_one_address_only(db_session, monkeypatch):
+    s = db_session
+    m = _meeting(s, 3)
+    trail, mine = _subscribed_entity(s, "George Snyder Trail", "me@example.com")
+    _, theirs = _subscribed_entity(s, "Courthouse Plaza", "them@example.com")
+    u = EntityUpdate(entity_id=trail.id, meeting_id=m.id, update_text="old news")
+    s.add_all([u, EntityUpdate(entity_id=theirs.entity_id, meeting_id=m.id, update_text="x")])
+    s.flush()
+    # both already caught up past the update, as a fresh follow would be
+    mine.last_update_id = theirs.last_update_id = 10_000
+    s.flush()
+
+    import datetime
+    now = datetime.datetime(2026, 2, 10, tzinfo=datetime.timezone.utc)
+    outbox = []
+    monkeypatch.setattr(notify, "send_email",
+                        lambda to, subject, text, html=None: outbox.append((to, text)) or True)
+
+    # without replay a caught-up follow has nothing to send
+    assert notify.notify_subscribers(s, now, only="me@example.com")["emails_sent"] == 0
+
+    # dry run prints and changes nothing
+    r = notify.notify_subscribers(s, now, only="ME@example.com", replay_days=14, dry_run=True)
+    assert r["would_send"] == 1 and outbox == []
+    assert mine.last_update_id == 10_000
+
+    r = notify.notify_subscribers(s, now, only="me@example.com", replay_days=14)
+    assert r["emails_sent"] == 1
+    assert [to for to, _ in outbox] == ["me@example.com"]
+    assert "old news" in outbox[0][1]
+    assert theirs.last_update_id == 10_000  # someone else's follow is untouched
+
+
+def test_replay_restores_watermarks_when_send_fails(db_session, monkeypatch):
+    import datetime
+    s = db_session
+    m = _meeting(s, 4)
+    trail, mine = _subscribed_entity(s, "George Snyder Trail", "me@example.com")
+    s.add(EntityUpdate(entity_id=trail.id, meeting_id=m.id, update_text="news"))
+    mine.last_update_id = 10_000
+    s.flush()
+    monkeypatch.setattr(notify, "send_email", lambda *a, **k: False)
+    now = datetime.datetime(2026, 2, 10, tzinfo=datetime.timezone.utc)
+    notify.notify_subscribers(s, now, only="me@example.com", replay_days=14)
+    assert mine.last_update_id == 10_000

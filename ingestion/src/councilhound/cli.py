@@ -667,6 +667,23 @@ def daily(days):
 
 
 @cli.command()
+@click.option("--only", "only", default=None, help="limit to one subscriber address")
+@click.option("--replay-days", type=int, default=None,
+              help="treat that address's follows as last caught up N days ago (test digests)")
+@click.option("--dry-run", is_flag=True, help="print the digests instead of sending; change nothing")
+def notify(only, replay_days, dry_run):
+    """Send follow digests now. The nightly `daily` run does this for every
+    confirmed follow; this is for trying a digest on one address."""
+    from councilhound.db.session import get_session
+    from councilhound.notify import notify_subscribers
+
+    if replay_days is not None and not only:
+        raise click.UsageError("--replay-days needs --only: never rewind everyone's watermarks")
+    with get_session() as session:
+        click.echo(notify_subscribers(session, only=only, replay_days=replay_days, dry_run=dry_run))
+
+
+@cli.command()
 @click.option("--days", default=5, show_default=True,
               help="look-back window for new/updated meetings")
 def catchup(days):
