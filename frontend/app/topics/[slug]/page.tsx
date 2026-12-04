@@ -109,7 +109,8 @@ function HistoryRow({ t, mention = false, note }: { t: TimelineEntry; mention?: 
  * then the history rows that belong to it. */
 function Thread({ thread, entity }: { thread: EntityThread; entity: EntityDetail }) {
   const href = thread.official_slug ? `/development/${thread.official_slug}` : `/topics/${thread.slug}`;
-  const rows = thread.rows.map((i) => entity.timeline[i]).filter(Boolean);
+  // Newest first.
+  const rows = thread.rows.map((i) => entity.timeline[i]).filter(Boolean).reverse();
   const kicker = [thread.project_type ?? "Project", thread.official_status].filter(Boolean).join(" · ");
   return (
     <section className="border-t-2 border-ink pt-4 pb-5">
@@ -143,7 +144,9 @@ export default async function TopicDetail({ params }: { params: { slug: string }
   const profile = entity.profile;
   const threads = entity.threads ?? [];
   const threaded = new Set(threads.flatMap((t) => t.rows));
-  const rest = entity.timeline.filter((_, i) => !threaded.has(i));
+  // History lists read newest first; entity.timeline itself is oldest first.
+  const rest = entity.timeline.filter((_, i) => !threaded.has(i)).reverse();
+  const history = [...entity.timeline].reverse();
   const summary = profile?.summary ? splitSummary(profile.summary) : null;
   const kind = KIND_LABELS[entity.entity_type] ?? entity.entity_type.replace("_", " ");
   const firstYear = entity.timeline[0] ? new Date(entity.timeline[0].date + "T00:00:00").getFullYear() : null;
@@ -422,7 +425,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
         <h2 className="mb-0.5 text-[20px] font-semibold tracking-[-0.3px]">History</h2>
         <p className="mb-1.5 text-[13px] text-muted">Filled dots are actions on this topic; open dots are mentions.</p>
         <ul>
-          {entity.timeline.map((t) => (
+          {history.map((t) => (
             <HistoryRow key={`${t.meeting_id}-${t.agenda_item_label}`} t={t} mention={!t.status_after && !t.votes.length} />
           ))}
           {entity.timeline.length === 0 && <li className="border-t border-hairline py-4 text-sm text-muted">No tracked updates yet.</li>}
