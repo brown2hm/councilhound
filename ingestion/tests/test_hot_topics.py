@@ -144,4 +144,10 @@ def test_procedural_topic_names():
                  "Personnel Policy Manual Update", "Capital Improvement Program", None):
         assert not is_procedural_topic(name), name
     assert says_no_action("[6] No action specific to this topic at the consent stage; see 7g.")
-    assert not says_no_action("Presented and discussed; no formal action taken.")
+    # a work-session discussion that ends "no action was taken" cannot have
+    # moved a status either (the digest showed "approved -> in progress" for one)
+    assert says_no_action("Presented and discussed; no formal action taken.")
+    assert says_no_action("Council discussed the plan at the work session; no action was taken.")
+    assert says_no_action("The Board took no action.")
+    assert not says_no_action("Council approved the action plan for the trail.")
+    assert not says_no_action("Staff will take action on the remaining items next month.")

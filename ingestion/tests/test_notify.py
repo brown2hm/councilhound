@@ -123,7 +123,7 @@ def test_member_follow_digests_their_votes_only(db_session, monkeypatch):
     assert notify.notify_subscribers(s)["emails_sent"] == 1
     to, subject, text = outbox[0]
     assert subject == "CouncilHound: news on Catherine Read"
-    assert "voted YES on Adopt the budget (motion passed)" in text
+    assert "Voted YES on Adopt the budget (motion passed)" in text
     assert "Adjourn" not in text
     assert "entrytime=900" in text and "/members/catherine-read" in text
     assert sub.last_vote_id == s.query(Vote).order_by(Vote.id.desc()).first().id
@@ -189,10 +189,12 @@ def test_weekly_briefing_cadence(db_session, monkeypatch):
 
     assert notify.notify_subscribers(s, now=now)["emails_sent"] == 1
     to, subject, text = outbox[0]
-    assert subject == "CouncilHound: your weekly City of Fairfax briefing"
-    assert "City Council passed 2–1: Trail phase 2" in text
-    assert "New topic: George Snyder Trail" in text
-    assert "Coming up: City Council Meeting" in text
+    # one decision, led by the topic it moved, with the dissent named
+    assert subject == "Fairfax this week: George Snyder Trail passed 2–1"
+    assert "* George Snyder Trail — Passed 2–1 (City Council" in text
+    assert "Phase 2 funded." in text
+    assert "Voted no: Lim" in text
+    assert "COMING UP" in text and "City Council  https://councilhound.net/meetings/upcoming/ev-9" in text
     assert sub.last_sent_at == now
 
     # not again tomorrow, even with the same news in the window
@@ -200,8 +202,8 @@ def test_weekly_briefing_cadence(db_session, monkeypatch):
     assert notify.notify_subscribers(s, now=now + datetime.timedelta(days=1))["emails_sent"] == 0
     # a week later with a quiet record: nothing goes out, cadence carries over
     later = now + datetime.timedelta(days=8)
-    monkeypatch.setattr(notify, "recent_changes", lambda *a, **k: [])
     s.query(Vote).delete()
+    s.query(EntityUpdate).delete()
     s.flush()
     assert notify.notify_subscribers(s, now=later)["emails_sent"] == 0
     assert sub.last_sent_at == now
@@ -266,3 +268,51 @@ def test_replay_restores_watermarks_when_send_fails(db_session, monkeypatch):
     now = datetime.datetime(2026, 2, 10, tzinfo=datetime.timezone.utc)
     notify.notify_subscribers(s, now, only="me@example.com", replay_days=14)
     assert mine.last_update_id == 10_000
+
+
+def test_briefing_reads_as_decisions_not_a_wall(db_session, monkeypatch):
+    """The Dec 1 2026 shape: three motions under one agenda item, a closed-
+    meeting vote, and work-session discussions the extractor gave a status."""
+    s = db_session
+    now = datetime.datetime(2026, 2, 10, 8, 0, tzinfo=datetime.timezone.utc)
+    m = _meeting(s, 9)
+    plaza = resolve_entity(s, "project", "Courthouse Plaza")
+    rezoning = resolve_entity(s, "case_number", "Z-26-00137")
+    school = resolve_entity(s, "project", "Providence Elementary School")
+    school.current_status = "approved"
+    item = AgendaItem(meeting_id=m.id, label="9", start_seconds=900,
+                      title="Public hearing and Council action on a request from Combined Courthouse, LLC")
+    closed = AgendaItem(meeting_id=m.id, label="2", title="Action out of closed meeting")
+    s.add_all([item, closed])
+    s.flush()
+    split = {"Read": "yes", "Bates": "yes", "Hall": "yes", "Amos": "yes",
+             "Lim": "no", "Cho": "no", "Ruiz": "no"}
+    for desc in ("rezoning", "special exception", "certificate"):
+        s.add(Vote(meeting_id=m.id, agenda_item_id=item.id, description=desc,
+                   motion_result="passed", vote_breakdown=split))
+    s.add(Vote(meeting_id=m.id, agenda_item_id=closed.id, motion_result="passed",
+               vote_breakdown={"Read": "yes"}))
+    s.add_all([
+        EntityUpdate(entity_id=plaza.id, meeting_id=m.id, agenda_item_id=item.id,
+                     update_text="[9] Council approved 4-3 the redevelopment.", status_after="approved"),
+        EntityUpdate(entity_id=rezoning.id, meeting_id=m.id, agenda_item_id=item.id,
+                     update_text="[9] Rezoning approved 4-3.", status_after="approved"),
+        EntityUpdate(entity_id=school.id, meeting_id=m.id,
+                     update_text="[11b] Council discussed the contract during the work session; "
+                                 "no action was taken.", status_after="in_progress"),
+    ])
+    s.flush()
+    _follow(s, "w@example.com", kind="briefing")
+    outbox = _capture(monkeypatch)
+
+    assert notify.notify_subscribers(s, now=now)["emails_sent"] == 1
+    _, subject, text = outbox[0]
+    assert subject == "Fairfax this week: Courthouse Plaza passed 4–3"
+    assert text.count("Courthouse Plaza — Passed 4–3") == 1  # three motions, one entry
+    assert "3 votes" in text and "Voted no: Lim, Cho, Ruiz" in text
+    assert "Also moved: Z-26-00137" in text
+    assert "closed meeting" not in text.lower()
+    assert "[9]" not in text and "[11b]" not in text
+    # discussion is listed by name, never as a status change
+    assert "STATUS CHANGES" not in text
+    assert "ALSO DISCUSSED (no vote)" in text and "Providence Elementary School" in text
