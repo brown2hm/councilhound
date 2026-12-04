@@ -98,10 +98,19 @@ def _follow(s, email, **kw):
     return sub
 
 
+class _Outbox(list):
+    html: list
+
+
 def _capture(monkeypatch):
-    outbox = []
-    monkeypatch.setattr(notify, "send_email",
-                        lambda to, subject, text, html=None: outbox.append((to, subject, text)) or True)
+    outbox = _Outbox()
+    outbox.html = []
+
+    def send(to, subject, text, html=None):
+        outbox.append((to, subject, text))
+        outbox.html.append(html)
+        return True
+    monkeypatch.setattr(notify, "send_email", send)
     return outbox
 
 
@@ -325,5 +334,9 @@ def test_briefing_reads_as_decisions_not_a_wall(db_session, monkeypatch):
     # discussion is listed by name, never as a status change
     assert "STATUS CHANGES" not in text
     assert "ALSO DISCUSSED (no vote)" in text and "Providence Elementary School" in text
+    # the site footer's chase scene, from the public site, at its display size
+    html = outbox.html[0]
+    assert 'src="https://councilhound.net/brand/email/hunting.png" width="150"' in html
+    assert 'src="https://councilhound.net/brand/email/fox.png" width="48"' in html
     for noise in ("10300 Willard Way", "Work Session Room 111", "Plaza traffic study"):
         assert noise not in text, noise

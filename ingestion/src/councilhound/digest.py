@@ -479,7 +479,20 @@ def render(sections, site: str, api: str) -> tuple[str, str, str]:
 
     unfollows = " &nbsp;·&nbsp; ".join(
         _a(f"{api}/subscriptions/unsubscribe?token={s.sub.token}", f"Unfollow {s.title}") for s in sections)
-    footer = (f'<div style="margin-top:32px;padding-top:14px;border-top:1px solid {C["hairline"]};'
+    # the site footer's chase: rider and hound on the left, the fox ahead on
+    # the right. 2x PNGs under /brand/email/; decorative, so empty alt text.
+    art = f"{site}/brand/email"
+    chase = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+             f'style="margin-top:36px"><tr>'
+             f'<td valign="bottom" align="left"><a href="{site}">'
+             f'<img src="{art}/hunting.png" width="150" height="92" alt="" '
+             f'style="display:block;border:0;width:150px;height:auto"></a></td>'
+             f'<td valign="bottom" align="right">'
+             f'<img src="{art}/fox.png" width="48" height="32" alt="" '
+             f'style="display:block;border:0;width:48px;height:auto"></td>'
+             f'</tr></table>')
+    html_parts.append(chase)
+    footer = (f'<div style="padding-top:14px;border-top:1px solid {C["hairline"]};'
               f'font:12px/1.6 {SANS};color:{C["muted"]}">'
               f'Summaries are written by AI from public City of Fairfax records. Check the linked '
               f'sources before relying on them.<br>{unfollows}<br>'
