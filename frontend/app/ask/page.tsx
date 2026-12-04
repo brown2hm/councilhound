@@ -399,7 +399,7 @@ function AskInner() {
           )}
         </div>
       )}
-      {error && <p className="text-sm text-tint-coral-text">{error}</p>}
+      {error && <p className="text-sm text-tint-rust-text">{error}</p>}
     </div>
   );
   const inThread = turns.length > 0 || pending?.followUp;
@@ -488,7 +488,7 @@ function AskInner() {
               {aboutElection && (
                 <Link
                   href="/election"
-                  className="rounded-full bg-pine px-4 py-2 text-left text-sm font-semibold text-white hover:bg-teal"
+                  className="rounded-full bg-forest-deep px-4 py-2 text-left text-sm font-semibold text-white hover:bg-forest"
                 >
                   Compare every candidate side by side on the election page →
                 </Link>

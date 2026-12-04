@@ -33,9 +33,9 @@ function SplitBar({ m }: { m: MemberSummary }) {
         role="img"
         aria-label={`${yes} yes, ${no} no, ${away} absent or abstained`}
       >
-        <span className="bg-teal" style={{ width: pct(yes) }} />
+        <span className="bg-forest" style={{ width: pct(yes) }} />
         <span className="bg-hound" style={{ width: pct(no) }} />
-        <span className="bg-[#d9d3c2]" style={{ width: pct(away) }} />
+        <span className="bg-strong" style={{ width: pct(away) }} />
       </div>
       <div className="mt-1 text-[12px] tabular-nums text-muted">
         {yes} yes · {no} no · {away} absent
@@ -46,9 +46,9 @@ function SplitBar({ m }: { m: MemberSummary }) {
 
 function Legend() {
   const items = [
-    ["bg-teal", "yes"],
+    ["bg-forest", "yes"],
     ["bg-hound", "no"],
-    ["bg-[#d9d3c2]", "absent or abstained"],
+    ["bg-strong", "absent or abstained"],
   ];
   return (
     <span className="flex flex-wrap gap-3.5 text-[12px] text-muted">
@@ -147,11 +147,11 @@ export default async function MembersPage() {
       <section className="mb-10">
         <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-3">
           <h2 className="flex items-center gap-2 text-[22px] font-semibold tracking-[-0.3px]">
-            <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-teal" /> City Council
+            <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-forest" /> City Council
           </h2>
           <Legend />
         </div>
-        <RecordTable list={council} dot="bg-teal" />
+        <RecordTable list={council} dot="bg-forest" />
       </section>
 
       <section className="mb-10">

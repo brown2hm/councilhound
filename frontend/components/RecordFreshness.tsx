@@ -22,7 +22,7 @@ export default async function RecordFreshness() {
   const degraded = stale || (run !== null && !run.ok);
 
   return (
-    <p className={`text-[12px] ${degraded ? "text-tint-coral-text" : "text-muted"}`}>
+    <p className={`text-[12px] ${degraded ? "text-tint-rust-text" : "text-muted"}`}>
       {latest ? (
         <>
           Record current through the {formatDate(latest.date)}{" "}

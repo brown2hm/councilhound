@@ -4,7 +4,7 @@ import { BODY_LABELS } from "@/lib/api";
 // ochre, School Board = plum, Parks board = moss, Housing board = sky.
 // Dots (not filled badges) so they never read as status badges.
 export const BODY_DOTS: Record<string, string> = {
-  city_council: "bg-teal",
+  city_council: "bg-forest",
   planning_commission: "bg-ochre",
   school_board: "bg-plum",
   prab: "bg-moss",

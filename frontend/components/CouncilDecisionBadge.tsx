@@ -2,8 +2,8 @@ import Link from "next/link";
 import { formatDate, type CouncilDecision } from "@/lib/api";
 
 const STYLES: Record<CouncilDecision["status"], string> = {
-  approved: "bg-tint-mint text-tint-mint-text",
-  denied: "bg-tint-coral text-tint-coral-text",
+  approved: "bg-tint-sage text-tint-sage-text",
+  denied: "bg-tint-rust text-tint-rust-text",
 };
 
 /** The Council's vote, shown in place of the city's status when the city's

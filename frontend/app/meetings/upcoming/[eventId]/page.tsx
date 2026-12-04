@@ -43,7 +43,7 @@ export default async function UpcomingMeetingPage({
       <h1 className="mb-1 text-[28px] font-medium tracking-[-0.5px]">{event.title}</h1>
       <p className="mb-5 text-sm text-muted">
         {event.in_progress ? (
-          <span className="font-semibold text-tint-coral-text">● Happening now</span>
+          <span className="font-semibold text-tint-rust-text">● Happening now</span>
         ) : event.starts_at ? (
           fmtWhen(event.starts_at)
         ) : (

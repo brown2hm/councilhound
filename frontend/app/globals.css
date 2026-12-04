@@ -19,7 +19,7 @@
 .map-pin-dot--project {
   width: 14px;
   height: 14px;
-  border: 2px solid #fffaf0;
+  border: 2px solid theme("colors.canvas");
   box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
 }
 
@@ -27,7 +27,7 @@
   width: 16px;
   height: 16px;
   transform: rotate(45deg);
-  border: 2px solid #fffaf0;
+  border: 2px solid theme("colors.canvas");
   border-radius: 3px;
   box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
 }
@@ -35,7 +35,7 @@
 .map-pin-dot--mention {
   width: 11px;
   height: 11px;
-  border: 1.5px solid #fffaf0;
+  border: 1.5px solid theme("colors.canvas");
   box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
   opacity: 0.9;
 }
@@ -43,7 +43,7 @@
 /* the clicked pin: a ring + full opacity so the selection reads at a glance */
 .map-pin-dot--selected {
   opacity: 1;
-  box-shadow: 0 0 0 2px #fffaf0, 0 0 0 4px #1a3a3a;
+  box-shadow: 0 0 0 2px theme("colors.canvas"), 0 0 0 4px theme("colors.forest");
 }
 
 /* hover affordance: a compact name label only — the full record lives in the
@@ -52,9 +52,9 @@
   padding: 3px 8px;
   border: 1px solid rgb(10 10 10 / 14%);
   border-radius: 9999px;
-  background: rgb(255 250 240 / 96%);
+  background: theme("colors.canvas / 96%");
   box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
-  color: #1a1a1a;
+  color: theme("colors.body-strong");
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;

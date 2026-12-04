@@ -205,7 +205,7 @@ export default function MetricDetailPanel({
                       </div>
                       <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-strong">
                         <div
-                          className="h-full rounded-full bg-teal"
+                          className="h-full rounded-full bg-forest"
                           style={{ width: `${Math.max(2, (d.swing / driverMax) * 100)}%` }}
                         />
                       </div>
@@ -304,10 +304,10 @@ function LedgerSide({
   max: number;
   positive: boolean;
 }) {
-  const bar = positive ? "bg-mint" : "bg-tint-coral";
+  const bar = positive ? "bg-sage-light" : "bg-tint-rust";
   const chip = positive
-    ? "bg-tint-mint text-tint-mint-text"
-    : "bg-tint-coral text-tint-coral-text";
+    ? "bg-tint-sage text-tint-sage-text"
+    : "bg-tint-rust text-tint-rust-text";
   return (
     <div>
       <div className="mb-2 flex items-baseline justify-between">

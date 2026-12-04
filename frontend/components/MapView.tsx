@@ -8,23 +8,26 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import StatusBadge from "@/components/StatusBadge";
 import type { MapLocation } from "@/lib/api";
+import tokens from "@/lib/tokens.json";
+
+const C = tokens.color;
 
 // status → pin color. Open decisions are the loud pins (in progress, proposed,
 // pre-application); settled ones are quiet; no status at all gets its own grey
 // rather than borrowing one. divIcons avoid Leaflet's bundled image assets,
 // which break under Next bundling.
 const PIN_COLORS: Record<string, string> = {
-  in_progress: "#e8b94a",
-  proposed: "#7c5cbf",
-  pre_application: "#b39ddb",
-  under_construction: "#1a3a3a",
-  approved: "#a4d4c5",
-  completed: "#a4d4c5",
-  denied: "#c65a32",
-  deferred: "#9a9a9a",
-  withdrawn: "#9a9a9a",
+  in_progress: C.ochre,
+  proposed: C.plum,
+  pre_application: C.sky,
+  under_construction: C.forest,
+  approved: C.sage,
+  completed: C.sage,
+  denied: C.hound,
+  deferred: C["muted-soft"],
+  withdrawn: C["muted-soft"],
 };
-const NO_STATUS_COLOR = "#c9c3b2";
+const NO_STATUS_COLOR = C.strong;
 const STATUS_LABELS: Record<string, string> = {
   in_progress: "in progress",
   proposed: "proposed",
@@ -410,7 +413,7 @@ export default function MapView({
             <CircleMarker
               center={centerOverride}
               radius={7}
-              pathOptions={{ color: "#fffaf0", fillColor: "#0a0a0a", fillOpacity: 1, weight: 2 }}
+              pathOptions={{ color: C.canvas, fillColor: C.ink, fillOpacity: 1, weight: 2 }}
             >
               <Tooltip direction="top" offset={[0, -8]} opacity={1} className="map-marker-label">
                 Your spot

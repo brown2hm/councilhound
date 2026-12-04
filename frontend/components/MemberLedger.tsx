@@ -8,8 +8,8 @@ import { resultLine } from "@/lib/subject";
 
 // Glyph + tint per vote, as VotePills on the meeting page.
 const PILL: Record<string, { cls: string; glyph: string }> = {
-  yes: { cls: "bg-tint-mint text-tint-mint-text", glyph: "✓" },
-  no: { cls: "bg-tint-coral text-tint-coral-text", glyph: "✕" },
+  yes: { cls: "bg-tint-sage text-tint-sage-text", glyph: "✓" },
+  no: { cls: "bg-tint-rust text-tint-rust-text", glyph: "✕" },
   abstain: { cls: "bg-tint-ochre text-tint-ochre-text", glyph: "–" },
   absent: { cls: "bg-card text-muted-soft", glyph: "·" },
 };
@@ -92,7 +92,7 @@ export default function MemberLedger({ votes, possessive }: { votes: MemberVote[
                   <span className="hidden text-[12px] font-semibold tabular-nums text-muted sm:block">{v.item_label}</span>
                   <span className="leading-[1.5] text-body">{v.item_title ?? v.description}</span>
                   <span className="col-start-2 text-[13px] tabular-nums sm:col-start-4">
-                    <span className={`font-semibold ${v.motion_result === "failed" ? "text-tint-coral-text" : v.motion_result === "passed" ? "text-tint-mint-text" : "text-tint-ochre-text"}`}>
+                    <span className={`font-semibold ${v.motion_result === "failed" ? "text-tint-rust-text" : v.motion_result === "passed" ? "text-tint-sage-text" : "text-tint-ochre-text"}`}>
                       {resultLine(v.tally, v.motion_result)}
                     </span>
                     {v.in_minority && <span className="block text-[11px] font-semibold text-hound">in the minority</span>}
