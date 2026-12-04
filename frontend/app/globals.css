@@ -65,3 +65,9 @@
 .leaflet-tooltip-top.map-marker-label::before {
   border-top-color: rgb(10 10 10 / 14%);
 }
+
+/* impact maps: mute the street map so the data layers carry the colour */
+.leaflet-layer.basemap-muted {
+  filter: grayscale(1) brightness(1.1) contrast(0.8);
+  opacity: 0.65;
+}

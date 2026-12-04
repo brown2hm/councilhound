@@ -1,4 +1,5 @@
 import Link from "next/link";
+import CouncilDecisionBadge from "@/components/CouncilDecisionBadge";
 import ProjectTabs from "@/components/ProjectTabs";
 import { requireRecord } from "@/lib/not-found";
 import { getProject } from "./project";
@@ -47,10 +48,14 @@ export default async function DevelopmentProjectLayout({
         <div className="min-w-0 flex-1">
       <div className="mb-1 flex flex-wrap items-center gap-3">
         <h1 className="text-[32px] font-medium tracking-[-0.5px]">{project.name}</h1>
-        {project.official_status && (
-          <span className="rounded-full bg-strong px-3 py-1 text-xs font-semibold text-body">
-            {project.official_status}
-          </span>
+        {project.council_decision ? (
+          <CouncilDecisionBadge decision={project.council_decision} cityStatus={project.official_status} />
+        ) : (
+          project.official_status && (
+            <span className="rounded-full bg-strong px-3 py-1 text-xs font-semibold text-body">
+              {project.official_status}
+            </span>
+          )
         )}
       </div>
       <p className="mb-5 text-[13px] text-muted">

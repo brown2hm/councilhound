@@ -8,7 +8,7 @@ from sqlalchemy import select
 from councilhound.db.models import (
     EntityProfile,
     AgendaItem, CityProject, Document, Entity, EntityAlias, EntityGeocode, EntityMention,
-    EntityUpdate, Meeting,
+    EntityUpdate, Meeting, Vote,
 )
 
 
@@ -279,3 +279,40 @@ def test_procedural_topics_stay_out_of_feeds_and_rankings(client, db):
     everything = {e["slug"] for e in client.get("/entities/", params={"include_procedural": True}).json()}
     assert "personnel-matters" in everything
     assert client.get("/entities/personnel-matters").status_code == 200
+
+
+def test_council_decision_shows_when_the_city_page_is_behind(client, db):
+    seeded = _seed(db)
+    # the record says approved, but without a recorded vote that is only a
+    # summary's wording: the city's "Under Review" stands alone
+    assert client.get("/development/willard-way").json()["council_decision"] is None
+
+    db.add(Vote(meeting_id=seeded["recent"].id, agenda_item_id=seeded["item"].id,
+                description="Approve the rezoning", motion_result="passed",
+                vote_breakdown={"Read": "yes"}))
+    db.commit()
+    decision = client.get("/development/willard-way").json()["council_decision"]
+    assert decision == {"status": "approved", "date": seeded["recent"].meeting_date.isoformat(),
+                        "meeting_id": seeded["recent"].id, "item_label": seeded["item"].label}
+    # the topic page's official-record block carries the same decision
+    assert client.get("/entities/willard-way-townhomes").json()["official"]["council_decision"] == decision
+
+    # once the city's page catches up there is nothing to add
+    project = db.scalar(select(CityProject).where(CityProject.external_slug == "willard-way"))
+    project.official_status = "Approved"
+    db.commit()
+    assert client.get("/development/willard-way").json()["council_decision"] is None
+
+    # a later status (a new application, say) retires the old decision
+    project.official_status = "Under Review"
+    homes = db.scalar(select(Entity).where(Entity.canonical_slug == "willard-way-townhomes"))
+    later = Meeting(granicus_clip_id="950", granicus_view_id="13", body="planning_commission",
+                    meeting_type="planning_commission", title="Planning Commission Meeting",
+                    meeting_date=seeded["recent"].meeting_date + datetime.timedelta(days=30),
+                    status="extracted")
+    db.add(later)
+    db.flush()
+    db.add(EntityUpdate(entity_id=homes.id, meeting_id=later.id,
+                        update_text="Revised application filed.", status_after="in_progress"))
+    db.commit()
+    assert client.get("/development/willard-way").json()["council_decision"] is None

@@ -4,7 +4,7 @@ import Markdown from "@/components/Markdown";
 import WikiTrustBadges from "@/components/WikiTrust";
 import { formatDate, type ImpactMetric, type ProjectWiki } from "@/lib/api";
 import { requireRecord } from "@/lib/not-found";
-import { metricsByKey, resolveBody, stripSection, WIKI_PAGE_LABELS } from "@/lib/wiki";
+import { metricsByKey, newestFirst, resolveBody, stripSection, WIKI_PAGE_LABELS } from "@/lib/wiki";
 import { getEvaluation, getProject, getWiki } from "./project";
 
 export const dynamic = "force-dynamic";
@@ -144,7 +144,11 @@ export default async function DevelopmentWikiPage({
           <div className="text-[14px] leading-[1.6]">
             <Markdown>
               {resolveBody(
-                p.page === "overview" ? stripSection(p.body, "In this wiki") : p.body,
+                p.page === "overview"
+                  ? stripSection(p.body, "In this wiki")
+                  : p.page === "history"
+                    ? newestFirst(p.body)
+                    : p.body,
                 metrics,
                 wiki.entity_slug,
                 params.slug,
