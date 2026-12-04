@@ -77,6 +77,7 @@ STAGE_LOCK_KEYS = {
     "profile": 5,
     "name_speakers": 6,
     "voice_match": 7,
+    "notify": 8,
 }
 
 
