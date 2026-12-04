@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cache } from "react";
 import BodyTag from "@/components/BodyTag";
+import CouncilDecisionBadge from "@/components/CouncilDecisionBadge";
 import DiscussionSparkline from "@/components/DiscussionSparkline";
 import FollowTopic from "@/components/FollowTopic";
 import Jargon from "@/components/Jargon";
@@ -186,8 +187,12 @@ export default async function TopicDetail({ params }: { params: { slug: string }
           <h2 className="text-lg font-semibold">Official city record</h2>
           <p className="text-[13px] text-muted">{[entity.official.project_type, entity.official.division].filter(Boolean).join(" · ")}</p>
         </div>
-        {entity.official.official_status && (
-          <span className="rounded-full bg-strong px-3 py-1 text-xs font-semibold text-body">{entity.official.official_status}</span>
+        {entity.official.council_decision ? (
+          <CouncilDecisionBadge decision={entity.official.council_decision} cityStatus={entity.official.official_status} />
+        ) : (
+          entity.official.official_status && (
+            <span className="rounded-full bg-strong px-3 py-1 text-xs font-semibold text-body">{entity.official.official_status}</span>
+          )
         )}
       </div>
       {entity.official.description && <p className="mb-3 text-sm leading-[1.6] text-body">{entity.official.description}</p>}

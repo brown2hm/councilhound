@@ -63,6 +63,14 @@ function Result({ r, query }: { r: SearchResult; query: string }) {
             ~ related
           </span>
         )}
+        {r.match === "topic" && r.topic && (
+          <span className="text-muted-soft" title="filed under this tracked topic; the item itself may not use these words">
+            about{" "}
+            <Link href={`/topics/${r.topic.slug}`} className="underline underline-offset-2 hover:text-ink">
+              {r.topic.name}
+            </Link>
+          </span>
+        )}
         <span className="ml-auto flex shrink-0 items-center gap-3">
           {r.kind === "transcript" && (
             <Link

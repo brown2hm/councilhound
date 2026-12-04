@@ -352,7 +352,18 @@ export interface EntityThread {
   last_date: string;
 }
 
+/** A City Council vote the city's own project page has not caught up with:
+ * the city still lists the project as under review, the record shows it
+ * decided. Null whenever the two agree or the record has no recorded vote. */
+export interface CouncilDecision {
+  status: "approved" | "denied";
+  date: string;
+  meeting_id: number;
+  item_label: string | null;
+}
+
 export interface CityProjectOfficial {
+  council_decision?: CouncilDecision | null;
   slug: string;
   has_evaluation: boolean;
   name: string;
@@ -406,6 +417,7 @@ export interface CityProjectSummary {
 /** GET /development/{slug} — the tab-shell payload: the full official record
  * plus which views (wiki / analysis / documents) exist for the project. */
 export interface CityProjectDetail {
+  council_decision?: CouncilDecision | null;
   slug: string;
   name: string;
   entity_slug: string | null;
@@ -679,7 +691,10 @@ export interface MapLocation {
 
 export interface SearchResult {
   kind: "transcript" | "agenda_item";
-  match: "keyword" | "semantic";
+  /** "topic": an agenda item filed under a tracked topic whose name matches,
+   * whether or not the item's own text contains the words */
+  match: "keyword" | "semantic" | "topic";
+  topic?: { slug: string; name: string } | null;
   meeting_id: number;
   meeting_title: string;
   body: string;

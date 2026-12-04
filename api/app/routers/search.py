@@ -1,6 +1,7 @@
 """Hybrid transcript/agenda search: exact-phrase keyword hits (ILIKE,
-trigram-indexed) ranked by recency, plus pgvector semantic hits for
-paraphrases. Everything links back to the meeting and, where a timestamp
+trigram-indexed) and agenda items filed under a matching tracked topic,
+merged newest first, plus pgvector semantic hits for paraphrases.
+Everything links back to the meeting and, where a timestamp
 exists, the video moment. No LLM involved — this endpoint stays unlimited."""
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import exists, func, or_, select
@@ -37,9 +38,11 @@ def _chunk_result(chunk: TranscriptChunk, meeting: Meeting, match: str) -> dict:
     }
 
 
-def _item_result(item: AgendaItem, meeting: Meeting, match: str) -> dict:
+def _item_result(item: AgendaItem, meeting: Meeting, match: str,
+                 topic: dict | None = None) -> dict:
     text = ". ".join(p for p in (item.title, item.outcome) if p)
     return {
+        "topic": topic,
         "kind": "agenda_item",
         "match": match,
         "meeting_id": meeting.id,
@@ -90,12 +93,16 @@ def search(
         eq = eq.where(exists(
             select(EntityUpdate.id).join(Meeting, EntityUpdate.meeting_id == Meeting.id)
             .where(EntityUpdate.entity_id == Entity.id, Meeting.body == body)))
+    entity_rows = session.execute(eq).all()
     entities = [
         {"slug": e.canonical_slug, "name": e.name, "entity_type": e.entity_type,
          "current_status": e.current_status, "update_count": n,
          "last_seen": last.isoformat() if last else None}
-        for e, n, last in session.execute(eq)
+        for e, n, last in entity_rows
     ]
+    # most-discussed topic first, so an item filed under two of them is
+    # attributed to the one the reader is likeliest to mean
+    topics = {e.id: {"slug": e.canonical_slug, "name": e.name} for e, _, _ in reversed(entity_rows)}
 
     def add(res: dict) -> None:
         key = res.pop("_key")
@@ -109,7 +116,7 @@ def search(
         select(TranscriptChunk, Meeting)
         .join(Meeting, TranscriptChunk.meeting_id == Meeting.id)
         .where(func.lower(TranscriptChunk.text).contains(needle, autoescape=True))
-        .order_by(Meeting.meeting_date.desc())
+        .order_by(Meeting.meeting_date.desc(), TranscriptChunk.start_seconds)
         .limit(KEYWORD_LIMIT)
     )
     iq = (
@@ -118,16 +125,36 @@ def search(
         .where(func.lower(func.coalesce(AgendaItem.title, "") + " "
                           + func.coalesce(AgendaItem.outcome, ""))
                .contains(needle, autoescape=True))
-        .order_by(Meeting.meeting_date.desc())
+        .order_by(Meeting.meeting_date.desc(), AgendaItem.id)
+        .limit(KEYWORD_LIMIT)
+    )
+    # agenda items filed under a matching topic: the record often names a
+    # project by applicant and address, so the phrase never appears in the item
+    tq = (
+        select(AgendaItem, Meeting, EntityUpdate.entity_id)
+        .join(EntityUpdate, EntityUpdate.agenda_item_id == AgendaItem.id)
+        .join(Meeting, AgendaItem.meeting_id == Meeting.id)
+        .where(EntityUpdate.entity_id.in_(list(topics)))
+        .order_by(Meeting.meeting_date.desc(), AgendaItem.id)
         .limit(KEYWORD_LIMIT)
     )
     if body:
         kq = kq.where(Meeting.body == body)
         iq = iq.where(Meeting.body == body)
+        tq = tq.where(Meeting.body == body)
+
+    # one newest-first list across all three; within a meeting, the item
+    # leads what was said about it. The sort is stable, so each query's own
+    # order (agenda order, transcript order) survives inside a date.
+    keyword: list[dict] = []
     for item, meeting in session.execute(iq):
-        add(_item_result(item, meeting, "keyword"))
-    for chunk, meeting in session.execute(kq):
-        add(_chunk_result(chunk, meeting, "keyword"))
+        keyword.append(_item_result(item, meeting, "keyword"))
+    if topics:
+        for item, meeting, entity_id in session.execute(tq):
+            keyword.append(_item_result(item, meeting, "topic", topics[entity_id]))
+    chunks = [_chunk_result(chunk, meeting, "keyword") for chunk, meeting in session.execute(kq)]
+    for res in sorted(keyword + chunks, key=lambda r: r["date"], reverse=True):
+        add(res)
 
     # semantic hits for paraphrases the exact phrase misses
     vec = embed_query(q)
