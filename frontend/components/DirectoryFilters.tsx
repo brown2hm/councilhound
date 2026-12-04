@@ -46,13 +46,13 @@ function Select({
   label: string;
 }) {
   return (
-    <label className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-white py-1.5 pl-3 pr-1 text-[13px] text-muted">
+    <label className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-hairline bg-white py-1.5 pl-3 pr-1 text-[13px] text-muted focus-within:border-forest focus-within:ring-2 focus-within:ring-forest/20">
       {label}
       <select
         name={name}
         value={value}
         onChange={(e) => onChange(name, e.target.value)}
-        className="bg-transparent pr-1 text-[13px] font-semibold text-ink outline-none"
+        className="min-w-0 max-w-full bg-transparent pr-1 text-[13px] font-semibold text-ink outline-none"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -102,7 +102,7 @@ export default function DirectoryFilters() {
         defaultValue={params.get("q") ?? ""}
         placeholder="Filter by name…"
         aria-label="Filter by name"
-        className="min-w-[200px] flex-1 rounded-xl border border-hairline bg-white px-3.5 py-2 text-[13px] outline-none placeholder:text-muted-soft focus:border-ink"
+        className="min-w-[200px] flex-1 rounded-xl border border-hairline bg-white px-3.5 py-2 text-[13px] outline-none placeholder:text-muted-soft focus:border-forest focus:ring-2 focus:ring-forest/20"
       />
       <Select
         name="kind"
@@ -139,7 +139,7 @@ export default function DirectoryFilters() {
       >
         <span
           aria-hidden
-          className={`relative inline-block h-[18px] w-[30px] rounded-full transition-colors ${recurring ? "bg-teal" : "bg-strong"}`}
+          className={`relative inline-block h-[18px] w-[30px] rounded-full transition-colors ${recurring ? "bg-forest" : "bg-strong"}`}
         >
           <span
             className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-canvas transition-[left] ${recurring ? "left-[14px]" : "left-[2px] border border-hairline"}`}

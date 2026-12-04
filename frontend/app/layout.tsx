@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import "katex/dist/katex.min.css";
 import "./globals.css";
+import Analytics from "@/components/Analytics";
 import NavLinks from "@/components/NavLinks";
 import RecordFreshness from "@/components/RecordFreshness";
 import { PUBLIC_API_URL } from "@/lib/api";
@@ -118,6 +119,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             />
           </div>
         </footer>
+        <Analytics />
       </body>
     </html>
   );

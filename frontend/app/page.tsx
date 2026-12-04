@@ -46,10 +46,10 @@ interface Decision {
 }
 
 const TINTS: Record<string, string> = {
-  approved: "bg-tint-mint text-tint-mint-text",
+  approved: "bg-tint-sage text-tint-sage-text",
   split: "bg-tint-ochre text-tint-ochre-text",
-  denied: "bg-tint-coral text-tint-coral-text",
-  proposed: "bg-tint-lavender text-tint-lavender-text",
+  denied: "bg-tint-rust text-tint-rust-text",
+  proposed: "bg-tint-plum text-tint-plum-text",
   deferred: "bg-strong text-body",
 };
 
@@ -249,7 +249,7 @@ function hearingLede(entry: DocketEntry, today: string): Lede {
     headline: (
       <>
         {who} holds a public hearing {when} on{" "}
-        <Link href={`/topics/${lead.slug}`} className="underline decoration-mint/60 decoration-2 underline-offset-[6px] hover:decoration-mint">
+        <Link href={`/topics/${lead.slug}`} className="underline decoration-sage/50 decoration-2 underline-offset-[6px] hover:decoration-forest">
           {lead.name}
         </Link>
         .
@@ -264,7 +264,7 @@ function hearingLede(entry: DocketEntry, today: string): Lede {
             {others.map((t, i) => (
               <span key={t.slug}>
                 {i > 0 && ", "}
-                <Link href={`/topics/${t.slug}`} className="underline underline-offset-2 hover:text-white">
+                <Link href={`/topics/${t.slug}`} className="underline underline-offset-2 hover:text-ink">
                   {t.name}
                 </Link>
               </span>
@@ -279,19 +279,19 @@ function hearingLede(entry: DocketEntry, today: string): Lede {
         )}
         {lead.evaluation_slug && (
           <>
-            <Link href={`/development/${lead.evaluation_slug}/analysis`} className="underline underline-offset-2 hover:text-white">
+            <Link href={`/development/${lead.evaluation_slug}/analysis`} className="underline underline-offset-2 hover:text-ink">
               impact analysis
             </Link>
             {" · "}
           </>
         )}
-        <Link href={`/meetings/upcoming/${encodeURIComponent(e.event_id)}`} className="underline underline-offset-2 hover:text-white">
+        <Link href={`/meetings/upcoming/${encodeURIComponent(e.event_id)}`} className="underline underline-offset-2 hover:text-ink">
           the pre-meeting brief
         </Link>
         {e.agenda_url && (
           <>
             {" · "}
-            <a href={e.agenda_url} target="_blank" className="underline underline-offset-2 hover:text-white">
+            <a href={e.agenda_url} target="_blank" className="underline underline-offset-2 hover:text-ink">
               agenda
             </a>
           </>
@@ -326,7 +326,7 @@ function contestedLede(d: Decision): Lede {
     headline: (
       <>
         {who} {verb}{" "}
-        <Link href={`/meetings/${d.meetingId}`} className="underline decoration-mint/60 decoration-2 underline-offset-[6px] hover:decoration-mint">
+        <Link href={`/meetings/${d.meetingId}`} className="underline decoration-sage/50 decoration-2 underline-offset-[6px] hover:decoration-forest">
           {clip(plainTitle(d.title), 120)}
         </Link>
         .
@@ -375,7 +375,7 @@ function meetingLede(entry: DocketEntry, today: string): Lede {
             {top.map((t, i) => (
               <span key={t.slug}>
                 {i > 0 && (i === top.length - 1 ? " and " : ", ")}
-                <Link href={`/topics/${t.slug}`} className="underline decoration-mint/60 decoration-2 underline-offset-[6px] hover:decoration-mint">
+                <Link href={`/topics/${t.slug}`} className="underline decoration-sage/50 decoration-2 underline-offset-[6px] hover:decoration-forest">
                   {t.name}
                 </Link>
               </span>
@@ -388,13 +388,13 @@ function meetingLede(entry: DocketEntry, today: string): Lede {
     ),
     meta: (
       <>
-        <Link href={`/meetings/upcoming/${encodeURIComponent(e.event_id)}`} className="underline underline-offset-2 hover:text-white">
+        <Link href={`/meetings/upcoming/${encodeURIComponent(e.event_id)}`} className="underline underline-offset-2 hover:text-ink">
           the pre-meeting brief
         </Link>
         {e.agenda_url && (
           <>
             {" · "}
-            <a href={e.agenda_url} target="_blank" className="underline underline-offset-2 hover:text-white">
+            <a href={e.agenda_url} target="_blank" className="underline underline-offset-2 hover:text-ink">
               agenda
             </a>
           </>
@@ -422,9 +422,12 @@ function countLede(decisions: Decision[], changes: ChangesResponse, details: Mee
 
 function Masthead({ latest }: { latest: string }) {
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-ink pb-3">
-      <div className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">
-        The briefing · Week of {latest} · City of Fairfax, VA
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b-2 border-ink pb-3">
+      <div>
+        <div className="font-display text-[30px] font-medium leading-none tracking-[-0.4px] text-ink sm:text-[34px]">The Briefing</div>
+        <div className="mt-1.5 text-[12px] font-semibold uppercase tracking-[1.2px] text-muted">
+          City of Fairfax, VA · Week of {latest}
+        </div>
       </div>
       <div className="flex items-center justify-end gap-3">
         <FollowButton target={{ kind: "briefing" }} label="Get this weekly" size="sm" />
@@ -441,24 +444,24 @@ const ASK_SUGGESTIONS = [
 
 function AskBand({ election }: { election: boolean }) {
   return (
-    <section aria-labelledby="ask-band" className="rounded-xl bg-pine px-4 py-5 text-white sm:px-6 sm:py-6">
+    <section aria-labelledby="ask-band" className="border-y border-hairline bg-soft px-4 py-5 sm:px-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:gap-8">
         <div className="md:w-[300px] md:shrink-0">
           <div className="mb-1.5 flex items-center gap-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-canvas">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-canvas">
               <Image src="/brand/hound.png" alt="" width={34} height={30} className="h-5 w-auto" />
             </span>
-            <span className="rounded-full bg-mint px-2 py-[2px] text-[10px] font-bold uppercase tracking-[1px] text-ink">New</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[1.2px] text-muted">Ask the hound</span>
           </div>
-          <h2 id="ask-band" className="font-display text-[22px] font-medium leading-tight tracking-[-0.2px]">
+          <h2 id="ask-band" className="font-display text-[22px] font-medium leading-tight tracking-[-0.2px] text-ink">
             Ask the hound anything about the city.
           </h2>
-          <p className="mt-1.5 text-[13px] leading-snug text-white/70">
+          <p className="mt-1.5 text-[13px] leading-snug text-muted">
             It reads votes, transcripts, the project wiki, member records and election dates, and cites every answer.
           </p>
         </div>
         <div className="min-w-0 flex-1">
-          <form action="/ask" method="get" className="flex items-center gap-2 rounded-lg bg-canvas p-1.5 pl-3.5">
+          <form action="/ask" method="get" className="flex items-center gap-2 rounded-lg border border-hairline bg-canvas p-1.5 pl-3.5 focus-within:border-forest">
             <input
               name="q"
               required
@@ -466,7 +469,7 @@ function AskBand({ election }: { election: boolean }) {
               placeholder="What has the council decided about affordable housing?"
               className="min-w-0 flex-1 bg-transparent py-1.5 text-[15px] text-ink outline-none placeholder:text-muted-soft"
             />
-            <button className="shrink-0 rounded-md bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-teal">
+            <button className="shrink-0 rounded-md bg-forest px-4 py-2 text-sm font-semibold text-canvas hover:bg-forest-deep">
               Ask
             </button>
           </form>
@@ -474,7 +477,7 @@ function AskBand({ election }: { election: boolean }) {
             {election && (
               <Link
                 href="/election"
-                className="rounded-full bg-mint px-3 py-1 text-[12px] font-semibold leading-snug text-ink hover:bg-white"
+                className="rounded-full bg-forest px-3 py-1 text-[12px] font-semibold leading-snug text-canvas hover:bg-forest-deep"
               >
                 Compare every candidate on the November 3 ballot →
               </Link>
@@ -483,7 +486,7 @@ function AskBand({ election }: { election: boolean }) {
               <Link
                 key={q}
                 href={`/ask?q=${encodeURIComponent(q)}`}
-                className="rounded-full border border-white/25 px-3 py-1 text-[12px] leading-snug text-white/85 hover:border-mint hover:text-white"
+                className="rounded-full border border-hairline bg-canvas px-3 py-1 text-[12px] leading-snug text-body hover:border-forest hover:text-ink"
               >
                 {q}
               </Link>
@@ -499,9 +502,9 @@ function ElectionBand({ ahead }: { ahead: boolean }) {
   return (
     <Link
       href="/election"
-      className="flex flex-col gap-1 rounded-xl border border-hairline bg-callout px-4 py-3 hover:border-ink sm:flex-row sm:items-baseline sm:justify-between sm:px-5"
+      className="group flex flex-col gap-1 border-b border-hairline py-3 sm:flex-row sm:items-baseline sm:justify-between"
     >
-      <span className="font-display text-[18px] font-medium leading-snug text-ink">
+      <span className="font-display text-[18px] font-medium leading-snug text-ink group-hover:underline group-hover:decoration-hairline group-hover:underline-offset-4">
         {ahead
           ? "November 3 City election: every candidate, the same sources for each, answers side by side"
           : "November 3 City election results: who was elected Mayor, to Council and to the School Board"}
@@ -515,15 +518,15 @@ function ElectionBand({ ahead }: { ahead: boolean }) {
 
 function LedeBlock({ lede }: { lede: Lede }) {
   return (
-    <section className="rounded-xl border border-hairline bg-strong/60 px-4 py-3 text-body sm:px-5">
-      <div className="mb-1 text-[10px] font-semibold uppercase tracking-[1.5px] text-muted">{lede.eyebrow}</div>
-      <h1 className="max-w-[860px] font-display text-[16px] font-medium leading-snug text-ink [text-wrap:balance] sm:text-[17px]">
+    <section className="text-body">
+      <div className="mb-2 text-[11px] font-semibold uppercase tracking-[1.5px] text-hound">{lede.eyebrow}</div>
+      <h1 className="max-w-[880px] font-display text-[26px] font-medium leading-[1.15] tracking-[-0.3px] text-ink [text-wrap:balance] sm:text-[34px]">
         {lede.headline}
       </h1>
       {lede.said && (
-        <figure className="mt-2 max-w-[760px] border-l-2 border-ochre pl-3">
-          <blockquote className="font-display text-[15px] leading-snug text-ink">“{lede.said.text}”</blockquote>
-          <figcaption className="mt-1 text-[12px] text-muted">
+        <figure className="mt-4 max-w-[720px] border-l-2 border-ochre pl-4">
+          <blockquote className="font-display text-[18px] leading-snug text-ink">“{lede.said.text}”</blockquote>
+          <figcaption className="mt-1.5 text-[13px] text-muted">
             {lede.said.slug ? (
               <Link href={`/members/${lede.said.slug}`} className="font-semibold text-body underline-offset-2 hover:underline">
                 {lede.said.speaker}
@@ -544,11 +547,11 @@ function LedeBlock({ lede }: { lede: Lede }) {
         </figure>
       )}
       {lede.quote && (
-        <p className="mt-2 max-w-[760px] border-l-2 border-hairline pl-3 font-display text-[13px] italic leading-snug text-muted">
+        <p className="mt-3 max-w-[720px] border-l-2 border-hairline pl-4 font-display text-[15px] italic leading-snug text-muted">
           {lede.quote}
         </p>
       )}
-      {lede.meta && <p className="mt-2 max-w-[860px] text-[12px] leading-relaxed text-muted">{lede.meta}</p>}
+      {lede.meta && <p className="mt-3 max-w-[760px] text-[13px] leading-relaxed text-muted">{lede.meta}</p>}
     </section>
   );
 }
@@ -563,7 +566,7 @@ function SectionHead({ title, aside }: { title: string; aside?: React.ReactNode 
 }
 
 const hearingPill = (
-  <span className="rounded-full bg-tint-coral px-2 py-[2px] text-[11px] font-semibold uppercase tracking-[0.5px] text-tint-coral-text">
+  <span className="rounded-full bg-tint-rust px-2 py-[2px] text-[11px] font-semibold uppercase tracking-[0.5px] text-tint-rust-text">
     hearing
   </span>
 );
@@ -580,7 +583,7 @@ function Docket({
   if (entries.length === 0 && advisory.length === 0) return null;
   const when = (e: UpcomingEvent) =>
     e.in_progress ? (
-      <span className="font-semibold text-tint-coral-text">● Live now</span>
+      <span className="font-semibold text-tint-rust-text">● Live now</span>
     ) : e.starts_at ? (
       <>
         {cap(relativeDay(e.starts_at, today))}
@@ -885,7 +888,7 @@ function Attention({ panels }: { panels: { body: string; hot: HotTopicsResponse 
                   </span>
                   <span className="hidden h-1.5 rounded-full bg-strong sm:block">
                     <span
-                      className="block h-1.5 rounded-full bg-ink"
+                      className="block h-1.5 rounded-full bg-forest"
                       style={{ width: `${Math.max(4, (r.topic.seconds / max) * 100)}%` }}
                     />
                   </span>
@@ -1041,7 +1044,7 @@ export default async function Briefing() {
   return (
     <div className="mx-auto max-w-[1180px] px-4 pb-16 pt-6 sm:px-8">
       <Masthead latest={latest} />
-      <div className="mb-8">
+      <div className="mb-6">
         <LedeBlock lede={lede} />
       </div>
       {electionInNews(today) && (

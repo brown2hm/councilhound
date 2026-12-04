@@ -45,7 +45,7 @@ function Result({ r, query }: { r: SearchResult; query: string }) {
       <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[13px]">
         <span
           className={`rounded-md px-1.5 py-0.5 font-mono text-xs font-semibold ${
-            r.kind === "transcript" ? "bg-card text-muted" : "bg-tint-lavender text-tint-lavender-text"
+            r.kind === "transcript" ? "bg-card text-muted" : "bg-tint-plum text-tint-plum-text"
           }`}
         >
           {r.kind === "transcript" ? "said in meeting" : `agenda ${r.item_label ?? ""}`}

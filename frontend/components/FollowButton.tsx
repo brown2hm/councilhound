@@ -102,7 +102,7 @@ export default function FollowButton({
       >
         {state === "sending" ? "…" : "Follow"}
       </button>
-      {state === "error" && <span className="text-xs text-tint-coral-text">Try again</span>}
+      {state === "error" && <span className="text-xs text-tint-rust-text">Try again</span>}
     </form>
   );
 }

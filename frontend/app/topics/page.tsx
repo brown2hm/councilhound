@@ -87,7 +87,7 @@ function HotSection({ hot, title, dot, barColor }: { hot: HotTopicsResponse; tit
   const max = Math.max(1, ...hot.topics.map((t) => t.seconds));
   return (
     <section className="mb-8">
-      <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold">
+      <h2 className="mb-1 flex items-center gap-2 font-display text-[22px] font-medium tracking-[-0.2px]">
         <span aria-hidden className={`inline-block h-2.5 w-2.5 rounded-full ${dot}`} />
         {title}
       </h2>
@@ -95,10 +95,10 @@ function HotSection({ hot, title, dot, barColor }: { hot: HotTopicsResponse; tit
         Named discussion time across {hot.meetings.length} transcribed meeting
         {hot.meetings.length === 1 ? "" : "s"} in the last 60 days.
       </p>
-      <ul className="divide-y divide-hairline-soft rounded-2xl border border-hairline bg-canvas">
+      <ul className="divide-y divide-hairline border-y border-ink">
         {hot.topics.slice(0, 15).map((t, i) => (
           <li key={t.slug}>
-            <Link href={`/topics/${t.slug}`} className="flex items-center gap-4 px-5 py-3 hover:bg-soft">
+            <Link href={`/topics/${t.slug}`} className="flex items-center gap-4 px-1 py-3 hover:bg-soft">
               <span className="w-6 shrink-0 text-right text-[15px] font-semibold text-muted-soft">{i + 1}</span>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold">{t.name}</div>
@@ -117,7 +117,7 @@ function HotSection({ hot, title, dot, barColor }: { hot: HotTopicsResponse; tit
           </li>
         ))}
         {hot.topics.length === 0 && (
-          <li className="px-5 py-6 text-sm text-muted">No transcribed meetings in the window yet.</li>
+          <li className="px-1 py-6 text-sm text-muted">No transcribed meetings in the window yet.</li>
         )}
       </ul>
     </section>
@@ -132,7 +132,7 @@ async function HotList() {
   ]);
   return (
     <div>
-      <HotSection hot={council} title="City Council" dot="bg-teal" barColor="bg-teal" />
+      <HotSection hot={council} title="City Council" dot="bg-forest" barColor="bg-forest" />
       <HotSection hot={pc} title="Planning Commission" dot="bg-ochre" barColor="bg-ochre" />
     </div>
   );
@@ -165,14 +165,15 @@ function OfficialCard({ e }: { e: EntitySummary }) {
           src={o.image_url}
           alt=""
           loading="lazy"
-          className="h-32 w-full rounded-xl border border-hairline object-cover"
+          className="aspect-[16/9] w-full rounded-md object-cover"
         />
       ) : (
-        <div className="flex h-32 w-full items-center justify-center rounded-xl bg-card text-[11px] font-semibold uppercase tracking-[1px] text-muted-soft">
-          {o.project_type ?? "City project"}
+        <div className="flex aspect-[16/9] w-full flex-col justify-end rounded-md border border-hairline bg-soft bg-[repeating-linear-gradient(135deg,transparent_0_9px,theme(colors.hairline-soft)_9px_10px)] p-3">
+          <span className="text-[11px] font-semibold uppercase tracking-[1px] text-muted">{o.project_type ?? "City project"}</span>
+          <span className="text-[11px] text-muted-soft">No photo on the city&apos;s page</span>
         </div>
       )}
-      <div className="min-h-[39px] text-[15px] font-semibold leading-[1.3] group-hover:underline group-hover:underline-offset-2">
+      <div className="min-h-[42px] font-display text-[18px] font-medium leading-[1.2] text-ink group-hover:underline group-hover:decoration-sage group-hover:underline-offset-4">
         {e.name}
       </div>
       <div className="-mt-1 text-[12px] text-muted">
@@ -180,7 +181,7 @@ function OfficialCard({ e }: { e: EntitySummary }) {
         {o.official_status && (
           <>
             {" · "}
-            <span className="text-tint-ochre-text">{o.official_status}</span>
+            <span className="font-semibold text-body">{o.official_status}</span>
           </>
         )}
         {o.address && (
@@ -206,7 +207,7 @@ function Row({ e }: { e: EntitySummary }) {
           {e.name}
         </Link>
         {e.official && (
-          <span className="ml-2 rounded-full bg-strong px-2 py-[2px] text-[11px] font-semibold text-body">official record</span>
+          <span className="ml-2 rounded-full border border-forest/40 px-2 py-[1px] text-[11px] font-semibold text-forest">official record</span>
         )}
       </td>
       <td className="hidden px-3 py-2.5 text-[13px] text-muted md:table-cell">{KIND_LABELS[e.entity_type] ?? e.entity_type}</td>
@@ -294,17 +295,18 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
   return (
     <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-8">
       <div className="mb-1 flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-[32px] font-medium tracking-[-0.5px]">Projects &amp; topics</h1>
+        <h1 className="font-display text-[34px] font-medium leading-tight tracking-[-0.4px]">Projects &amp; topics</h1>
         <div className="flex gap-1 rounded-full border border-hairline p-1 text-sm font-medium">
           {[
             { key: "list", label: "List" },
             { key: "map", label: "Map" },
-            { key: "hot", label: "🔥 Hot" },
+            { key: "hot", label: "Hot" },
           ].map((v) => (
             <Link
               key={v.key}
               href={href(base, { view: v.key === "list" ? undefined : v.key })}
-              className={`rounded-full px-3.5 py-1.5 ${view === v.key ? "bg-ink text-canvas" : "text-muted hover:text-ink"}`}
+              aria-current={view === v.key ? "page" : undefined}
+              className={`rounded-full px-3.5 py-1.5 ${view === v.key ? "bg-forest text-canvas" : "text-muted hover:text-ink"}`}
             >
               {v.label}
             </Link>
@@ -335,7 +337,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
           {pins.length > 0 ? (
             <MapClient locations={pins} />
           ) : (
-            <p className="rounded-2xl border border-dashed border-hairline p-6 text-sm text-muted">
+            <p className="border-y border-hairline py-6 text-sm text-muted">
               Nothing matching these filters has a mapped location.
             </p>
           )}
@@ -344,9 +346,9 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
         <>
           {officialRows.length > 0 && (
             <section className="mb-11">
-              <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-3">
+              <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3 border-b-2 border-ink pb-2">
                 <div>
-                  <h2 className="text-[22px] font-semibold tracking-[-0.3px]">Official city projects</h2>
+                  <h2 className="font-display text-[24px] font-medium tracking-[-0.2px]">Official city projects</h2>
                   <p className="text-[13px] text-muted">
                     {counts ? `${counts.official} records` : "Records"} from the city&apos;s own project pages, with
                     their photos, addresses and staff status.
@@ -359,7 +361,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
                   All {counts?.official ?? ""}
                 </Link>
               </div>
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-x-5 gap-y-7 lg:grid-cols-4">
                 {officialRows.map((e) => (
                   <OfficialCard key={e.slug} e={e} />
                 ))}
@@ -368,8 +370,8 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
           )}
 
           <section className="mb-9">
-            <div className="mb-2.5">
-              <h2 className="text-[22px] font-semibold tracking-[-0.3px]">{tableTitle}</h2>
+            <div className="mb-1">
+              <h2 className="font-display text-[24px] font-medium tracking-[-0.2px]">{tableTitle}</h2>
               {showcase && (
                 <p className="text-[13px] text-muted">
                   {fromMeetings ? `${fromMeetings.toLocaleString("en-US")} topics` : "Topics"} the record has named,
@@ -387,7 +389,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
                     <Th className="hidden px-3 md:table-cell">
                       Body{" "}
                       <span className="font-medium normal-case tracking-normal">
-                        (<span aria-hidden className="inline-block h-2 w-2 rounded-full bg-teal" /> council ·{" "}
+                        (<span aria-hidden className="inline-block h-2 w-2 rounded-full bg-forest" /> council ·{" "}
                         <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-ochre" /> commission)
                       </span>
                     </Th>
@@ -431,7 +433,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
           </section>
 
           {showcase && (
-            <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-hairline px-5 py-4">
+            <section className="flex flex-wrap items-center justify-between gap-4 border-y border-hairline py-4">
               <div>
                 <div className="text-[15px] font-semibold">People named in the record</div>
                 <div className="text-[13px] text-muted">

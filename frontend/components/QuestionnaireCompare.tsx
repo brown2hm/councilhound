@@ -82,7 +82,7 @@ export default function QuestionnaireCompare({ questionnaires }: { questionnaire
                   aria-pressed={on}
                   onClick={() => toggle(r.candidate)}
                   className={`rounded-full border px-3 py-1 text-[12px] ${
-                    on ? "border-teal bg-tint-mint text-tint-mint-text" : "border-hairline text-body hover:border-muted"
+                    on ? "border-forest bg-tint-sage text-tint-sage-text" : "border-hairline text-body hover:border-muted"
                   }`}
                 >
                   {r.candidate}

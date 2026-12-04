@@ -17,10 +17,11 @@ Still needed (see DESIGN.md for the system):
 - Simplified small-size favicon variant if needed (the facets mush below ~32px)
 - Social/OG card
 
-Logo palette (matches DESIGN.md tokens):
+Logo palette (the mark's own illustration colours, not UI tokens; the UI
+palette lives in `lib/tokens.json`, rules in DESIGN.md):
 - Coral `#d85a30`-family (ears/head) — lead color
 - Hound gold / ochre `#e8b94a` (snout, neck)
 - Peach `#ffb084` (face warmth)
 - Deep teal `#1a3a3a` (ear shadow, eye)
 - Ink `#0a0a0a` (nose, eye, detail)
-- Sits on the cream canvas `#fffaf0`
+- Sits on the paper canvas `#f7f6f0`

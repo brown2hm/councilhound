@@ -119,7 +119,7 @@ function NoVotesByMatter({ member }: { member: MemberDetail }) {
                   {v.item_label && <span className="text-muted"> · item {v.item_label}</span>}
                 </span>
                 <span className="col-start-2 tabular-nums sm:col-start-3 sm:text-right">
-                  <span className={`font-semibold ${v.motion_result === "failed" ? "text-tint-coral-text" : v.motion_result === "passed" ? "text-tint-mint-text" : "text-tint-ochre-text"}`}>
+                  <span className={`font-semibold ${v.motion_result === "failed" ? "text-tint-rust-text" : v.motion_result === "passed" ? "text-tint-sage-text" : "text-tint-ochre-text"}`}>
                     {resultLine(v.tally, v.motion_result)}
                   </span>
                   <span className="block text-[12px] text-muted">{others.length ? `with ${others.join(", ")}` : "the only no vote"}</span>
@@ -181,7 +181,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[22px] font-semibold tracking-[-0.3px]">Where the no votes fall</h2>
         <span className="text-[11px] text-muted">
-          <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-[3px] bg-teal opacity-20" />
+          <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-[3px] bg-forest opacity-20" />
           votes cast
           <span aria-hidden className="ml-2.5 mr-1 inline-block h-2.5 w-2.5 rounded-[3px] bg-hound" />
           no votes
@@ -317,7 +317,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
               <div className="mb-1 flex items-baseline justify-between">
                 <span className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">How the {member.body ? BODY_SHORT[member.body] : "body"} splits</span>
                 <span className="text-[11px] text-muted">
-                  <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full bg-teal" />
+                  <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full bg-forest" />
                   yes
                   <span aria-hidden className="ml-2 mr-1 inline-block h-2 w-2 rounded-full bg-hound" />
                   no

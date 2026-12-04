@@ -65,7 +65,7 @@ function HistoryRow({ t, mention = false, note }: { t: TimelineEntry; mention?: 
     <li id={`m-${t.meeting_id}`} className="grid scroll-mt-24 grid-cols-[18px_minmax(0,1fr)] gap-3 border-t border-hairline py-3.5">
       <span
         aria-hidden
-        className={`mt-[5px] inline-block h-2.5 w-2.5 rounded-full ${mention ? "border-2 border-[#c9c3b2] bg-canvas" : "bg-teal"}`}
+        className={`mt-[5px] inline-block h-2.5 w-2.5 rounded-full ${mention ? "border-2 border-sage/70 bg-canvas" : "bg-forest"}`}
       />
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[13px]">

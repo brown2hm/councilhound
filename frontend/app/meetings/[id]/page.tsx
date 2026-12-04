@@ -116,7 +116,7 @@ function Topics({ item }: { item: AgendaItemInfo }) {
         <ul className="mt-2 flex flex-col gap-1.5">
           {told.map((e) => (
             <li key={e.slug} className="grid grid-cols-[8px_minmax(0,1fr)] gap-2 text-[13px] leading-[1.5]">
-              <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full bg-teal" />
+              <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full bg-forest" />
               <div className="min-w-0 max-w-[62ch]">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Link href={`/topics/${e.slug}`} className="font-semibold underline-offset-2 hover:underline">
@@ -189,7 +189,7 @@ function Mark({ result }: { result: string | null }) {
     <span
       aria-hidden
       className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${
-        passed ? "bg-tint-mint text-tint-mint-text" : failed ? "bg-tint-coral text-tint-coral-text" : "bg-strong text-muted"
+        passed ? "bg-tint-sage text-tint-sage-text" : failed ? "bg-tint-rust text-tint-rust-text" : "bg-strong text-muted"
       }`}
     >
       {passed ? "✓" : failed ? "✕" : "·"}
@@ -270,7 +270,7 @@ function PresentedRow({ item, meetingId, tint }: { item: AgendaItemInfo; meeting
 function NamedRow({ t, meetingId }: { t: NamedInDiscussion; meetingId: string }) {
   return (
     <li className="grid grid-cols-[8px_minmax(0,1fr)] gap-2.5 border-t border-hairline py-3">
-      <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full border-2 border-[#c9c3b2] bg-canvas" />
+      <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full border-2 border-sage/70 bg-canvas" />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
           <Link href={`/topics/${t.slug}`} className="font-semibold underline-offset-2 hover:underline">
@@ -448,7 +448,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
               <ul className="flex flex-col gap-1.5">
                 {meeting.other_discussion.map((e) => (
                   <li key={e.slug} className="grid grid-cols-[8px_minmax(0,1fr)] gap-2 text-[13px] leading-[1.5]">
-                    <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full bg-teal" />
+                    <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full bg-forest" />
                     <div className="min-w-0 max-w-[62ch]">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <Link href={`/topics/${e.slug}`} className="font-semibold underline-offset-2 hover:underline">
@@ -490,8 +490,8 @@ export default async function MeetingPage({ params }: { params: { id: string } }
 
         <aside className={`flex min-w-0 flex-col gap-5 lg:self-start ${topics.length <= 3 ? "lg:sticky lg:top-6" : ""}`}>
           {meeting.video_url && (
-            <div className="rounded-2xl bg-teal px-5 py-4 text-white">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-[1.5px] text-mint">
+            <div className="rounded-2xl bg-forest px-5 py-4 text-white">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-[1.5px] text-sage-light">
                 Recording{duration(meeting.duration_seconds) ? ` · ${duration(meeting.duration_seconds)}` : ""}
               </div>
               <a href={meeting.video_url} target="_blank" className="block rounded-xl bg-canvas px-4 py-2.5 text-center text-[13px] font-semibold text-ink">
@@ -501,7 +501,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
                 <ul className="mt-3 flex flex-col gap-1.5 text-[13px]">
                   {chapters.map((it) => (
                     <li key={it.id} className="flex gap-2.5">
-                      <a href={it.watch_url!} target="_blank" className="w-11 shrink-0 font-semibold tabular-nums text-mint hover:underline">
+                      <a href={it.watch_url!} target="_blank" className="w-11 shrink-0 font-semibold tabular-nums text-sage-light hover:underline">
                         {timestamp(it.start_seconds!)}
                       </a>
                       <span className="min-w-0">

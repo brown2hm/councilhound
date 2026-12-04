@@ -55,7 +55,7 @@ function SourceLink({ s }: { s: ElectionSource }) {
 
 function Elected() {
   return (
-    <span className="inline-flex w-fit shrink-0 rounded-full bg-tint-mint px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.6px] text-tint-mint-text">
+    <span className="inline-flex w-fit shrink-0 rounded-full bg-tint-sage px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.6px] text-tint-sage-text">
       Elected
     </span>
   );
@@ -109,7 +109,7 @@ function Result({ r, status }: { r: ContestResult; status: string }) {
               aria-hidden
             >
               <div
-                className={`h-1.5 rounded-full ${c.won ? "bg-pine" : "bg-muted-soft"}`}
+                className={`h-1.5 rounded-full ${c.won ? "bg-forest-deep" : "bg-muted-soft"}`}
                 style={{ width: `${(c.pct / top) * 100}%` }}
               />
             </div>
@@ -141,7 +141,7 @@ function CandidateCard({ c }: { c: ElectionCandidate }) {
       {c.member && (
         <Link
           href={`/members/${c.member.slug}`}
-          className="mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-tint-mint px-2.5 py-0.5 text-[12px] font-semibold text-tint-mint-text hover:bg-mint"
+          className="mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-tint-sage px-2.5 py-0.5 text-[12px] font-semibold text-tint-sage-text hover:bg-sage-light"
         >
           Voting record on CouncilHound →
         </Link>
@@ -334,7 +334,7 @@ export default async function ElectionPage() {
       </h1>
       {r && (
         <section
-          className={`mb-6 rounded-xl px-4 py-3 text-[13px] leading-relaxed sm:px-5 ${r.status === "certified" ? "bg-tint-mint text-tint-mint-text" : "bg-tint-ochre text-tint-ochre-text"}`}
+          className={`mb-6 rounded-xl px-4 py-3 text-[13px] leading-relaxed sm:px-5 ${r.status === "certified" ? "bg-tint-sage text-tint-sage-text" : "bg-tint-ochre text-tint-ochre-text"}`}
         >
           <p className="font-semibold">
             {r.status === "certified"
@@ -389,7 +389,7 @@ export default async function ElectionPage() {
       </aside>
 
       {!r && (
-        <section className="mb-8 rounded-xl bg-pine px-4 py-4 text-white sm:px-5">
+        <section className="mb-8 rounded-xl bg-forest-deep px-4 py-4 text-white sm:px-5">
           <h2 className="mb-1.5 text-[15px] font-semibold">How to vote</h2>
           <ul className="list-disc pl-5 text-[14px] leading-relaxed text-white/90">
             {e.voting.facts.map((f) => (
@@ -440,7 +440,7 @@ export default async function ElectionPage() {
               <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-ink">
                 {q.title}
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] uppercase tracking-[0.6px] ${q.passed ? "bg-tint-mint text-tint-mint-text" : "bg-tint-coral text-tint-coral-text"}`}
+                  className={`rounded-full px-2 py-0.5 text-[11px] uppercase tracking-[0.6px] ${q.passed ? "bg-tint-sage text-tint-sage-text" : "bg-tint-rust text-tint-rust-text"}`}
                 >
                   {q.passed ? "Passed" : "Failed"}
                 </span>
