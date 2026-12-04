@@ -1,4 +1,7 @@
 fastapi
+# opentelemetry-api 1.46.0 (2026-12-04) changed get_logger(); fastapi 0.165's
+# built-in telemetry still calls the old signature and every request 500s
+opentelemetry-api<1.46
 uvicorn[standard]
 sqlalchemy>=2.0
 psycopg[binary]>=3.1
