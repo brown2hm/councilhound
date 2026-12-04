@@ -171,6 +171,7 @@ def build_briefing(session: Session, since: datetime.date, now: datetime.datetim
         if c["agenda_item_label"]:
             by_item[(c["meeting_id"], c["agenda_item_label"])].append(c)
     shown_slugs: set[str] = set()
+    decided_items: set[int] = set()
 
     # decisions: every motion under one agenda item is one decision
     groups: dict[tuple, list] = defaultdict(list)
@@ -185,6 +186,8 @@ def build_briefing(session: Session, since: datetime.date, now: datetime.datetim
         if not title or is_procedural_topic(title):
             continue
         groups[(m.id, item.id if item else f"v{vote.id}")].append((vote, m, item, title))
+        if item:
+            decided_items.add(item.id)
 
     decisions: list[Decision] = []
     for rows in groups.values():
@@ -200,8 +203,10 @@ def build_briefing(session: Session, since: datetime.date, now: datetime.datetim
             summary = unlabel(lead["update_text"]) or clip(plain_title(title), 200)
         else:
             summary = unlabel(item.outcome) if item else ""
+        # "moved" means a status: the case numbers and plans the vote carried,
+        # not the addresses and side topics the hearing mentioned
         also = [TopicRef(c["name"], f"{site}/topics/{c['slug']}", c["to_status"], c["entity_type"])
-                for c in topics[1:]]
+                for c in topics[1:] if c["to_status"] and c["entity_type"] != "location"]
         for c in topics:
             shown_slugs.add(c["slug"])
         decisions.append(Decision(
@@ -225,20 +230,26 @@ def build_briefing(session: Session, since: datetime.date, now: datetime.datetim
         changes.append(TopicRef(c["name"], f"{site}/topics/{c['slug']}", c["to_status"],
                                 c["entity_type"], clip(unlabel(c["update_text"]), 200)))
 
-    # everything else the record touched: names only
+    # everything else the record touched: names only. Not the addresses and
+    # side topics of an item already under Decided, and not bare locations
+    # (street names, "Work Session Room 111"): those read as noise in a list.
     discussed: list[TopicRef] = []
     for upd, m, e in session.execute(
         select(EntityUpdate, Meeting, Entity)
         .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
         .join(Entity, EntityUpdate.entity_id == Entity.id)
-        .where(Meeting.meeting_date >= since, Entity.entity_type != "person")
+        .where(Meeting.meeting_date >= since, Entity.entity_type.notin_(("person", "location")))
         .order_by(Meeting.meeting_date.desc(), EntityUpdate.id)
     ):
-        if e.canonical_slug in shown_slugs or is_procedural_topic(e.name):
+        if (e.canonical_slug in shown_slugs or is_procedural_topic(e.name)
+                or upd.agenda_item_id in decided_items):
             continue
         shown_slugs.add(e.canonical_slug)
         discussed.append(TopicRef(e.name, f"{site}/topics/{e.canonical_slug}",
                                   None, e.entity_type, unlabel(upd.update_text)))
+
+    # projects first, then topics, then case numbers and the like
+    discussed.sort(key=lambda t: TOPIC_RANK.get(t.entity_type, 9))
 
     coming = [
         Coming(u.starts_at, meeting_name(u.title), f"{site}/meetings/upcoming/{u.granicus_event_id}")
