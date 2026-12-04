@@ -32,8 +32,14 @@ _PROCEDURAL_TOPIC = re.compile(PROCEDURAL_TOPIC_PATTERN, re.I)
 
 # An update that says nothing happened cannot be what moved a status: the
 # structuring pass sometimes files a topic under the consent item with the
-# status it reached later in the same meeting.
-_NO_ACTION = re.compile(r"^\s*(\[[^\]]*\]\s*)?no (formal |specific )?action (specific|was taken|taken)", re.I)
+# status it reached later in the same meeting, and a work-session discussion
+# ("Council discussed X during the work session; no action was taken.") often
+# carries a status the extractor guessed. Either phrasing, at the start of the
+# update or after the discussion it summarizes.
+_NO_ACTION = re.compile(
+    r"^\s*(\[[^\]]*\]\s*)?no (formal |specific )?action (specific|was taken|taken)"
+    r"|\bno (formal |further )?action (was |has been )?taken\b"
+    r"|\btook no (formal )?action\b", re.I)
 
 
 def is_procedural_topic(name: str | None) -> bool:

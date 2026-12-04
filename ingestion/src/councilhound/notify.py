@@ -13,11 +13,12 @@ from collections import defaultdict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from councilhound.changes import recent_changes, status_words
+from councilhound import digest
 from councilhound.config import GRANICUS_BASE_URL
+from councilhound.digest import Line, plain_title, unlabel
 from councilhound.db.models import (
     AgendaItem, CityProject, Entity, EntityGeocode, EntityUpdate, Meeting, TopicSubscription,
-    UpcomingMeeting, Vote,
+    Vote,
 )
 from councilhound.bodies import BODY_LABELS
 from councilhound.mail import send_email
@@ -29,7 +30,6 @@ SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://councilhound.net")
 API_BASE_URL = os.environ.get("API_BASE_URL", "https://api.councilhound.net")
 
 BRIEFING_EVERY = datetime.timedelta(days=7)
-MAX_LINES_PER_SECTION = 40
 
 
 def _watch(meeting: Meeting, item: AgendaItem | None) -> str | None:
@@ -60,8 +60,9 @@ def describe(session: Session, sub: TopicSubscription) -> tuple[str, str]:
 # A section is one followed thing's news: header + lines + how to advance
 # the watermark once the email carrying it is sent.
 class _Section:
-    def __init__(self, sub, title, url, lines, commit):
+    def __init__(self, sub, title, url, lines, commit, briefing=None):
         self.sub, self.title, self.url, self.lines, self.commit = sub, title, url, lines, commit
+        self.briefing = briefing
 
 
 def _topic_section(session, sub) -> _Section | None:
@@ -76,7 +77,8 @@ def _topic_section(session, sub) -> _Section | None:
     if not rows:
         return None
     title, url = describe(session, sub)
-    lines = [(str(m.meeting_date), upd.update_text, _watch(m, item)) for upd, m, item in rows]
+    lines = [Line(digest.as_date(m.meeting_date), unlabel(upd.update_text), _watch(m, item))
+             for upd, m, item in rows]
     high = max(upd.id for upd, _, _ in rows)
 
     def commit():
@@ -101,8 +103,8 @@ def _member_section(session, sub) -> _Section | None:
             continue
         what = (item.title if item and item.title else vote.description) or "a motion"
         result = f" (motion {vote.motion_result})" if vote.motion_result else ""
-        lines.append((str(m.meeting_date), f"voted {cast.upper()} on {what}{result}",
-                      _watch(m, item)))
+        lines.append(Line(digest.as_date(m.meeting_date),
+                          f"Voted {cast.upper()} on {plain_title(what)}{result}", _watch(m, item)))
     if not lines:
         if high > sub.last_vote_id:
             sub.last_vote_id = high  # nothing to say; don't rescan these tomorrow
@@ -127,7 +129,7 @@ def _body_section(session, sub) -> _Section | None:
     if not rows:
         return None
     title, url = describe(session, sub)
-    lines = [(str(m.meeting_date), f"{e.name}: {upd.update_text}", _watch(m, item))
+    lines = [Line(digest.as_date(m.meeting_date), f"{e.name}: {unlabel(upd.update_text)}", _watch(m, item))
              for upd, m, e, item in rows]
     high = max(upd.id for upd, _, _, _ in rows)
 
@@ -164,7 +166,8 @@ def _area_section(session, sub) -> _Section | None:
             continue
         if _haversine_m(float(sub.lat), float(sub.lng), float(lat), float(lng)) > sub.radius_m:
             continue
-        lines.append((str(m.meeting_date), f"{e.name}: {upd.update_text}", _watch(m, item)))
+        lines.append(Line(digest.as_date(m.meeting_date), f"{e.name}: {unlabel(upd.update_text)}",
+                          _watch(m, item)))
     if not lines:
         if high > sub.last_update_id:
             sub.last_update_id = high
@@ -180,43 +183,14 @@ def _briefing_section(session, sub, now: datetime.datetime) -> _Section | None:
     if sub.last_sent_at is not None and now - sub.last_sent_at < BRIEFING_EVERY:
         return None
     since = (now - BRIEFING_EVERY).date()
-    lines = []
-    for vote, m, item in session.execute(
-        select(Vote, Meeting, AgendaItem)
-        .join(Meeting, Vote.meeting_id == Meeting.id)
-        .outerjoin(AgendaItem, Vote.agenda_item_id == AgendaItem.id)
-        .where(Meeting.meeting_date >= since)
-        .order_by(Meeting.meeting_date.desc(), Vote.id)
-    ):
-        what = (item.title if item and item.title else vote.description) or "a motion"
-        counts = list((vote.vote_breakdown or {}).values())
-        tally = f" {counts.count('yes')}–{counts.count('no')}" if counts else ""
-        lines.append((str(m.meeting_date),
-                      f"{BODY_LABELS.get(m.body, m.body)} {vote.motion_result or 'voted'}{tally}: {what}",
-                      _watch(m, item)))
-    for c in recent_changes(session, 7, since=since):
-        if c["kind"] == "new":
-            text = f"New topic: {c['name']} — {c['update_text']}"
-        else:
-            text = (f"{c['name']}: {status_words(c['from_status'])} → "
-                    f"{status_words(c['to_status'])} — {c['update_text']}")
-        lines.append((c["date"], text, f"{SITE_BASE_URL}/topics/{c['slug']}"))
-    if not lines:
+    b = digest.build_briefing(session, since, now, SITE_BASE_URL, _watch)
+    if b.empty():
         return None  # a quiet week sends nothing; the next one carries over
-    for u in session.scalars(
-        select(UpcomingMeeting)
-        .where(UpcomingMeeting.starts_at.isnot(None),
-               UpcomingMeeting.starts_at >= now.replace(tzinfo=None),
-               UpcomingMeeting.starts_at <= (now + BRIEFING_EVERY).replace(tzinfo=None))
-        .order_by(UpcomingMeeting.starts_at)
-    ):
-        lines.append((u.starts_at.strftime("%Y-%m-%d"), f"Coming up: {u.title}",
-                      f"{SITE_BASE_URL}/meetings/upcoming/{u.granicus_event_id}"))
     title, url = describe(session, sub)
 
     def commit():
         sub.last_sent_at = now
-    return _Section(sub, title, url, lines, commit)
+    return _Section(sub, title, url, [], commit, briefing=b)
 
 
 def _section_for(session, sub, now) -> _Section | None:
@@ -233,45 +207,7 @@ def _section_for(session, sub, now) -> _Section | None:
 
 def _render(sections: list[_Section]) -> tuple[str, str, str]:
     """(subject, text, html) for one address."""
-    text_parts, html_parts = [], []
-    for sec in sections:
-        text_parts.append(f"\n{sec.title}\n{sec.url}")
-        html_parts.append(
-            f'<h3 style="margin:18px 0 6px"><a href="{sec.url}">{sec.title}</a></h3>')
-        shown = sec.lines[:MAX_LINES_PER_SECTION]
-        for date, body, link in shown:
-            text_parts.append(f"  - [{date}] {body}" + (f" ({link})" if link else ""))
-            html_parts.append(
-                f'<p style="margin:4px 0"><strong>{date}</strong> — {body}'
-                + (f' <a href="{link}">↗</a>' if link else "") + "</p>")
-        if len(sec.lines) > len(shown):
-            more = len(sec.lines) - len(shown)
-            text_parts.append(f"  … and {more} more: {sec.url}")
-            html_parts.append(f'<p style="margin:4px 0">… and <a href="{sec.url}">{more} more</a></p>')
-        unsub = f"{API_BASE_URL}/subscriptions/unsubscribe?token={sec.sub.token}"
-        text_parts.append(f"  (unfollow: {unsub})")
-        html_parts.append(
-            f'<p style="margin:4px 0;font-size:12px"><a href="{unsub}">Unfollow</a></p>')
-
-    kinds = {sec.sub.kind for sec in sections}
-    if kinds == {"briefing"}:
-        subject = "CouncilHound: your weekly City of Fairfax briefing"
-    elif len(sections) == 1:
-        subject = f"CouncilHound: news on {sections[0].title}"
-    elif kinds == {"topic"}:
-        subject = f"CouncilHound: news on {len(sections)} topics you follow"
-    else:
-        subject = f"CouncilHound: news on {len(sections)} things you follow"
-    intro = ("This week in City of Fairfax council business:"
-             if kinds == {"briefing"} else
-             "Things you follow on CouncilHound had new council activity:")
-    text = (intro + "\n" + "\n".join(text_parts)
-            + "\n\nSummaries are machine-generated — verify against the "
-              "linked source documents.\n")
-    html = (f"<p>{intro}</p>" + "".join(html_parts)
-            + '<p style="font-size:12px;color:#666">Summaries are machine-'
-              "generated — verify against the linked source documents.</p>")
-    return subject, text, html
+    return digest.render(sections, SITE_BASE_URL, API_BASE_URL)
 
 
 def _rewind(session: Session, sub: TopicSubscription, now: datetime.datetime, days: int) -> None:
