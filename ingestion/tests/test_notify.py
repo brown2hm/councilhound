@@ -182,7 +182,7 @@ def test_body_and_area_follows(db_session, monkeypatch):
 
 def test_weekly_briefing_cadence(db_session, monkeypatch):
     s = db_session
-    now = datetime.datetime(2026, 2, 10, 8, 0, tzinfo=datetime.timezone.utc)
+    now = datetime.datetime(2026, 2, 13, 22, 30, tzinfo=datetime.timezone.utc)  # Fri 5:30 pm ET
     m = _meeting(s, 8)
     trail = resolve_entity(s, "project", "George Snyder Trail")
     item = AgendaItem(meeting_id=m.id, label="5", title="Trail phase 2", start_seconds=100)
@@ -194,7 +194,7 @@ def test_weekly_briefing_cadence(db_session, monkeypatch):
                        update_text="Phase 2 funded.", status_after="approved"))
     s.add(UpcomingMeeting(granicus_event_id="ev-9", granicus_view_id="13",
                           title="City Council Meeting", body="city_council",
-                          starts_at=datetime.datetime(2026, 2, 12, 19, 0)))
+                          starts_at=datetime.datetime(2026, 2, 17, 19, 0)))
     s.flush()
     sub = _follow(s, "w@example.com", kind="briefing")
     outbox = _capture(monkeypatch)
@@ -213,7 +213,7 @@ def test_weekly_briefing_cadence(db_session, monkeypatch):
     outbox.clear()
     assert notify.notify_subscribers(s, now=now + datetime.timedelta(days=1))["emails_sent"] == 0
     # a week later with a quiet record: nothing goes out, cadence carries over
-    later = now + datetime.timedelta(days=8)
+    later = now + datetime.timedelta(days=7)
     s.query(Vote).delete()
     s.query(EntityUpdate).delete()
     s.flush()
@@ -286,7 +286,7 @@ def test_briefing_reads_as_decisions_not_a_wall(db_session, monkeypatch):
     """The Dec 1 2026 shape: three motions under one agenda item, a closed-
     meeting vote, and work-session discussions the extractor gave a status."""
     s = db_session
-    now = datetime.datetime(2026, 2, 10, 8, 0, tzinfo=datetime.timezone.utc)
+    now = datetime.datetime(2026, 2, 13, 22, 30, tzinfo=datetime.timezone.utc)  # Fri 5:30 pm ET
     m = _meeting(s, 9)
     plaza = resolve_entity(s, "project", "Courthouse Plaza")
     rezoning = resolve_entity(s, "case_number", "Z-26-00137")
@@ -368,3 +368,47 @@ def test_follow_digest_skips_news_older_than_a_week(db_session, monkeypatch):
     assert sub.last_update_id < high and quiet.last_update_id == high
     outbox.clear()
     assert notify.notify_subscribers(s, now)["emails_sent"] == 0
+
+
+def test_briefing_goes_out_friday_at_five_city_time(db_session, monkeypatch):
+    s = db_session
+    et = notify.CITY_TZ
+    m = _meeting(s, 10)  # Tue Feb 10
+    item = AgendaItem(meeting_id=m.id, label="5", title="Adopt the budget", start_seconds=100)
+    s.add(item)
+    s.flush()
+    s.add(Vote(meeting_id=m.id, agenda_item_id=item.id, motion_result="passed",
+               vote_breakdown={"Read": "yes", "Bates": "yes"}))
+    s.flush()
+    sub = _follow(s, "w@example.com", kind="briefing")
+    outbox = _capture(monkeypatch)
+    at = lambda d, h, mi=0: datetime.datetime(2026, 2, d, h, mi, tzinfo=et)
+
+    assert notify.briefing_due(at(13, 17)) == at(13, 17)
+    assert notify.briefing_due(at(13, 16, 59)) == at(6, 17)
+    assert notify.briefing_due(at(16, 9)) == at(13, 17)  # Monday -> last Friday
+
+    # Thursday and Friday afternoon: not yet
+    assert notify.notify_subscribers(s, at(12, 20))["emails_sent"] == 0
+    assert notify.notify_subscribers(s, at(13, 16, 59))["emails_sent"] == 0
+    # the briefing-only pass (hourly catchup) sends it once 5 pm passes
+    assert notify.notify_subscribers(s, at(13, 17, 20), kinds={"briefing"})["emails_sent"] == 1
+    assert notify.notify_subscribers(s, at(13, 18, 20))["emails_sent"] == 0  # once a week
+    # a brand-new follow confirmed Saturday waits for next Friday, not a stale one
+    sub2 = _follow(s, "new@example.com", kind="briefing")
+    assert notify.notify_subscribers(s, at(14, 18))["emails_sent"] == 0
+    assert sub2.last_sent_at is None
+    # a test digest (replay) ignores the schedule
+    assert notify.notify_subscribers(s, at(14, 18), only="new@example.com",
+                                     replay_days=7, dry_run=True)["would_send"] == 1
+
+
+def test_briefing_only_pass_leaves_other_follows_alone(db_session, monkeypatch):
+    s = db_session
+    m = _meeting(s, 5)
+    trail, sub = _subscribed_entity(s, "George Snyder Trail", "a@example.com")
+    s.add(EntityUpdate(entity_id=trail.id, meeting_id=m.id, update_text="news"))
+    s.flush()
+    outbox = _capture(monkeypatch)
+    assert notify.notify_subscribers(s, NOW, kinds={"briefing"})["emails_sent"] == 0
+    assert sub.last_update_id == 0

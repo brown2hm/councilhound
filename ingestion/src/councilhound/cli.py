@@ -663,7 +663,7 @@ def daily(days):
         _run_stage("profile", "profile:", lambda: profile_pending(session))
         _run_stage("embed", "embed:", lambda: embed_pending(session))
         from councilhound.notify import notify_subscribers
-        click.echo(f"notify:       {notify_subscribers(session)}")
+        _run_stage("notify", "notify:", lambda: notify_subscribers(session))
 
 
 @cli.command()
@@ -724,6 +724,10 @@ def catchup(days):
         click.echo(f"index-points: {pipeline.link_index_points_pending(session)}")
         click.echo(f"seed:         {seed_people(session)}")
         _run_stage("embed", "embed:", lambda: embed_pending(session))
+        # the weekly briefing is due Friday 5 pm; the hourly pass sends it on time
+        from councilhound.notify import notify_subscribers
+        _run_stage("notify", "briefing:",
+                   lambda: notify_subscribers(session, kinds={"briefing"}))
 
 
 @cli.command()

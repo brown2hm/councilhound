@@ -9,6 +9,7 @@ import logging
 import math
 import os
 from collections import defaultdict
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -30,6 +31,13 @@ SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://councilhound.net")
 API_BASE_URL = os.environ.get("API_BASE_URL", "https://api.councilhound.net")
 
 BRIEFING_EVERY = datetime.timedelta(days=7)
+# The briefing goes out Friday at 5 pm City time, from whichever jobs run
+# (hourly catchup or the daily) first passes that moment. A send window
+# that is missed entirely (no run for a day) skips the week rather than
+# arriving on a random weekday.
+CITY_TZ = ZoneInfo("America/New_York")
+BRIEFING_WEEKDAY, BRIEFING_HOUR = 4, 17  # Friday, 5 pm
+BRIEFING_WINDOW = datetime.timedelta(hours=24)
 # Follow emails only carry meetings from the past week: a follow that sat
 # unconfirmed (or a watermark from before the tool was ready) must not
 # unload months of back-history. Older news is skipped, not queued.
@@ -195,9 +203,23 @@ def _area_section(session, sub, since) -> _Section | None:
     return _Section(sub, title, url, lines, commit)
 
 
-def _briefing_section(session, sub, now: datetime.datetime) -> _Section | None:
-    if sub.last_sent_at is not None and now - sub.last_sent_at < BRIEFING_EVERY:
-        return None
+def briefing_due(now: datetime.datetime) -> datetime.datetime:
+    """The latest Friday-5-pm (City time) at or before `now`."""
+    local = now.astimezone(CITY_TZ)
+    day = local.date() - datetime.timedelta(days=(local.weekday() - BRIEFING_WEEKDAY) % 7)
+    due = datetime.datetime.combine(day, datetime.time(BRIEFING_HOUR), CITY_TZ)
+    if due > local:
+        due -= datetime.timedelta(days=7)
+    return due
+
+
+def _briefing_section(session, sub, now: datetime.datetime, test: bool = False) -> _Section | None:
+    if not test:
+        due = briefing_due(now)
+        if now - due > BRIEFING_WINDOW:
+            return None  # outside Friday evening: wait for next week's
+        if sub.last_sent_at is not None and sub.last_sent_at >= due:
+            return None  # this week's already went
     since = (now - BRIEFING_EVERY).date()
     b = digest.build_briefing(session, since, now, SITE_BASE_URL, _watch)
     if b.empty():
@@ -209,7 +231,7 @@ def _briefing_section(session, sub, now: datetime.datetime) -> _Section | None:
     return _Section(sub, title, url, [], commit, briefing=b)
 
 
-def _section_for(session, sub, now, since) -> _Section | None:
+def _section_for(session, sub, now, since, test=False) -> _Section | None:
     if sub.kind == "member":
         return _member_section(session, sub, since)
     if sub.kind == "body":
@@ -217,7 +239,7 @@ def _section_for(session, sub, now, since) -> _Section | None:
     if sub.kind == "area":
         return _area_section(session, sub, since)
     if sub.kind == "briefing":
-        return _briefing_section(session, sub, now)
+        return _briefing_section(session, sub, now, test)
     return _topic_section(session, sub, since)
 
 
@@ -245,17 +267,21 @@ def _rewind(session: Session, sub: TopicSubscription, now: datetime.datetime, da
 
 def notify_subscribers(session: Session, now: datetime.datetime | None = None, *,
                        only: str | None = None, replay_days: int | None = None,
-                       dry_run: bool = False) -> dict:
+                       dry_run: bool = False, kinds: set[str] | None = None) -> dict:
     """Returns {"emails_sent": n, "subscriptions_caught_up": n}.
 
     Testing knobs (all off for the nightly run): `only` limits the run to one
     address; `replay_days` pretends that address's follows were last caught up
     N days ago, so a digest can be tried without waiting for new activity;
-    `dry_run` renders and prints instead of sending and changes nothing."""
+    `dry_run` renders and prints instead of sending and changes nothing.
+    `kinds` limits the run to those follow kinds (the hourly catchup sends
+    only briefings, so Friday's goes out on time)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     q = select(TopicSubscription).where(TopicSubscription.confirmed.is_(True))
     if only:
         q = q.where(TopicSubscription.email == only.strip().lower())
+    if kinds:
+        q = q.where(TopicSubscription.kind.in_(sorted(kinds)))
     subs = session.scalars(q).all()
 
     saved = {s.id: (s.last_update_id, s.last_vote_id, s.last_sent_at) for s in subs}
@@ -268,7 +294,7 @@ def notify_subscribers(session: Session, now: datetime.datetime | None = None, *
     since = (now - window).date()
     by_email: dict[str, list[_Section]] = defaultdict(list)
     for sub in subs:
-        section = _section_for(session, sub, now, since)
+        section = _section_for(session, sub, now, since, test=replay_days is not None)
         if section:
             by_email[sub.email].append(section)
 
