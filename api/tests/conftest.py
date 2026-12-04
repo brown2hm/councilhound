@@ -57,4 +57,5 @@ def _fresh_rate_limits():
     """/ask's per-IP and daily limits are process-wide; every test starts
     with them empty, or a long run trips them partway through."""
     ratelimit._by_ip.clear()
+    ratelimit._sub_by_ip.clear()
     ratelimit._day.update(date="", count=0)

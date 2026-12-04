@@ -10,7 +10,7 @@ import math
 import os
 from collections import defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from councilhound.changes import recent_changes, status_words
@@ -274,12 +274,42 @@ def _render(sections: list[_Section]) -> tuple[str, str, str]:
     return subject, text, html
 
 
-def notify_subscribers(session: Session, now: datetime.datetime | None = None) -> dict:
-    """Returns {"emails_sent": n, "subscriptions_caught_up": n}."""
+def _rewind(session: Session, sub: TopicSubscription, now: datetime.datetime, days: int) -> None:
+    """Move a follow's watermarks back `days` so a test digest has content.
+    Only used with replay; the caller restores anything not sent."""
+    cutoff = (now - datetime.timedelta(days=days)).date()
+    first_update = session.scalar(
+        select(func.min(EntityUpdate.id)).join(Meeting, EntityUpdate.meeting_id == Meeting.id)
+        .where(Meeting.meeting_date >= cutoff))
+    first_vote = session.scalar(
+        select(func.min(Vote.id)).join(Meeting, Vote.meeting_id == Meeting.id)
+        .where(Meeting.meeting_date >= cutoff))
+    if first_update is not None:
+        sub.last_update_id = min(sub.last_update_id, first_update - 1)
+    if first_vote is not None:
+        sub.last_vote_id = min(sub.last_vote_id, first_vote - 1)
+    sub.last_sent_at = None  # the briefing's weekly cadence doesn't apply to a test
+
+
+def notify_subscribers(session: Session, now: datetime.datetime | None = None, *,
+                       only: str | None = None, replay_days: int | None = None,
+                       dry_run: bool = False) -> dict:
+    """Returns {"emails_sent": n, "subscriptions_caught_up": n}.
+
+    Testing knobs (all off for the nightly run): `only` limits the run to one
+    address; `replay_days` pretends that address's follows were last caught up
+    N days ago, so a digest can be tried without waiting for new activity;
+    `dry_run` renders and prints instead of sending and changes nothing."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    subs = session.scalars(
-        select(TopicSubscription).where(TopicSubscription.confirmed.is_(True))
-    ).all()
+    q = select(TopicSubscription).where(TopicSubscription.confirmed.is_(True))
+    if only:
+        q = q.where(TopicSubscription.email == only.strip().lower())
+    subs = session.scalars(q).all()
+
+    saved = {s.id: (s.last_update_id, s.last_vote_id, s.last_sent_at) for s in subs}
+    if replay_days is not None:
+        for sub in subs:
+            _rewind(session, sub, now, replay_days)
 
     by_email: dict[str, list[_Section]] = defaultdict(list)
     for sub in subs:
@@ -287,13 +317,27 @@ def notify_subscribers(session: Session, now: datetime.datetime | None = None) -
         if section:
             by_email[sub.email].append(section)
 
+    if dry_run:
+        for email, sections in by_email.items():
+            subject, text, _html = _render(sections)
+            print(f"To: {email}\nSubject: {subject}\n{text}")
+        session.rollback()
+        return {"emails_sent": 0, "subscriptions_caught_up": 0, "would_send": len(by_email)}
+
     sent = caught_up = 0
+    committed: set[int] = set()
     for email, sections in by_email.items():
         subject, text, html = _render(sections)
         if send_email(email, subject, text, html):
             sent += 1
             for sec in sections:
                 sec.commit()
+                committed.add(sec.sub.id)
                 caught_up += 1
+    if replay_days is not None:
+        # a rewound follow that didn't go out keeps its real watermarks
+        for sub in subs:
+            if sub.id not in committed:
+                sub.last_update_id, sub.last_vote_id, sub.last_sent_at = saved[sub.id]
     session.commit()
     return {"emails_sent": sent, "subscriptions_caught_up": caught_up}
