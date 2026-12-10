@@ -32,3 +32,8 @@
 ## 2026-09-19
 
 - Meeting history updated through 2026-07-27.
+
+## 2026-12-09
+
+- Meeting history updated through 2026-09-22.
+- Added 2026-09-22 City Council public hearing outcomes: unanimous Comprehensive Plan Amendment approval, 4-2 Rezoning/GDP Amendment and Certificate of Appropriateness approvals (Hall and McQuillen opposed), and Certificate of Appropriateness conditions; updated open questions and member commentary accordingly. (curator: claude-sonnet-4-6, through 2026-09-22)

@@ -2,13 +2,13 @@
 type: project-history
 title: CUE Transit Development Plan (TDP) — meeting history
 description: Dated record of every meeting action on CUE Transit Development Plan (TDP), through
-  2026-06-02.
+  2026-12-08.
 resource: https://councilhound.net/topics/cue-transit-development-plan-tdp
 generated:
   by: process:councilhound-okf
-  at: '2026-06-02T00:00:00Z'
-timestamp: '2026-06-02'
-stale_after: '2026-09-22T23:00:00Z'
+  at: '2026-12-08T00:00:00Z'
+timestamp: '2026-12-08'
+stale_after: '2027-01-13T00:00:00Z'
 ---
 
 <!-- Pipeline-owned page: regenerated from the meeting record. Edits here will be overwritten. -->
@@ -38,3 +38,18 @@ stale_after: '2026-09-22T23:00:00Z'
 - Outcome: Budget Director Gwen Riddle presented the staff report on the $1,815,512 supplemental appropriation resolution. No Council action was taken at this work session.
 - [2a] $22,964 in Northern Virginia Transportation Commission (NVTC) funds were received for the CUE Bus Transit Development Plan Update to true-up funding needed to complete the project.
 - Status after: **in_progress**
+
+## 2026-12-01 — City Council Special Meeting & Work Session
+
+**Agenda item 4a**: CUE Transit Development Plan (TDP) Update
+- Outcome: Staff presented an update on the CUE Transit Development Plan. Discussion held; no vote taken.
+- [4a] Staff provided an update on the CUE Transit Development Plan during the work session; no action was taken.
+- Status after: **in_progress**
+
+## 2026-12-08 — City Council Meeting
+
+**Agenda item 6**: Consent Agenda ([watch the moment](https://fairfax.granicus.com/MediaPlayer.php?view_id=13&clip_id=4732&starttime=3414&entrytime=3414))
+- Outcome: Approved unanimously.
+- Vote (passed): Approval of the full consent agenda (items 6a through 6l).
+- [6] A motion to adopt the CUE Transit Development Plan (TDP) was approved unanimously as part of the consent agenda.
+- Status after: **approved**
