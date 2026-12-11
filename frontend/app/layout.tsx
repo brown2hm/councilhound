@@ -9,6 +9,7 @@ import Analytics from "@/components/Analytics";
 import HeaderFrame from "@/components/HeaderFrame";
 import NavLinks from "@/components/NavLinks";
 import JurisdictionProvider from "@/components/JurisdictionProvider";
+import JurisdictionSwitcher from "@/components/JurisdictionSwitcher";
 import RecordFreshness from "@/components/RecordFreshness";
 import { PUBLIC_API_URL } from "@/lib/api";
 import { getJurisdiction } from "@/lib/jurisdiction";
@@ -60,10 +61,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </a>
         <header className="sticky top-0 z-10 border-b border-hairline-soft bg-canvas">
           <HeaderFrame>
-            <Link href="/" className="flex shrink-0 items-center gap-2.5">
-              <Image src="/brand/hound.png" alt="" width={41} height={36} className="h-9 w-auto" priority />
-              <span className="text-lg font-semibold tracking-[-0.4px]">CouncilHound</span>
-            </Link>
+            <div className="flex min-w-0 items-center gap-3">
+              <Link href="/" className="flex shrink-0 items-center gap-2.5">
+                <Image src="/brand/hound.png" alt="" width={41} height={36} className="h-9 w-auto" priority />
+                <span className="hidden text-lg font-semibold tracking-[-0.4px] min-[400px]:inline">CouncilHound</span>
+              </Link>
+              <JurisdictionSwitcher />
+            </div>
             <NavLinks />
           </HeaderFrame>
         </header>

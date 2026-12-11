@@ -47,7 +47,17 @@ export interface Jurisdiction {
     boilerplate_terms: string[];
     glossary_overrides: GlossaryOverride[];
   };
+  // every jurisdiction's site, this one included (current: true), for the header switcher
+  siblings?: JurisdictionSite[];
   features: { impact: boolean; projects: boolean; election?: boolean; project_changes?: boolean };
+}
+
+export interface JurisdictionSite {
+  slug: string;
+  short_name: string;
+  state_abbr: string;
+  site_base_url: string;
+  current: boolean;
 }
 
 export interface GlossaryOverride {

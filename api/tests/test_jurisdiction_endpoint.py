@@ -20,6 +20,25 @@ def test_jurisdiction_payload_shape():
     assert j["features"] == {"impact": True, "projects": True, "election": True,
                               "project_changes": True}
     assert j["identity"]["timezone"] == "America/New_York"
+    # the header switcher: every checked-in jurisdiction, this one marked
+    sites = {s["slug"]: s for s in j["siblings"]}
+    assert sites["fairfax_city_va"]["current"] is True
+    assert sites["fairfax_county_va"] == {
+        "slug": "fairfax_county_va", "short_name": "Fairfax County", "state_abbr": "VA",
+        "site_base_url": "https://fairfaxcounty.councilhound.net", "current": False}
+
+
+def test_switcher_sites_can_point_at_local_servers(monkeypatch):
+    from app import jurisdiction
+
+    monkeypatch.setenv("JURISDICTION_SITES", "fairfax_county_va=http://localhost:3010/")
+    jurisdiction.siblings.cache_clear()
+    try:
+        sites = {s["slug"]: s["site_base_url"] for s in jurisdiction.siblings()}
+    finally:
+        jurisdiction.siblings.cache_clear()
+    assert sites == {"fairfax_city_va": "https://councilhound.net",
+                     "fairfax_county_va": "http://localhost:3010"}
 
 
 def test_impact_feature_off_hides_evaluations(db, client, monkeypatch):
