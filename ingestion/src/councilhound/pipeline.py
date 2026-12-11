@@ -296,6 +296,8 @@ def sync_projects(session: Session, fetch_details: bool = True) -> dict:
     """
     discovered, html_complete = fairfax_projects.list_projects(fetch_details=fetch_details)
     old = {p.external_slug: p for p in session.scalars(select(CityProject))}
+    first_sync = not old  # an empty table: every project is "new", none is news
+    news: list[tuple[CityProject, dict]] = []
 
     created = updated = linked = geocoded = 0
     now = datetime.now(timezone.utc)
@@ -310,8 +312,22 @@ def sync_projects(session: Session, fetch_details: bool = True) -> dict:
             row = CityProject(external_slug=d.external_slug)
             session.add(row)
             created += 1
+            if not first_sync:
+                news.append((row, {
+                    "kind": "new_project", "section": None,
+                    "headline": "Added to the city's project list",
+                    "summary": d.description, "event_date": None,
+                }))
         else:
             updated += 1
+            if (row.official_status and d.official_status
+                    and row.official_status.strip().lower() != d.official_status.strip().lower()):
+                news.append((row, {
+                    "kind": "status", "section": "Status",
+                    "headline": f"Status: {row.official_status} → {d.official_status}",
+                    "summary": None, "before": row.official_status,
+                    "after": d.official_status, "event_date": None,
+                }))
         if entity:
             row.entity_id = entity.id
             linked += 1
@@ -335,6 +351,13 @@ def sync_projects(session: Session, fetch_details: bool = True) -> dict:
             _upsert_project_geocode(session, entity.id, d.lat, d.lng, d.address)
             if d.lat is not None and d.lng is not None:
                 geocoded += 1
+
+    if news:
+        from councilhound.project_changes import add_change
+
+        session.flush()  # new rows need ids before their changes
+        for row, change in news:
+            add_change(session, row, change)
 
     # Only an authoritative full-HTML sync prunes; a partial ArcGIS-only run
     # leaves HTML-only projects alone (and never wipes everything on a miss).

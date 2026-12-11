@@ -6,12 +6,13 @@ import { useEffect, useState } from "react";
 import SearchBox from "@/components/SearchBox";
 import { electionAheadNow, electionInNewsNow } from "@/lib/election";
 
+// the map of recent project changes is the home page; the briefing has its own page
 const NAV = [
-  { href: "/", label: "Briefing" },
-  { href: "/topics", label: "Projects & topics" },
+  { href: "/", label: "Map" },
+  { href: "/topics", label: "Projects" },
   { href: "/meetings", label: "Meetings" },
+  { href: "/briefing", label: "Briefing" },
   { href: "/members", label: "Members" },
-  { href: "/map", label: "Map" },
   { href: "/election", label: "Election" },
   { href: "/ask", label: "Ask" },
 ];
@@ -24,14 +25,13 @@ const nav = () =>
 
 // the project pages live under /development; they belong to the directory
 function isActive(href: string, pathname: string) {
-  if (href === "/") return pathname === "/";
+  if (href === "/") return pathname === "/" || pathname.startsWith("/map") || pathname.startsWith("/nearby");
   if (href === "/topics")
     return (
       pathname.startsWith("/topics") ||
       pathname.startsWith("/development") ||
       pathname.startsWith("/civic")
     );
-  if (href === "/map") return pathname.startsWith("/map") || pathname.startsWith("/nearby");
   return pathname.startsWith(href);
 }
 

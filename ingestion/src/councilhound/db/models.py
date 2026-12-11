@@ -216,6 +216,44 @@ class CityProject(Base):
     synced_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
+class ProjectPageSnapshot(Base):
+    """The last text we read from a city project page, one row per project,
+    split by section heading. The city pages carry no last-updated date, so
+    the project-changes crawl diffs each fresh read against this to find
+    what changed (councilhound.project_changes)."""
+    __tablename__ = "project_page_snapshots"
+
+    id = Column(Integer, primary_key=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             nullable=False, unique=True)
+    sections = Column(JSON, nullable=False)  # {heading: normalized text}
+    content_hash = Column(String, nullable=False)
+    fetched_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectChange(Base):
+    """One thing that changed on a city project: a status move, a new or
+    rewritten page section, a project newly listed. `event_date` is the date
+    the change itself names ("Starting Dec. 14"), when it names one;
+    `observed_at` is when the crawl first saw it."""
+    __tablename__ = "project_changes"
+    __table_args__ = (UniqueConstraint("city_project_id", "fingerprint"),)
+
+    id = Column(Integer, primary_key=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             nullable=False, index=True)
+    kind = Column(String, nullable=False)  # new_project | status | section_added | section_changed | dated
+    section = Column(Text)
+    headline = Column(Text, nullable=False)
+    summary = Column(Text)
+    before = Column(Text)
+    after = Column(Text)
+    event_date = Column(Date)
+    observed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # stable key so re-running the crawl never records the same change twice
+    fingerprint = Column(String, nullable=False)
+
+
 class ProjectEvaluation(Base):
     """Impact-analysis lifecycle + artifacts for one city project (the
     councilhound.impact subsystem). Written by the LOCAL impact-* CLI stages
