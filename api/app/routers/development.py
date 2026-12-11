@@ -19,6 +19,7 @@ from councilhound.db.models import CityProject, Entity, ProjectEvaluation, WikiP
 
 from app.db import db_session
 from app.decisions import council_decision
+from app.project_feed import recent_changes
 from app.wiki import entity_has_wiki, wiki_payload
 
 router = APIRouter()
@@ -228,6 +229,17 @@ def list_development_projects(
                 "wiki_pushed_at": wiki_pushed.isoformat() if wiki_pushed else None,
             })
     return items
+
+
+@router.get("/changes")
+def development_changes(
+    days: int = Query(90, ge=1, le=365),
+    kind: str = Query("all", pattern="^(all|city|private)$"),
+    session: Session = Depends(db_session),
+):
+    """Recent changes on City project pages, one entry per project, newest
+    first, numbered for the map home page's pins and feed."""
+    return recent_changes(session, days=days, kind=kind)
 
 
 @router.get("/{slug}/wiki")

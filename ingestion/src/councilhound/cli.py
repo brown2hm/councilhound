@@ -763,6 +763,26 @@ def projects(skip_details):
         click.echo(pipeline.sync_projects(session, fetch_details=not skip_details))
 
 
+@cli.command("project-changes")
+@click.option("--slug", default=None, help="one project by its City page slug")
+@click.option("--sync-list/--no-sync-list", default=True,
+              help="refresh the project list first, so new projects and status moves are caught")
+def project_changes_cmd(slug, sync_list):
+    """Read every City project page, diff it against the last read, and
+    record what changed (the map home page's feed). The pages carry no
+    last-updated date, so this diff is the only change signal. Run locally
+    (fairfaxva.gov blocks cloud IPs) with DATABASE_URL pointed at the
+    database to fill. No model calls."""
+    from councilhound import pipeline
+    from councilhound.db.session import get_session
+    from councilhound.project_changes import crawl
+
+    with get_session() as session:
+        if sync_list and not slug:
+            click.echo(f"projects: {pipeline.sync_projects(session)}")
+        click.echo(f"changes:  {crawl(session, slug=slug)}")
+
+
 @cli.command("index-points")
 @limit_option
 def index_points(limit):
