@@ -3,10 +3,15 @@ import Link from "next/link";
 import { bodyDot } from "@/components/BodyTag";
 import StatusBadge from "@/components/StatusBadge";
 import { BODY_LABELS, type UpcomingEvent } from "@/lib/api";
-import { ASK_SUGGESTIONS, CITY_TZ, dayOf, daysBetween, type DocketEntry } from "@/lib/docket";
+import { ASK_SUGGESTIONS, dayOf, daysBetween, type DocketEntry } from "@/lib/docket";
 
 // The band above the map: what's on the next agendas, and the question box.
 // Compact by design; the map stays the page.
+
+// starts_at is the City's wall-clock time with no zone ("2026-12-14T19:00:00").
+// Read and print it as UTC so it comes out unchanged on any server; converting
+// it to Eastern on a UTC box would shift 7 PM to 2 PM.
+const wallClock = (iso: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z");
 
 function when(e: UpcomingEvent, today: string): string {
   if (e.in_progress) return "Live now";
@@ -17,8 +22,8 @@ function when(e: UpcomingEvent, today: string): string {
       ? "Today"
       : gap === 1
         ? "Tomorrow"
-        : new Date(e.starts_at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: CITY_TZ });
-  const time = new Date(e.starts_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: CITY_TZ });
+        : wallClock(e.starts_at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  const time = wallClock(e.starts_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
   return `${day} · ${time}`;
 }
 
@@ -55,10 +60,10 @@ export default function HomeBand({ docket, today }: { docket: DocketEntry[]; tod
                   {shown.length > 0 ? (
                     <ul className="mt-1">
                       {shown.map((t) => (
-                        <li key={t.slug} className="flex min-w-0 items-center gap-1.5 py-[2px]">
+                        <li key={t.slug} className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 py-[2px]">
                           <Link
                             href={`/topics/${t.slug}`}
-                            className={`truncate text-body underline-offset-2 hover:text-ink hover:underline ${t.hearing ? "font-semibold" : ""}`}
+                            className={`min-w-0 text-body underline-offset-2 hover:text-ink hover:underline ${t.hearing ? "font-semibold" : ""}`}
                           >
                             {t.name}
                           </Link>
