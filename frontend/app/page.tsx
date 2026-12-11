@@ -1,4 +1,4 @@
-import HomeBand, { type StripVariant } from "@/components/HomeBand";
+import HomeBand from "@/components/HomeBand";
 import MapHome from "@/components/MapHome";
 import { api, type ProjectChangesResponse, type UpcomingEvent } from "@/lib/api";
 import { ahead, docketEntry, localDay } from "@/lib/docket";
@@ -16,11 +16,7 @@ const DOCKET_DAYS = 21;
 // The home page is the map: every recent change on a City project page,
 // numbered, with the feed beside it, under a band with the next agendas and
 // the question box. The briefing lives at /briefing.
-// ?strip=a|b|c previews the design options for the band (draft, not linked)
-const STRIPS: StripVariant[] = ["a", "b", "c"];
-
-export default async function Home({ searchParams }: { searchParams: { strip?: string } }) {
-  const strip = STRIPS.find((v) => v === searchParams?.strip) ?? "current";
+export default async function Home() {
   const today = localDay(new Date());
   const [feed, upcoming] = await Promise.all([
     api.developmentChanges(90).catch(() => null as ProjectChangesResponse | null),
@@ -33,7 +29,7 @@ export default async function Home({ searchParams }: { searchParams: { strip?: s
 
   return (
     <div className="flex flex-col lg:h-[calc(100dvh-4rem)]">
-      <HomeBand docket={docket} today={today} variant={strip} />
+      <HomeBand docket={docket} today={today} />
       <MapHome changes={feed?.changes ?? []} unavailable={feed === null} />
     </div>
   );
