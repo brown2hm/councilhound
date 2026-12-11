@@ -71,3 +71,78 @@
   filter: grayscale(1) brightness(1.1) contrast(0.8);
   opacity: 0.65;
 }
+
+/* ---- map home: numbered pins (diamonds = city projects, circles = private
+   development), pulsing when the change is under 30 days old ---- */
+.ch-pin {
+  position: relative;
+  display: flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+.ch-pin__shape {
+  display: flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px theme("colors.map-ground");
+  transition: transform 200ms ease;
+}
+.ch-pin--city .ch-pin__shape { background: theme("colors.map-city"); border-radius: 5px; transform: rotate(45deg); }
+.ch-pin--private .ch-pin__shape { background: theme("colors.map-private"); border-radius: 50%; }
+.ch-pin__num { font-size: 13px; font-weight: 700; color: theme("colors.map-ground"); line-height: 1; }
+.ch-pin--city .ch-pin__num { transform: rotate(-45deg); }
+.ch-pin--fresh::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  animation: ch-ping 2.2s ease-out infinite;
+}
+.ch-pin--city { color: theme("colors.map-city"); }
+.ch-pin--private { color: theme("colors.map-private"); }
+.ch-pin--selected .ch-pin__shape { box-shadow: 0 0 0 3px theme("colors.map-ground"), 0 0 0 6px theme("colors.canvas"); }
+.ch-pin--city.ch-pin--selected .ch-pin__shape { transform: rotate(45deg) scale(1.15); }
+.ch-pin--private.ch-pin--selected .ch-pin__shape { transform: scale(1.15); }
+.ch-pin__label {
+  display: none;
+  position: absolute;
+  bottom: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 6px;
+  background: theme("colors.canvas");
+  color: theme("colors.ink");
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ch-pin--selected .ch-pin__label,
+.ch-pin:hover .ch-pin__label,
+.ch-pin:focus-visible .ch-pin__label { display: block; }
+.ch-pin:focus-visible { outline: 3px solid theme("colors.canvas"); outline-offset: 2px; border-radius: 50%; }
+@keyframes ch-ping {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+
+/* the same shapes, small, inside feed cards */
+.ch-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ch-badge span { font-size: 11px; font-weight: 700; color: theme("colors.map-ground"); line-height: 1; }
+.ch-badge--city { background: theme("colors.map-city"); border-radius: 4px; transform: rotate(45deg) scale(0.86); }
+.ch-badge--city span { transform: rotate(-45deg); }
+.ch-badge--private { background: theme("colors.map-private"); border-radius: 50%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-pin--fresh::before { animation: none; transform: scale(1.3); opacity: 0.7; }
+  .ch-pin__shape { transition: none; }
+}

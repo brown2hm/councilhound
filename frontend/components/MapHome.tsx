@@ -1,0 +1,630 @@
+"use client";
+
+import "maplibre-gl/dist/maplibre-gl.css";
+import type { GeoJSONSource, LngLatBoundsLike, Map as MLMap, Marker } from "maplibre-gl";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ProjectChangeItem } from "@/lib/api";
+import corridorData from "@/lib/corridors.json";
+import tokens from "@/lib/tokens.json";
+
+const C = tokens.color;
+
+// OpenFreeMap: OpenStreetMap vector tiles, no key, building heights for the
+// 3D extrusions. Swap with NEXT_PUBLIC_MAP_STYLE_URL (a MapTiler or
+// self-hosted Protomaps style) without touching this file.
+const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/dark";
+const CITY_CENTER: [number, number] = [-77.3064, 38.8462];
+const TOUR_STEP_MS = 7000;
+
+type Range = 30 | 90;
+type Kind = "all" | "city" | "private";
+type Corridor = { extent: string; coordinates: [number, number][] };
+const CORRIDORS = corridorData as unknown as Record<string, Corridor>;
+
+const corridorOf = (slug: string): Corridor | undefined =>
+  slug.startsWith("_") ? undefined : CORRIDORS[slug];
+
+function daysAgo(iso: string): number {
+  const then = new Date(`${iso}T12:00:00`);
+  return Math.floor((Date.now() - then.getTime()) / 86_400_000);
+}
+
+function formatDay(iso: string): string {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function dateLabel(c: ProjectChangeItem): string {
+  if (c.upcoming && c.event_date) return `Starts ${formatDay(c.event_date)}`;
+  return formatDay(c.event_date && !c.upcoming ? c.event_date : c.date);
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Room for the overlays: the title card (wide screens) and the legend row. */
+function cameraPadding() {
+  const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
+  return wide ? { top: 70, right: 70, bottom: 110, left: 390 } : { top: 50, right: 50, bottom: 130, left: 50 };
+}
+
+/** The pin's shape: a diamond for a city project, a circle for private development. */
+function PinBadge({ kind, number, size = 22 }: { kind: "city" | "private"; number: number; size?: number }) {
+  return (
+    <span aria-hidden="true" className={`ch-badge ch-badge--${kind}`} style={{ width: size, height: size }}>
+      <span>{number}</span>
+    </span>
+  );
+}
+
+function ProcessTracker({ process }: { process: ProjectChangeItem["process"] }) {
+  return (
+    <ol className="flex gap-1.5" aria-label="Where the project stands">
+      {process.steps.map((label, i) => {
+        const done = i < process.at;
+        const here = i === process.at;
+        const denied = here && process.outcome === "denied";
+        return (
+          <li key={label} className="flex flex-1 flex-col gap-1.5 text-[11px] leading-tight" aria-current={here ? "step" : undefined}>
+            <span
+              className={`h-1 rounded-full ${denied ? "bg-hound" : here ? "bg-sky" : done ? "bg-ink" : "bg-strong"}`}
+            />
+            <span className={here ? `font-semibold ${denied ? "text-hound" : "text-ink"}` : done ? "text-body" : "text-muted"}>
+              {label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function ChangeCard({
+  change,
+  number,
+  open,
+  onPick,
+  cardRef,
+}: {
+  change: ProjectChangeItem;
+  number: number;
+  open: boolean;
+  onPick: () => void;
+  cardRef: (el: HTMLElement | null) => void;
+}) {
+  const kindLabel = change.kind === "city" ? "City project" : "Private development";
+  const corridor = corridorOf(change.slug);
+  return (
+    <article
+      ref={cardRef}
+      id={`change-${change.slug}`}
+      className={`scroll-mt-4 rounded-3xl bg-white p-3.5 transition-shadow ${
+        open ? "shadow-[0_0_0_2px_theme(colors.ink)]" : "shadow-[0_0_0_1px_theme(colors.hairline)]"
+      }`}
+    >
+      <div className="flex items-start gap-3.5">
+        {change.image_url ? (
+          // the city's own picture of the project (its page's social-sharing image)
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={change.image_url}
+            alt=""
+            loading="lazy"
+            className="aspect-[4/3] w-[104px] shrink-0 rounded-xl bg-card object-cover"
+          />
+        ) : (
+          <span className="flex aspect-[4/3] w-[104px] shrink-0 items-center justify-center rounded-xl bg-card text-center text-[11px] text-muted">
+            No city photo
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onPick}
+          aria-expanded={open}
+          aria-controls={`change-detail-${change.slug}`}
+          className="flex min-h-[84px] min-w-0 flex-1 flex-col gap-1.5 text-left"
+        >
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
+            <PinBadge kind={change.kind} number={number} size={20} />
+            <span>{kindLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span className={change.upcoming ? "font-semibold text-body" : undefined}>{dateLabel(change)}</span>
+          </span>
+          <span className="text-[17px] font-semibold leading-snug tracking-[-0.2px] text-ink">{change.name}</span>
+          <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{change.headline}</span>
+          {change.summary && <span className="text-[14px] leading-[1.45] text-body">{change.summary}</span>}
+        </button>
+      </div>
+      {open && (
+        <div id={`change-detail-${change.slug}`} className="mt-3 flex flex-col gap-3.5 border-t border-hairline-soft pt-3">
+          <ProcessTracker process={change.process} />
+          {change.key_numbers.length > 0 && (
+            <dl className="grid grid-cols-3 gap-2.5">
+              {change.key_numbers.map((k) => (
+                <div key={k.label} className="flex min-w-0 flex-col gap-0.5">
+                  <dt className="text-[11px] text-muted">{k.label}</dt>
+                  <dd className="break-words text-[14px] font-semibold text-ink">{k.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {corridor && <p className="text-[13px] text-body">Drawn along its extent: {corridor.extent}.</p>}
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-[14px] font-semibold">
+            <a href={change.detail_url} className="py-1.5 text-sky underline underline-offset-2 hover:text-ink">
+              Open the city&apos;s project page
+            </a>
+            <Link href={`/development/${change.slug}`} className="py-1.5 text-ink underline underline-offset-2 hover:text-body">
+              CouncilHound record
+            </Link>
+          </div>
+          {change.more_changes > 0 && (
+            <p className="text-[12px] text-muted">
+              {change.more_changes} earlier {change.more_changes === 1 ? "change" : "changes"} on this page in the last 90 days.
+            </p>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={`min-h-[40px] rounded-full border px-3.5 text-[14px] font-medium ${
+        on ? "border-ink bg-ink text-canvas" : "border-hairline bg-white text-ink hover:border-ink"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export default function MapHome({ changes, unavailable }: { changes: ProjectChangeItem[]; unavailable: boolean }) {
+  const [range, setRange] = useState<Range>(30);
+  const [kind, setKind] = useState<Kind>("all");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [touring, setTouring] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [mapFailed, setMapFailed] = useState(false);
+
+  const container = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MLMap | null>(null);
+  const libRef = useRef<typeof import("maplibre-gl") | null>(null);
+  const selectedRef = useRef<string | null>(null);
+  selectedRef.current = selected;
+  const markers = useRef<Map<string, { marker: Marker; el: HTMLButtonElement }>>(new Map());
+  const cards = useRef<Map<string, HTMLElement>>(new Map());
+  const feedRef = useRef<HTMLElement>(null);
+  const pickRef = useRef<(slug: string) => void>(() => {});
+
+  // a 30-day view that would be empty opens at 90 days instead
+  useEffect(() => {
+    if (!changes.some((c) => daysAgo(c.date) <= 30) && changes.length) setRange(90);
+  }, [changes]);
+
+  const visible = useMemo(
+    () => changes.filter((c) => daysAgo(c.date) <= range && (kind === "all" || c.kind === kind)),
+    [changes, range, kind],
+  );
+  const numberOf = useMemo(() => new Map(visible.map((c, i) => [c.slug, i + 1])), [visible]);
+  const current = visible.find((c) => c.slug === selected) ?? null;
+
+  const pick = useCallback((slug: string, fromTour = false) => {
+    if (!fromTour) setTouring(false);
+    setSelected((prev) => (prev === slug && !fromTour ? null : slug));
+  }, []);
+  pickRef.current = (slug) => pick(slug);
+
+  // ---- map setup -------------------------------------------------------
+  useEffect(() => {
+    let cancelled = false;
+    let map: MLMap | null = null;
+    (async () => {
+      try {
+        const maplibre = (await import("maplibre-gl")).default;
+        if (cancelled || !container.current) return;
+        libRef.current = maplibre;
+        map = new maplibre.Map({
+          container: container.current,
+          style: STYLE_URL,
+          center: CITY_CENTER,
+          zoom: 13.2,
+          pitch: 35,
+          bearing: -15,
+          attributionControl: { compact: true },
+          cooperativeGestures: false,
+        });
+        map.addControl(new maplibre.NavigationControl({ visualizePitch: true }), "top-right");
+        map.on("error", (e) => {
+          // a missing glyph or tile is noise; a failed style is not
+          if (String(e?.error?.message ?? "").includes("style")) setMapFailed(true);
+        });
+        map.on("load", () => {
+          if (!map) return;
+          const firstSymbol = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+          const vectorSource = Object.entries(map.getStyle().sources).find(([, s]) => s.type === "vector")?.[0];
+          if (vectorSource) {
+            map.addLayer(
+              {
+                id: "ch-buildings-3d",
+                type: "fill-extrusion",
+                source: vectorSource,
+                "source-layer": "building",
+                minzoom: 14,
+                paint: {
+                  "fill-extrusion-color": C["map-panel"],
+                  "fill-extrusion-height": ["coalesce", ["get", "render_height"], 6],
+                  "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+                  "fill-extrusion-opacity": 0.85,
+                },
+              },
+              firstSymbol,
+            );
+          }
+          map.addSource("ch-corridors", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+          map.addLayer({
+            id: "ch-corridor-casing",
+            type: "line",
+            source: "ch-corridors",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: {
+              "line-color": C["map-ground"],
+              "line-width": ["case", ["get", "selected"], 13, 9],
+            },
+          });
+          map.addLayer({
+            id: "ch-corridor",
+            type: "line",
+            source: "ch-corridors",
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: {
+              "line-color": ["match", ["get", "kind"], "city", C["map-city"], C["map-private"]],
+              "line-width": ["case", ["get", "selected"], 7, 4.5],
+            },
+          });
+          map.on("click", "ch-corridor", (e) => {
+            const slug = e.features?.[0]?.properties?.slug;
+            if (slug) pickRef.current(String(slug));
+          });
+          map.on("mouseenter", "ch-corridor", () => map && (map.getCanvas().style.cursor = "pointer"));
+          map.on("mouseleave", "ch-corridor", () => map && (map.getCanvas().style.cursor = ""));
+          mapRef.current = map;
+          setReady(true);
+        });
+      } catch {
+        setMapFailed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      markers.current.forEach(({ marker }) => marker.remove());
+      markers.current.clear();
+      map?.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // ---- pins and corridor lines follow the filters ------------------------
+  useEffect(() => {
+    const map = mapRef.current;
+    const maplibre = libRef.current;
+    if (!ready || !map || !maplibre) return;
+    {
+      markers.current.forEach(({ marker }) => marker.remove());
+      markers.current.clear();
+      const stacked = new Map<string, number>(); // the city lists some sites twice
+      for (const c of visible) {
+        if (c.lat == null || c.lng == null) continue;
+        const n = numberOf.get(c.slug)!;
+        const spot = `${c.lat.toFixed(5)},${c.lng.toFixed(5)}`;
+        const below = stacked.get(spot) ?? 0;
+        stacked.set(spot, below + 1);
+        const el = document.createElement("button");
+        el.type = "button";
+        const on = c.slug === selectedRef.current;
+        el.className = `ch-pin ch-pin--${c.kind}${c.fresh ? " ch-pin--fresh" : ""}${on ? " ch-pin--selected" : ""}`;
+        el.setAttribute("aria-pressed", on ? "true" : "false");
+        el.setAttribute("aria-label", `${n}. ${c.name}, ${c.kind === "city" ? "city project" : "private development"}`);
+        el.innerHTML = `<span class="ch-pin__shape"><span class="ch-pin__num">${n}</span></span><span class="ch-pin__label"></span>`;
+        (el.querySelector(".ch-pin__label") as HTMLElement).textContent = c.name;
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          pickRef.current(c.slug);
+        });
+        const marker = new maplibre.Marker({ element: el, offset: [below * 30, below * -6] })
+          .setLngLat([c.lng, c.lat])
+          .addTo(map);
+        markers.current.set(c.slug, { marker, el });
+      }
+      const source = map.getSource("ch-corridors") as GeoJSONSource | undefined;
+      source?.setData({
+        type: "FeatureCollection",
+        features: visible
+          .filter((c) => corridorOf(c.slug))
+          .map((c) => ({
+            type: "Feature" as const,
+            properties: { slug: c.slug, kind: c.kind, selected: false },
+            geometry: { type: "LineString" as const, coordinates: corridorOf(c.slug)!.coordinates },
+          })),
+      });
+    }
+  }, [ready, visible, numberOf]);
+
+  // ---- selection: pin state, corridor emphasis, camera, feed scroll ------
+  const wholeCity = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const pts = visible.flatMap((c) => [
+      ...(c.lat != null && c.lng != null ? [[c.lng, c.lat] as [number, number]] : []),
+      ...(corridorOf(c.slug)?.coordinates ?? []),
+    ]);
+    if (!pts.length) {
+      map.flyTo({ center: CITY_CENTER, zoom: 13.2, pitch: 35, bearing: -15 });
+      return;
+    }
+    const lngs = pts.map((p) => p[0]);
+    const lats = pts.map((p) => p[1]);
+    const bounds: LngLatBoundsLike = [
+      [Math.min(...lngs), Math.min(...lats)],
+      [Math.max(...lngs), Math.max(...lats)],
+    ];
+    map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 15, pitch: 35, bearing: -15, duration: 1400 });
+  }, [visible]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    markers.current.forEach(({ el }, slug) => {
+      const on = slug === selected;
+      el.classList.toggle("ch-pin--selected", on);
+      el.setAttribute("aria-pressed", on ? "true" : "false");
+      el.style.zIndex = on ? "5" : "";
+    });
+    if (!ready || !map) return;
+    const source = map.getSource("ch-corridors") as GeoJSONSource | undefined;
+    source?.setData({
+      type: "FeatureCollection",
+      features: visible
+        .filter((c) => corridorOf(c.slug))
+        .map((c) => ({
+          type: "Feature" as const,
+          properties: { slug: c.slug, kind: c.kind, selected: c.slug === selected },
+          geometry: { type: "LineString" as const, coordinates: corridorOf(c.slug)!.coordinates },
+        })),
+    });
+
+    if (!current) {
+      wholeCity();
+      return;
+    }
+    const corridor = corridorOf(current.slug);
+    if (corridor) {
+      const lngs = corridor.coordinates.map((p) => p[0]);
+      const lats = corridor.coordinates.map((p) => p[1]);
+      map.fitBounds(
+        [
+          [Math.min(...lngs), Math.min(...lats)],
+          [Math.max(...lngs), Math.max(...lats)],
+        ],
+        { padding: cameraPadding(), pitch: 50, bearing: -30, maxZoom: 16, duration: 2200 },
+      );
+    } else if (current.lat != null && current.lng != null) {
+      map.flyTo({
+        center: [current.lng, current.lat],
+        zoom: 16.4,
+        pitch: 58,
+        bearing: -25,
+        speed: 0.9,
+        curve: 1.5,
+        // offset, not padding: flyTo's padding would stick to the map and
+        // stack onto every later fitBounds
+        offset: (() => {
+          const p = cameraPadding();
+          return [(p.left - p.right) / 2, (p.top - p.bottom) / 2] as [number, number];
+        })(),
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, ready, visible]);
+
+  useEffect(() => {
+    if (!selected) return;
+    const card = cards.current.get(selected);
+    const feed = feedRef.current;
+    if (!card || !feed) return;
+    const behavior = prefersReducedMotion() ? "auto" : "smooth";
+    if (feed.scrollHeight > feed.clientHeight + 1 && getComputedStyle(feed).overflowY === "auto") {
+      // wide screens: scroll the feed column only, never the page under the map
+      const top = card.getBoundingClientRect().top - feed.getBoundingClientRect().top + feed.scrollTop - 16;
+      const bottom = top + card.offsetHeight + 32;
+      if (top < feed.scrollTop || bottom > feed.scrollTop + feed.clientHeight) {
+        const tall = bottom - top > feed.clientHeight;
+        feed.scrollTo({ top: tall || top < feed.scrollTop ? top : bottom - feed.clientHeight, behavior });
+      }
+    } else {
+      card.scrollIntoView({ behavior, block: "nearest" });
+    }
+  }, [selected]);
+
+  // a selection the filters hide is dropped
+  useEffect(() => {
+    if (selected && !visible.some((c) => c.slug === selected)) setSelected(null);
+  }, [visible, selected]);
+
+  // ---- the tour: every visible change in order, map and feed together ----
+  useEffect(() => {
+    if (!touring) return;
+    if (!visible.length) {
+      setTouring(false);
+      return;
+    }
+    const at = visible.findIndex((c) => c.slug === selected);
+    if (at === -1) {
+      pick(visible[0].slug, true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (at + 1 >= visible.length) {
+        setTouring(false);
+        setSelected(null);
+      } else {
+        pick(visible[at + 1].slug, true);
+      }
+    }, TOUR_STEP_MS);
+    return () => window.clearTimeout(timer);
+  }, [touring, selected, visible, pick]);
+
+  const toggleTour = () => {
+    if (touring) {
+      setTouring(false);
+      return;
+    }
+    setSelected(null);
+    setTouring(true);
+  };
+
+  const n = visible.length;
+  const tourPosition = touring && current ? `${numberOf.get(current.slug)} of ${n}` : null;
+
+  return (
+    <div className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
+      <section aria-label="Map of recent project changes" className="relative h-[62vh] min-h-[420px] bg-map-ground lg:h-auto lg:flex-1">
+        {/* inline: maplibre's own .maplibregl-map class sets position: relative */}
+        <div ref={container} style={{ position: "absolute", inset: 0 }} />
+        {mapFailed && (
+          <p className="absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-[14px] text-map-line">
+            The map didn&apos;t load. The changes are listed beside it.
+          </p>
+        )}
+
+        <div className="pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-white/10 bg-map-ground/90 p-5 lg:block">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-map-line">City of Fairfax, Virginia</p>
+          <h1 className="mt-1.5 font-display text-[30px] font-medium leading-[1.1] text-canvas">
+            See what changed, where it changed
+          </h1>
+          <p className="mt-2 text-[14px] leading-normal text-map-line">
+            Updates from the city&apos;s project pages, pinned to the street they affect. Pick a change to fly there.
+          </p>
+        </div>
+
+        <div className="pointer-events-none absolute inset-x-4 bottom-9 flex flex-wrap items-end justify-between gap-3">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-white/10 bg-map-ground/90 px-3 py-2 text-[12px] text-map-line sm:px-4 sm:py-3 sm:text-[13px]">
+            <span className="flex items-center gap-2">
+              <span aria-hidden="true" className="h-[11px] w-[11px] rotate-45 rounded-sm bg-map-city" />
+              City project
+            </span>
+            <span className="flex items-center gap-2">
+              <span aria-hidden="true" className="h-[13px] w-[13px] rounded-full bg-map-private" />
+              Private development
+            </span>
+            <span className="hidden items-center gap-2 sm:flex">
+              <span aria-hidden="true" className="h-[12px] w-[12px] rounded-full border-2 border-map-line" />
+              Pulsing: changed in the last 30 days
+            </span>
+          </div>
+          <div className="pointer-events-auto flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={toggleTour}
+              aria-pressed={touring}
+              disabled={!n}
+              className="flex min-h-[46px] items-center gap-2.5 rounded-2xl bg-canvas px-4 text-[14px] font-semibold text-ink disabled:opacity-60"
+            >
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
+                {touring ? <path d="M3 2 H6 V12 H3 Z M8 2 H11 V12 H8 Z" fill="currentColor" /> : <path d="M3 1.5 L12 7 L3 12.5 Z" fill="currentColor" />}
+              </svg>
+              {touring ? `Pause tour${tourPosition ? ` (${tourPosition})` : ""}` : "Tour the changes"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTouring(false);
+                setSelected(null);
+                wholeCity();
+              }}
+              className="min-h-[46px] rounded-2xl border border-white/25 bg-map-ground/90 px-4 text-[14px] font-semibold text-canvas"
+            >
+              Whole city
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <aside
+        ref={feedRef}
+        aria-label="Recent changes"
+        className="flex flex-col gap-4 bg-soft px-4 pb-8 pt-6 sm:px-6 lg:w-[460px] lg:shrink-0 lg:overflow-y-auto"
+      >
+        <div className="flex flex-col gap-1.5">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">Recent changes</p>
+          <h2 className="font-display text-[26px] font-medium leading-tight text-ink">
+            {n} {n === 1 ? "project changed" : "projects changed"} in the last {range} days
+          </h2>
+          <p className="text-[14px] leading-normal text-body">
+            Read from the City&apos;s project pages, which carry no update dates: CouncilHound rereads them and notes
+            what&apos;s new. Numbers match the pins on the map.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          <div role="group" aria-label="Time range" className="flex gap-1.5">
+            <Chip on={range === 30} onClick={() => { setTouring(false); setRange(30); }}>30 days</Chip>
+            <Chip on={range === 90} onClick={() => { setTouring(false); setRange(90); }}>90 days</Chip>
+          </div>
+          <div role="group" aria-label="Project type" className="flex gap-1.5">
+            <Chip on={kind === "all"} onClick={() => { setTouring(false); setKind("all"); }}>All</Chip>
+            <Chip on={kind === "city"} onClick={() => { setTouring(false); setKind("city"); }}>City</Chip>
+            <Chip on={kind === "private"} onClick={() => { setTouring(false); setKind("private"); }}>Private</Chip>
+          </div>
+        </div>
+
+        {unavailable && (
+          <p className="rounded-3xl bg-white p-5 text-[14px] leading-normal text-body">
+            The project record is unavailable right now. Try again in a minute.
+          </p>
+        )}
+        {!unavailable && n === 0 && (
+          <p className="rounded-3xl bg-white p-5 text-[14px] leading-normal text-body">
+            No changes match these filters. Try 90 days, or all project types.
+          </p>
+        )}
+
+        <ol className="flex flex-col gap-3">
+          {visible.map((c) => (
+            <li key={c.slug}>
+              <ChangeCard
+                change={c}
+                number={numberOf.get(c.slug)!}
+                open={selected === c.slug}
+                onPick={() => pick(c.slug)}
+                cardRef={(el) => {
+                  if (el) cards.current.set(c.slug, el);
+                  else cards.current.delete(c.slug);
+                }}
+              />
+            </li>
+          ))}
+        </ol>
+
+        <p className="text-[14px] leading-relaxed text-body">
+          <Link href="/topics?official=true" className="font-semibold text-ink underline underline-offset-2">
+            Browse every project
+          </Link>
+          , see{" "}
+          <Link href="/map" className="font-semibold text-ink underline underline-offset-2">
+            every place named in council business
+          </Link>
+          , or read{" "}
+          <Link href="/briefing" className="font-semibold text-ink underline underline-offset-2">
+            this week&apos;s briefing
+          </Link>
+          .
+        </p>
+      </aside>
+    </div>
+  );
+}

@@ -24,6 +24,11 @@ import { electionAhead, electionInNews } from "@/lib/election";
 
 export const dynamic = "force-dynamic";
 
+export const metadata = {
+  title: "Briefing",
+  description: "The week in City of Fairfax government: decisions, contested votes and what's next.",
+};
+
 // The briefing is a front page, not a dashboard: one lede, then ruled
 // ledgers. Every row carries a noun and a reason.
 

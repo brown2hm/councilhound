@@ -673,6 +673,41 @@ export interface MemberDetail {
   upcoming: UpcomingEvent[];
 }
 
+/** GET /development/changes — the map home page's feed: one entry per City
+ * project, carrying its newest change, newest first. */
+export interface ProjectChangeItem {
+  number: number;
+  change_id: number;
+  slug: string;
+  entity_slug: string | null;
+  name: string;
+  kind: "city" | "private";
+  project_type: string | null;
+  official_status: string | null;
+  image_url: string | null;
+  detail_url: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  change_kind: "new_project" | "status" | "section_added" | "section_changed" | "dated";
+  headline: string;
+  summary: string | null;
+  event_date: string | null;
+  date: string; // where it sits in the feed (YYYY-MM-DD)
+  upcoming: boolean;
+  fresh: boolean; // within the last 30 days
+  more_changes: number;
+  process: { steps: string[]; at: number; outcome: string | null };
+  key_numbers: { label: string; value: string }[];
+}
+
+export interface ProjectChangesResponse {
+  days: number;
+  kind: string;
+  since: string;
+  changes: ProjectChangeItem[];
+}
+
 export interface MapLocation {
   slug: string;
   name: string;
@@ -1026,6 +1061,7 @@ export const api = {
     get<NearbyResponse>(`/entities/near?lat=${lat}&lng=${lng}&radius_m=${radiusM}`),
   geocode: (q: string) =>
     get<GeocodeHit>(`/entities/geocode?q=${encodeURIComponent(q)}`, { fresh: true }),
+  developmentChanges: (days = 90) => get<ProjectChangesResponse>(`/development/changes?days=${days}`),
   developmentProjects: (params: URLSearchParams) =>
     get<CityProjectSummary[]>(`/development/?${params}`),
   developmentProject: (slug: string) =>
