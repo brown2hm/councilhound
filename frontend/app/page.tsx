@@ -45,7 +45,7 @@ export default async function Home() {
   return (
     <div className="flex flex-col lg:h-[calc(100dvh-4rem)]">
       <HomeBand docket={docket} today={today} />
-      <MapHome changes={feed?.changes ?? []} unavailable={feed === null} />
+      <MapHome changes={feed?.changes ?? []} standing={feed?.standing ?? []} unavailable={feed === null} />
     </div>
   );
 }

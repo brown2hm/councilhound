@@ -119,6 +119,7 @@ function headlineOf(h: string): string {
 }
 
 function dateLabel(c: ProjectChangeItem): string {
+  if (c.change_kind === "standing") return c.official_status ?? c.stage ?? "";
   if (c.upcoming && c.event_date) return `Starts ${formatDay(c.event_date)}`;
   return formatDay(c.event_date && !c.upcoming ? c.event_date : c.date);
 }
@@ -256,7 +257,9 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
   return (
     <div id={`change-detail-${change.slug}`} className="mt-3 flex flex-col gap-4 border-t border-hairline-soft pt-3.5">
       <div className="rounded-2xl bg-soft p-3.5">
-        <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">What changed · {dateLabel(change)}</p>
+        <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">
+          {change.change_kind === "standing" ? "Where it stands" : <>What changed · {dateLabel(change)}</>}
+        </p>
         <p className="mt-1 text-[15px] font-semibold text-ink">{headlineOf(change.headline)}</p>
         {change.summary && <p className="mt-1 text-[14px] leading-[1.5] text-body">{change.summary}</p>}
         {(change.history ?? []).length > 0 && (
@@ -479,7 +482,9 @@ function ChangeCard({
           )}
           {!open && (
             <>
-              <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{headlineOf(change.headline)}</span>
+              {change.change_kind !== "standing" && (
+                <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{headlineOf(change.headline)}</span>
+              )}
               {change.summary && <span className="text-[14px] leading-[1.45] text-body line-clamp-4">{change.summary}</span>}
             </>
           )}
@@ -505,13 +510,26 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
-export default function MapHome({ changes, unavailable }: { changes: ProjectChangeItem[]; unavailable: boolean }) {
+export default function MapHome({
+  changes,
+  standing = [],
+  unavailable,
+}: {
+  changes: ProjectChangeItem[];
+  standing?: ProjectChangeItem[];
+  unavailable: boolean;
+}) {
   const j = useJurisdiction();
   const home = useMemo(() => homeCamera(j), [j]);
   const feedCopy = j.display.map_feed ?? {};
   const splitKinds = feedCopy.kinds ?? true;
   const [range, setRange] = useState<Range>(30);
   const [kind, setKind] = useState<Kind>("all");
+  // the County's road and building projects carry no dates: picking them
+  // shows every active one by stage instead of by change date
+  const stageView = kind === "city" && standing.length > 0;
+  const stages = useMemo(() => standing.map((c) => c.stage ?? "").filter((s, i, all) => s && all.indexOf(s) === i), [standing]);
+  const [stage, setStage] = useState<string>("all");
   const [selected, setSelected] = useState<string | null>(null);
   const [touring, setTouring] = useState(false);
   const [ready, setReady] = useState(false);
@@ -535,8 +553,11 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
   }, [changes]);
 
   const visible = useMemo(
-    () => changes.filter((c) => daysAgo(c.date) <= range && (kind === "all" || c.kind === kind)),
-    [changes, range, kind],
+    () =>
+      stageView
+        ? standing.filter((c) => stage === "all" || c.stage === stage)
+        : changes.filter((c) => daysAgo(c.date) <= range && (kind === "all" || c.kind === kind)),
+    [changes, standing, stageView, stage, range, kind],
   );
   const numberOf = useMemo(() => new Map(visible.map((c, i) => [c.slug, i + 1])), [visible]);
   const current = visible.find((c) => c.slug === selected) ?? null;
@@ -909,12 +930,21 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
         }`}
       >
         <div className="flex flex-col gap-1.5">
-          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">Recent changes</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">
+            {stageView ? "Projects by stage" : "Recent changes"}
+          </p>
           <h2 className="font-display text-[26px] font-medium leading-tight text-ink">
-            {n} {splitKinds ? (n === 1 ? "project changed" : "projects changed") : n === 1 ? "case moved" : "cases moved"} in the last {range} days
+            {stageView
+              ? `${n} active ${kindName("city")}${n === 1 ? "" : "s"}${stage === "all" ? "" : ` · ${stage}`}`
+              : `${n} ${splitKinds ? (n === 1 ? "project changed" : "projects changed") : n === 1 ? "case moved" : "cases moved"} in the last ${range} days`}
           </h2>
           <p className="text-[14px] leading-normal text-body">
-            {feedCopy.source_note ?? (
+            {stageView ? (
+              <>
+                These project lists don&apos;t date their stage changes, so every active project is shown by where it
+                stands now. Numbers match the pins on the map.
+              </>
+            ) : feedCopy.source_note ?? (
               <>
                 Read from the City&apos;s project pages, which carry no update dates: CouncilHound rereads them and notes
                 what&apos;s new. Numbers match the pins on the map.
@@ -924,14 +954,34 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
         </div>
 
         <div className="flex flex-wrap gap-x-5 gap-y-2">
-          <div role="group" aria-label="Time range" className="flex gap-1.5">
-            <Chip on={range === 30} onClick={() => { setTouring(false); setRange(30); }}>30 days</Chip>
-            <Chip on={range === 90} onClick={() => { setTouring(false); setRange(90); }}>90 days</Chip>
-          </div>
+          {stageView ? (
+            <div role="group" aria-label="Stage" className="flex flex-wrap gap-1.5">
+              <Chip on={stage === "all"} onClick={() => { setTouring(false); setSelected(null); setStage("all"); }}>All stages</Chip>
+              {stages.map((s) => (
+                <Chip key={s} on={stage === s} onClick={() => { setTouring(false); setSelected(null); setStage(s); }}>
+                  {s} ({standing.filter((c) => c.stage === s).length})
+                </Chip>
+              ))}
+            </div>
+          ) : (
+            <div role="group" aria-label="Time range" className="flex gap-1.5">
+              <Chip on={range === 30} onClick={() => { setTouring(false); setRange(30); }}>30 days</Chip>
+              <Chip on={range === 90} onClick={() => { setTouring(false); setRange(90); }}>90 days</Chip>
+            </div>
+          )}
           {splitKinds && (
             <div role="group" aria-label="Project type" className="flex gap-1.5">
               <Chip on={kind === "all"} onClick={() => { setTouring(false); setKind("all"); }}>All</Chip>
-              <Chip on={kind === "city"} onClick={() => { setTouring(false); setKind("city"); }}>
+              <Chip
+                on={kind === "city"}
+                onClick={() => {
+                  setTouring(false);
+                  setSelected(null);
+                  setKind("city");
+                  // open the stage view on the stage furthest along (construction)
+                  if (stage === "all" && stages.length) setStage(stages[0]);
+                }}
+              >
                 {feedCopy.kind_chips?.city ?? "City"}
               </Chip>
               <Chip on={kind === "private"} onClick={() => { setTouring(false); setKind("private"); }}>

@@ -300,6 +300,8 @@ projects:
             Complete: 4
             Cancelled: 0
           outcomes: {Complete: approved, Cancelled: withdrawn}
+        # the map's stage view shows active projects only
+        standing_skip: [Complete, Cancelled, On hold]
       - <<: *fcdot
         layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/DOT_Capital_Improvement_Linear_Projects/FeatureServer/0
       - layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/Capital_Improvement_Projects/FeatureServer/0
@@ -314,7 +316,8 @@ projects:
         notes:
           - "Funded in the County's FY{FISCALYEAR} capital program."
         process:
-          steps: [Proposed, In progress]
+          # named apart from the road stages on the map's stage chips
+          steps: ["Buildings: proposed", "Buildings: under way"]
           stages: {Proposed: 0, In progress: 1}
     # the map home page's process tracker: four steps, and which step each
     # (labelled) status sits at; outcome statuses replace the last step

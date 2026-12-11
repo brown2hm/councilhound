@@ -92,3 +92,24 @@ def test_configured_process_reads_the_case_status():
     assert _configured_process(case("Denied"), spec) == {
         "steps": ["Filed", "Staff review", "Planning Commission", "Denied"], "at": 3, "outcome": "denied"}
     assert _configured_process(case("Something new"), spec)["at"] == 0
+
+
+def test_standing_projects_list_active_public_projects_by_stage(db, monkeypatch):
+    """The County's road projects carry no dates: the map shows every active
+    one by stage, furthest along first, leaving out finished ones."""
+    from app import project_feed
+
+    lay = {"slug_prefix": "fcdot", "kind": "public", "dated": False, "standing_skip": ["Complete"],
+           "process": {"steps": ["Planning", "Design", "Construction"],
+                       "stages": {"Design": 1, "Construction": 2, "Complete": 2}}}
+    monkeypatch.setattr(project_feed, "_standing_layers", lambda: [lay])
+    monkeypatch.setitem(project_feed.JURISDICTION.projects.params, "extra_layers", [lay])
+    for slug, status, lat in [("fcdot-1", "Design", 38.8), ("fcdot-2", "Construction", 38.9),
+                              ("fcdot-3", "Complete", 38.7), ("fcdot-4", "Design", None), ("rz-1", "Design", 38.8)]:
+        db.add(CityProject(external_slug=slug, name=slug, detail_url="x", official_status=status,
+                           lat=lat, lng=-77.3 if lat else None))
+    db.commit()
+    items = project_feed.standing_projects(db)
+    assert [(i["number"], i["slug"], i["stage"], i["kind"]) for i in items] == [
+        (1, "fcdot-2", "Construction", "city"), (2, "fcdot-1", "Design", "city")]
+    assert items[0]["change_kind"] == "standing" and items[0]["date"] == ""

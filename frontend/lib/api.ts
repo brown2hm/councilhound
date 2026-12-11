@@ -683,6 +683,7 @@ export interface ProjectChangeItem {
   entity_slug: string | null;
   name: string;
   title?: string | null; // a plain-English title over a case number (the County)
+  stage?: string; // standing items: the step the project is at
   applicant?: string | null;
   kind: "city" | "private";
   project_type: string | null;
@@ -692,7 +693,7 @@ export interface ProjectChangeItem {
   address: string | null;
   lat: number | null;
   lng: number | null;
-  change_kind: "new_project" | "status" | "section_added" | "section_changed" | "dated";
+  change_kind: "new_project" | "status" | "section_added" | "section_changed" | "dated" | "standing";
   headline: string;
   summary: string | null;
   event_date: string | null;
@@ -712,6 +713,9 @@ export interface ProjectChangesResponse {
   kind: string;
   since: string;
   changes: ProjectChangeItem[];
+  // active public projects whose lists carry no dates (the County's road and
+  // building projects), shown on the map by stage; empty for the City
+  standing?: ProjectChangeItem[];
 }
 
 export interface MapLocation {

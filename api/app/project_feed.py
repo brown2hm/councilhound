@@ -249,4 +249,68 @@ def recent_changes(session: Session, days: int = 90, kind: str = "all",
             "process": process(project, text, change.summary or ""),
             "key_numbers": key_numbers(project, text),
         })
-    return {"days": days, "kind": kind, "since": since.isoformat(), "changes": items}
+    return {"days": days, "kind": kind, "since": since.isoformat(), "changes": items,
+            "standing": standing_projects(session)}
+
+
+def _standing_layers() -> list[dict]:
+    """Public layers whose records carry no dates (the County's road and
+    building projects): the map shows them by stage, not by change date."""
+    return [lay for lay in JURISDICTION.projects.params.get("extra_layers") or []
+            if lay.get("kind") == "public" and lay.get("dated") is False and lay.get("slug_prefix")]
+
+
+def standing_projects(session: Session) -> list[dict]:
+    """Every active public project, with the stage it is at, for the map's
+    stage view. Finished, cancelled and paused projects (each layer's
+    `standing_skip`) are left out. Empty for the City."""
+    layers = _standing_layers()
+    if not layers:
+        return []
+    skip: dict[str, set[str]] = {lay["slug_prefix"].lower() + "-": set(lay.get("standing_skip") or [])
+                                 for lay in layers}
+    rows = session.execute(
+        select(CityProject, Entity.canonical_slug)
+        .outerjoin(Entity, CityProject.entity_id == Entity.id)
+        .where(CityProject.lat.isnot(None))
+    ).all()
+    items = []
+    for project, entity_slug in rows:
+        prefix = next((p for p in skip if (project.external_slug or "").startswith(p)), None)
+        if prefix is None or (project.official_status or "") in skip[prefix]:
+            continue
+        text = _page_text(project, None)
+        proc = process(project, text, "")
+        items.append({
+            "slug": project.external_slug,
+            "entity_slug": entity_slug,
+            "name": project.name.strip(),
+            "title": project.short_title,
+            "applicant": project.applicant,
+            "kind": "city",
+            "project_type": project.project_type,
+            "official_status": project.official_status,
+            "image_url": project.image_url,
+            "detail_url": project.detail_url,
+            "address": project.address,
+            "lat": float(project.lat),
+            "lng": float(project.lng),
+            "change_kind": "standing",
+            "headline": project.official_status or "",
+            "summary": project.description,
+            "event_date": None,
+            "date": "",  # not dated: the stage view shows where it stands
+            "upcoming": False,
+            "fresh": False,
+            "more_changes": 0,
+            "history": [],
+            "description": project.description,
+            "process": proc,
+            "stage": proc["steps"][proc["at"]],
+            "key_numbers": key_numbers(project, text),
+        })
+    # by stage (furthest along first), then name
+    items.sort(key=lambda i: (-i["process"]["at"], i["name"].lower()))
+    for n, item in enumerate(items, start=1):
+        item["number"] = n
+    return items
