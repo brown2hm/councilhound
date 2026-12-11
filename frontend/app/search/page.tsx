@@ -47,7 +47,7 @@ function Result({ r, query }: { r: SearchResult; query: string }) {
       <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[13px]">
         <span
           className={`rounded-md px-1.5 py-0.5 font-mono text-xs font-semibold ${
-            r.kind === "transcript" ? "bg-card text-muted" : "bg-tint-lavender text-tint-lavender-text"
+            r.kind === "transcript" ? "bg-card text-muted" : "bg-tint-plum text-tint-plum-text"
           }`}
         >
           {r.kind === "transcript" ? "said in meeting" : `agenda ${r.item_label ?? ""}`}
@@ -63,6 +63,14 @@ function Result({ r, query }: { r: SearchResult; query: string }) {
         {r.match === "semantic" && (
           <span className="text-muted-soft" title="matched by meaning, not exact words">
             ~ related
+          </span>
+        )}
+        {r.match === "topic" && r.topic && (
+          <span className="text-muted-soft" title="filed under this tracked topic; the item itself may not use these words">
+            about{" "}
+            <Link href={`/topics/${r.topic.slug}`} className="underline underline-offset-2 hover:text-ink">
+              {r.topic.name}
+            </Link>
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-3">

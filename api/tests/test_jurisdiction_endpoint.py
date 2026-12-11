@@ -17,7 +17,8 @@ def test_jurisdiction_payload_shape():
     assert j["bodies"][1]["recommends"] is True
     assert j["bodies"][0]["roles"] == ["Mayor", "Councilmember"] and j["bodies"][3]["roles"] == []
     assert j["display"]["map_center"] == [38.8462, -77.3064]
-    assert j["features"] == {"impact": True, "projects": True}
+    assert j["features"] == {"impact": True, "projects": True, "election": True,
+                              "project_changes": True}
     assert j["identity"]["timezone"] == "America/New_York"
 
 

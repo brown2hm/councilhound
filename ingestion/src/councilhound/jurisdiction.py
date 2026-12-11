@@ -227,7 +227,7 @@ class TermSeat(BaseModel):
     appointed seats), keyed by the member's name as the roster has it."""
     name: str
     term_ends: date | None = None
-    on_ballot: bool | None = None          # running at Terms.next_election
+    on_ballot: bool | None = None          # on the ballot dated Terms.ballot_date
     note: str | None = None
 
 
@@ -249,7 +249,11 @@ class Terms(BaseModel):
     term_ends: date | None = None          # when every seat's term ends together
     next_election: date | None = None
     seats_up: str | None = None            # "Mayor and all six council seats"
-    candidates: list[Contest] = Field(default_factory=list)  # official ballot for next_election
+    # the most recent official ballot and its date: next_election's ballot
+    # until that election is held, then the one just decided until the
+    # next is out
+    ballot_date: date | None = None
+    candidates: list[Contest] = Field(default_factory=list)
     members: list[TermSeat] = Field(default_factory=list)
     note: str | None = None
     source: str                            # URL the schedule was read from
@@ -310,6 +314,8 @@ class Display(BaseModel):
     example_address: str = ""
     address_strip_regex: str = ""
     ask_suggestions: list[str] = Field(default_factory=list)
+    # a short chip label for each suggestion, in order (the map home's band)
+    ask_suggestion_labels: list[str] = Field(default_factory=list)
     ask_placeholder: str = ""
     boilerplate_terms: list[str] = Field(default_factory=list)
     glossary_overrides: list[dict[str, Any]] = Field(default_factory=list)
@@ -318,6 +324,12 @@ class Display(BaseModel):
 class Features(BaseModel):
     impact: bool = True
     projects: bool = True
+    # /election, the ballot candidates and the candidate forums in /ask:
+    # pinned for the City's November 2026 ballot only
+    election: bool = False
+    # the map home page's feed of changes read off the official project
+    # pages (councilhound.project_changes): the City's OpenCities pages only
+    project_changes: bool = False
 
 
 # --- the config ---------------------------------------------------------------

@@ -152,13 +152,16 @@ bodies:
     terms:
       # Charter §3.1: Mayor and all six at-large seats elected together every
       # two years at the November general election, terms from January 1.
-      # Candidates as printed on the City's official sample ballot:
+      # Candidates as printed on the City's official sample ballot for
+      # November 3 2026 (who won is in api app.results); sitting members
+      # serve to December 31, the members-elect take office January 1 2027:
       # https://www.fairfaxva.gov/files/assets/city/v/1/elections/documents/sample-ballots/sample-ballot-nov2026-full.pdf
       selection: elected
       term_years: 2
       term_ends: 2026-12-31
-      next_election: 2026-11-03
+      next_election: 2028-11-07
       seats_up: Mayor and all six council seats
+      ballot_date: 2026-11-03
       candidates:
         - contest: Mayor (vote for one)
           names: [Kirsten Sides Lockhart, 'Thomas D. "Tom" Peterson']
@@ -167,15 +170,15 @@ bodies:
                   Kelly M. O'Brien, Russell A. Jones, Stephen S. Kim, Susan Hartley Kuiler,
                   María José Padmore, Steve S Chang, Jessica L. Lough]
       members:
-        - {name: Catherine S. Read, on_ballot: false, note: Not seeking a third term as Mayor.}
-        - {name: Billy M. Bates, on_ballot: false, note: Not seeking reelection.}
-        - {name: Stacey D. Hardy-Chandler, on_ballot: false, note: Not seeking reelection.}
-        - {name: Thomas D. Peterson, on_ballot: true, note: Running for Mayor rather than reelection to Council.}
-        - {name: Stacy R. Hall, on_ballot: true, note: Running for reelection to Council.}
-        - {name: Rachel M. McQuillen, on_ballot: true, note: Running for reelection to Council.}
-        - {name: Anthony T. Amos, on_ballot: true, note: Running for reelection to Council.}
+        - {name: Catherine S. Read, on_ballot: false, note: Did not seek a third term as Mayor; leaves office December 31 2026.}
+        - {name: Billy M. Bates, on_ballot: false, note: Did not seek reelection; leaves office December 31 2026.}
+        - {name: Stacey D. Hardy-Chandler, on_ballot: false, note: Did not seek reelection; leaves office December 31 2026.}
+        - {name: Thomas D. Peterson, on_ballot: true, note: Ran for Mayor on November 3 2026 and was not elected; the current Council term ends December 31 2026.}
+        - {name: Stacy R. Hall, on_ballot: true, note: Reelected to Council on November 3 2026 for the term from January 1 2027.}
+        - {name: Rachel M. McQuillen, on_ballot: true, note: Reelected to Council on November 3 2026 for the term from January 1 2027.}
+        - {name: Anthony T. Amos, on_ballot: true, note: Reelected to Council on November 3 2026 for the term from January 1 2027.}
       source: https://www.fairfaxva.gov/Government/Council/Mayor-and-Council-Members
-      verified: 2026-10-03
+      verified: 2026-11-09
   - key: planning_commission
     label: Planning Commission
     short: commission
@@ -202,7 +205,7 @@ bodies:
       staggered: true
       members:
         - {name: James E. Feather, term_ends: 2027-04-09}
-        - {name: Kirsten S. Lockhart, term_ends: 2029-12-21, note: Also a candidate for Mayor on November 3 2026.}
+        - {name: Kirsten S. Lockhart, term_ends: 2029-12-21, note: Elected Mayor on November 3 2026; takes office January 1 2027.}
         - {name: Tassos G. McCarthy, term_ends: 2026-12-31}
         - {name: Paul Cunningham, term_ends: 2027-12-31}
         - {name: Matthew T. Rice, term_ends: 2028-02-11}
@@ -234,17 +237,20 @@ bodies:
         chair: {title: School Board Chair, aliases: [School Board Chair]}
         member: {title: School Board Member, aliases: [School Board Member]}
     terms:
-      # all five seats are on the November 3 2026 ballot ("vote for not more
-      # than five"), candidates as printed on the official sample ballot;
-      # term length not yet pinned
+      # all five at-large seats elected together in even-numbered years for
+      # two-year terms (the schools' About the School Board page). All five
+      # on the November 3 2026 ballot ("vote for not more than five") were
+      # elected; api app.results
       selection: elected
-      next_election: 2026-11-03
+      term_years: 2
+      next_election: 2028-11-07
       seats_up: all five School Board seats
+      ballot_date: 2026-11-03
       candidates:
         - contest: School Board (vote for not more than five)
           names: [Carolyn S. Pitches, Amit Sarah Hickman, Kristina M. Cecere, Sarah M. Kelsey, Lauren A. Bartelme]
-      source: https://www.fairfaxva.gov/files/assets/city/v/1/elections/documents/sample-ballots/sample-ballot-nov2026-full.pdf
-      verified: 2026-10-03
+      source: https://www.cityoffairfaxschools.org/apps/pages/index.jsp?uREC_ID=1663433&type=d&pREC_ID=1812348
+      verified: 2026-11-09
   - key: prab
     label: Parks and Recreation Advisory Board
     short: parks board
@@ -291,8 +297,9 @@ display:
   address_strip_regex: ", Fairfax"
   ask_suggestions:
     - What has the council decided about affordable housing this year?
+    - What did the council decide about accessory dwelling units?
     - What's happening with the Fairfax Circle Small Area Plan?
-    - Which items got the most discussion time at the last council meeting?
+  ask_suggestion_labels: [Affordable housing decisions this year, Accessory dwelling units, Fairfax Circle Small Area Plan]
   ask_placeholder: What has the council decided about affordable housing?
   boilerplate_terms: [city hall, council chambers]
   glossary_overrides: []
@@ -300,3 +307,5 @@ display:
 features:
   impact: true
   projects: true
+  election: true
+  project_changes: true

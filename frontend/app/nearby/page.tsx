@@ -112,7 +112,7 @@ export default async function NearbyPage({
         </button>
         <UseMyLocation radius={radius} />
       </form>
-      {geocodeError && <p className="mb-4 text-sm text-tint-coral-text">{geocodeError}</p>}
+      {geocodeError && <p className="mb-4 text-sm text-tint-rust-text">{geocodeError}</p>}
 
       {haveCoords && (
         <div className="mb-5 flex flex-wrap items-center gap-2 text-[13px] text-muted">

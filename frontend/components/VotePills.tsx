@@ -2,15 +2,15 @@ import type { VoteInfo } from "@/lib/api";
 
 // Glyph + tint per vote so the outcome survives color-blindness and grayscale.
 const PILL: Record<string, { cls: string; glyph: string }> = {
-  yes: { cls: "bg-tint-mint text-tint-mint-text", glyph: "✓" },
-  no: { cls: "bg-tint-coral text-tint-coral-text", glyph: "✕" },
+  yes: { cls: "bg-tint-sage text-tint-sage-text", glyph: "✓" },
+  no: { cls: "bg-tint-rust text-tint-rust-text", glyph: "✕" },
   abstain: { cls: "bg-tint-ochre text-tint-ochre-text", glyph: "–" },
   absent: { cls: "bg-card text-muted-soft", glyph: "·" },
 };
 
 const RESULT_CLS: Record<string, string> = {
-  passed: "text-tint-mint-text",
-  failed: "text-tint-coral-text",
+  passed: "text-tint-sage-text",
+  failed: "text-tint-rust-text",
 };
 
 export function VotePills({ breakdown }: { breakdown: Record<string, string> }) {

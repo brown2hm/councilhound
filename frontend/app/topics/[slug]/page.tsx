@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getJurisdiction } from "@/lib/jurisdiction";
 import { cache } from "react";
 import BodyTag from "@/components/BodyTag";
+import CouncilDecisionBadge from "@/components/CouncilDecisionBadge";
 import DiscussionSparkline from "@/components/DiscussionSparkline";
 import FollowTopic from "@/components/FollowTopic";
 import Jargon from "@/components/Jargon";
@@ -65,7 +66,7 @@ function HistoryRow({ t, mention = false, note }: { t: TimelineEntry; mention?: 
     <li id={`m-${t.meeting_id}`} className="grid scroll-mt-24 grid-cols-[18px_minmax(0,1fr)] gap-3 border-t border-hairline py-3.5">
       <span
         aria-hidden
-        className={`mt-[5px] inline-block h-2.5 w-2.5 rounded-full ${mention ? "border-2 border-[#c9c3b2] bg-canvas" : "bg-teal"}`}
+        className={`mt-[5px] inline-block h-2.5 w-2.5 rounded-full ${mention ? "border-2 border-sage/70 bg-canvas" : "bg-forest"}`}
       />
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[13px]">
@@ -109,7 +110,8 @@ function HistoryRow({ t, mention = false, note }: { t: TimelineEntry; mention?: 
  * then the history rows that belong to it. */
 function Thread({ thread, entity }: { thread: EntityThread; entity: EntityDetail }) {
   const href = thread.official_slug ? `/development/${thread.official_slug}` : `/topics/${thread.slug}`;
-  const rows = thread.rows.map((i) => entity.timeline[i]).filter(Boolean);
+  // Newest first.
+  const rows = thread.rows.map((i) => entity.timeline[i]).filter(Boolean).reverse();
   const kicker = [thread.project_type ?? "Project", thread.official_status].filter(Boolean).join(" · ");
   return (
     <section className="border-t-2 border-ink pt-4 pb-5">
@@ -144,7 +146,9 @@ export default async function TopicDetail({ params }: { params: { slug: string }
   const profile = entity.profile;
   const threads = entity.threads ?? [];
   const threaded = new Set(threads.flatMap((t) => t.rows));
-  const rest = entity.timeline.filter((_, i) => !threaded.has(i));
+  // History lists read newest first; entity.timeline itself is oldest first.
+  const rest = entity.timeline.filter((_, i) => !threaded.has(i)).reverse();
+  const history = [...entity.timeline].reverse();
   const summary = profile?.summary ? splitSummary(profile.summary) : null;
   const kind = KIND_LABELS[entity.entity_type] ?? entity.entity_type.replace("_", " ");
   const firstYear = entity.timeline[0] ? new Date(entity.timeline[0].date + "T00:00:00").getFullYear() : null;
@@ -188,8 +192,12 @@ export default async function TopicDetail({ params }: { params: { slug: string }
           <h2 className="text-lg font-semibold">Official {j.identity.noun} record</h2>
           <p className="text-[13px] text-muted">{[entity.official.project_type, entity.official.division].filter(Boolean).join(" · ")}</p>
         </div>
-        {entity.official.official_status && (
-          <span className="rounded-full bg-strong px-3 py-1 text-xs font-semibold text-body">{entity.official.official_status}</span>
+        {entity.official.council_decision ? (
+          <CouncilDecisionBadge decision={entity.official.council_decision} cityStatus={entity.official.official_status} />
+        ) : (
+          entity.official.official_status && (
+            <span className="rounded-full bg-strong px-3 py-1 text-xs font-semibold text-body">{entity.official.official_status}</span>
+          )
         )}
       </div>
       {entity.official.description && <p className="mb-3 text-sm leading-[1.6] text-body">{entity.official.description}</p>}
@@ -419,7 +427,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
         <h2 className="mb-0.5 text-[20px] font-semibold tracking-[-0.3px]">History</h2>
         <p className="mb-1.5 text-[13px] text-muted">Filled dots are actions on this topic; open dots are mentions.</p>
         <ul>
-          {entity.timeline.map((t) => (
+          {history.map((t) => (
             <HistoryRow key={`${t.meeting_id}-${t.agenda_item_label}`} t={t} mention={!t.status_after && !t.votes.length} />
           ))}
           {entity.timeline.length === 0 && <li className="border-t border-hairline py-4 text-sm text-muted">No tracked updates yet.</li>}

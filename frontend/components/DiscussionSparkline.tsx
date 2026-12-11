@@ -29,7 +29,7 @@ export default function DiscussionSparkline({ points, compact = false }: { point
           <h2 className="text-lg font-semibold">Discussion time</h2>
         )}
         <span className="text-[11px] text-muted">
-          <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full bg-teal" />council
+          <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full bg-forest" />council
           <span aria-hidden className="ml-2 mr-1 inline-block h-2 w-2 rounded-full bg-ochre" />commission
         </span>
       </div>

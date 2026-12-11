@@ -62,6 +62,21 @@ def cli():
     pass
 
 
+@cli.command("project-docs-index")
+@click.option("--slug", default=None, help="one project by its City page slug")
+@click.option("--refresh", is_flag=True, help="re-read documents already in the index")
+def project_docs_index(slug, refresh):
+    """Make the documents listed on each development project's City page
+    searchable by /ask: download (cached), extract, embed. Run locally
+    (fairfaxva.gov blocks cloud IPs) with DATABASE_URL pointed at the
+    database to fill. No model calls."""
+    from councilhound.db.session import get_session
+    from councilhound.project_docs import index_all
+
+    with get_session() as session:
+        click.echo(index_all(session, slug=slug, refresh=refresh))
+
+
 @cli.command("init-db")
 def init_db():
     """Create/upgrade the database schema via Alembic."""
@@ -511,6 +526,36 @@ def purge_entity_cmd(slugs, apply_):
             session.commit()
 
 
+@cli.command("delete-meeting")
+@click.option("--clip-id", required=True, help="the meeting to remove, by Granicus clip_id")
+@click.option("--replaced-by", default=None,
+              help="clip_id of the meeting that supersedes it; non-cascading references move there")
+@click.option("--apply", "apply_", is_flag=True, help="delete (default: dry-run print of what would go)")
+def delete_meeting_cmd(clip_id, replaced_by, apply_):
+    """Delete a meeting the city posted by mistake and pulled from Granicus,
+    with everything hanging off it. Nothing re-creates it as long as the clip
+    stays out of the Granicus listing."""
+    from sqlalchemy import select
+
+    from councilhound.db.models import Meeting
+    from councilhound.db.session import get_session
+    from councilhound.dedupe import delete_meeting
+
+    with get_session() as session:
+        def meeting_id(clip):
+            mid = session.scalar(select(Meeting.id).where(Meeting.granicus_clip_id == str(clip)))
+            if mid is None:
+                raise click.ClickException(f"no meeting with clip_id {clip}")
+            return mid
+
+        counts = delete_meeting(session, meeting_id(clip_id),
+                                replaced_by=meeting_id(replaced_by) if replaced_by else None,
+                                apply=apply_)
+        click.echo(f"{'deleted' if apply_ else 'would delete'}: {counts}")
+        if apply_:
+            session.commit()
+
+
 @cli.command("merge-entities-batch")
 @click.argument("merge_file", type=click.Path(exists=True))
 @click.option("--apply", "apply_", is_flag=True, help="perform the merges (default: dry-run print)")
@@ -672,7 +717,24 @@ def daily(days):
         _run_stage("profile", "profile:", lambda: profile_pending(session))
         _run_stage("embed", "embed:", lambda: embed_pending(session))
         from councilhound.notify import notify_subscribers
-        click.echo(f"notify:       {notify_subscribers(session)}")
+        _run_stage("notify", "notify:", lambda: notify_subscribers(session))
+
+
+@cli.command()
+@click.option("--only", "only", default=None, help="limit to one subscriber address")
+@click.option("--replay-days", type=int, default=None,
+              help="treat that address's follows as last caught up N days ago (test digests)")
+@click.option("--dry-run", is_flag=True, help="print the digests instead of sending; change nothing")
+def notify(only, replay_days, dry_run):
+    """Send follow digests now. The nightly `daily` run does this for every
+    confirmed follow; this is for trying a digest on one address."""
+    from councilhound.db.session import get_session
+    from councilhound.notify import notify_subscribers
+
+    if replay_days is not None and not only:
+        raise click.UsageError("--replay-days needs --only: never rewind everyone's watermarks")
+    with get_session() as session:
+        click.echo(notify_subscribers(session, only=only, replay_days=replay_days, dry_run=dry_run))
 
 
 @cli.command()
@@ -716,6 +778,10 @@ def catchup(days):
         click.echo(f"index-points: {pipeline.link_index_points_pending(session)}")
         click.echo(f"seed:         {seed_people(session)}")
         _run_stage("embed", "embed:", lambda: embed_pending(session))
+        # the weekly briefing is due Friday 5 pm; the hourly pass sends it on time
+        from councilhound.notify import notify_subscribers
+        _run_stage("notify", "briefing:",
+                   lambda: notify_subscribers(session, kinds={"briefing"}))
 
 
 @cli.command()
@@ -787,6 +853,30 @@ def projects_discover(url):
         raise click.UsageError("no URL given and nothing pinned under projects.params")
     for target in targets:
         click.echo(json.dumps(describe_layer(target), indent=2, default=str))
+
+
+@cli.command("project-changes")
+@click.option("--slug", default=None, help="one project by its City page slug")
+@click.option("--sync-list/--no-sync-list", default=True,
+              help="refresh the project list first, so new projects and status moves are caught")
+def project_changes_cmd(slug, sync_list):
+    """Read every City project page, diff it against the last read, and
+    record what changed (the map home page's feed). The pages carry no
+    last-updated date, so this diff is the only change signal. Run locally
+    (fairfaxva.gov blocks cloud IPs) with DATABASE_URL pointed at the
+    database to fill. No model calls."""
+    from councilhound import pipeline
+    from councilhound.db.session import get_session
+    from councilhound.config import JURISDICTION
+    from councilhound.project_changes import crawl
+
+    if JURISDICTION.projects.adapter != "fairfaxva_opencities":
+        raise click.UsageError("project-changes reads the City's OpenCities project pages; "
+                               f"{JURISDICTION.slug} has no such pages")
+    with get_session() as session:
+        if sync_list and not slug:
+            click.echo(f"projects: {pipeline.sync_projects(session)}")
+        click.echo(f"changes:  {crawl(session, slug=slug)}")
 
 
 @cli.command("index-points")
@@ -1172,6 +1262,47 @@ def impact_status():
         for slug, name, ev in rows:
             stamp = ev.synthesized_at or ev.computed_at or ev.confirmed_at or ev.created_at
             click.echo(f"{slug:40} {ev.status:12} {stamp:%Y-%m-%d %H:%M} {name}")
+
+
+@cli.command("forum-transcribe")
+@click.argument("url")
+@click.argument("out", type=click.Path(dir_okay=False))
+def forum_transcribe(url, out):
+    """Download a candidate forum video's audio and transcribe + diarize it
+    locally (raw JSON for forum-runs / forum-build)."""
+    from councilhound.extraction import forum
+
+    forum.write(out, forum.transcribe_video(url))
+    click.echo(out)
+
+
+@cli.command("forum-runs")
+@click.argument("raw", type=click.Path(exists=True, dir_okay=False))
+def forum_runs(raw):
+    """Print a transcribed forum's speaker runs, start second first, to
+    write its plan from."""
+    import json
+
+    from councilhound.extraction import forum
+
+    for r in forum.speaker_runs(json.load(open(raw))):
+        click.echo(f"{int(r['start']):>5} {r['label']} ({int(r['end'] - r['start'])}s): {r['text']}")
+
+
+@cli.command("forum-build")
+@click.argument("raw", type=click.Path(exists=True, dir_okay=False))
+@click.argument("plan", type=click.Path(exists=True, dir_okay=False))
+@click.argument("out", type=click.Path(dir_okay=False))
+def forum_build(raw, plan, out):
+    """Apply a hand-written plan (speakers, questions, cuts) to a raw
+    forum transcript -> the API's pinned forum file."""
+    import json
+
+    from councilhound.extraction import forum
+
+    data = forum.build(json.load(open(raw)), json.load(open(plan)))
+    forum.write(out, data)
+    click.echo(f"{len(data['questions'])} questions, {len(data['turns'])} turns -> {out}")
 
 
 if __name__ == "__main__":

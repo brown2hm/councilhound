@@ -4,26 +4,40 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import SearchBox from "@/components/SearchBox";
+import { electionAheadNow, electionInNewsNow } from "@/lib/election";
+import { jurisdiction } from "@/lib/jurisdiction";
 
+// the map of recent project changes is the home page; the briefing has its own page
 const NAV = [
-  { href: "/", label: "Briefing" },
-  { href: "/topics", label: "Projects & topics" },
+  { href: "/", label: "Map" },
+  { href: "/topics", label: "Projects" },
   { href: "/meetings", label: "Meetings" },
+  { href: "/briefing", label: "Briefing" },
   { href: "/members", label: "Members" },
-  { href: "/map", label: "Map" },
+  { href: "/election", label: "Election" },
   { href: "/ask", label: "Ask" },
 ];
 
+// "Election" while it is ahead, "Results" until the new terms begin. Where
+// the project pages have no change feed (the County) the home page is the
+// briefing, so "/" is labelled Briefing and /briefing drops out.
+const nav = () => {
+  const mapHome = jurisdiction()?.features.project_changes === true;
+  return NAV.filter((n) => n.href !== "/election" || electionInNewsNow())
+    .filter((n) => mapHome || n.href !== "/briefing")
+    .map((n) => (n.href === "/" && !mapHome ? { ...n, label: "Briefing" } : n))
+    .map((n) => (n.href === "/election" && !electionAheadNow() ? { ...n, label: "Results" } : n));
+};
+
 // the project pages live under /development; they belong to the directory
 function isActive(href: string, pathname: string) {
-  if (href === "/") return pathname === "/";
+  if (href === "/") return pathname === "/" || pathname.startsWith("/map") || pathname.startsWith("/nearby");
   if (href === "/topics")
     return (
       pathname.startsWith("/topics") ||
       pathname.startsWith("/development") ||
       pathname.startsWith("/civic")
     );
-  if (href === "/map") return pathname.startsWith("/map") || pathname.startsWith("/nearby");
   return pathname.startsWith(href);
 }
 
@@ -47,7 +61,7 @@ export default function NavLinks() {
     <>
       <div className="hidden min-w-0 flex-1 items-center justify-end gap-3 lg:flex">
         <nav className="flex gap-1">
-          {NAV.map((n) => (
+          {nav().map((n) => (
             <Link key={n.href} href={n.href} className={linkClasses(n.href, pathname)}>
               {n.label}
             </Link>
@@ -75,7 +89,7 @@ export default function NavLinks() {
       {open && (
         <nav className="absolute inset-x-0 top-16 z-20 border-b border-hairline bg-canvas px-4 pb-4 pt-2 shadow-lg lg:hidden">
           <SearchBox className="mb-2" />
-          {NAV.map((n) => (
+          {nav().map((n) => (
             <Link key={n.href} href={n.href} className={linkClasses(n.href, pathname, true)}>
               {n.label}
             </Link>

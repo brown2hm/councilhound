@@ -99,6 +99,17 @@ export interface NamedInDiscussion {
   first: { start_seconds: number; watch_url: string | null; excerpt: string };
 }
 
+/** One sentence a member who voted no said during the item, verbatim, with
+ * the moment it was said. */
+export interface DissentQuote {
+  speaker: string;
+  slug: string | null;
+  last_name: string;
+  text: string;
+  start_seconds: number;
+  watch_url: string | null;
+}
+
 export interface AgendaItemInfo {
   id: number;
   label: string;
@@ -111,6 +122,7 @@ export interface AgendaItemInfo {
   entities: AgendaItemEntity[];
   documents: MeetingDocument[];
   discussion: ItemDiscussion | null; // null without an index point or a transcript
+  dissent_quote?: DissentQuote | null; // null without a no vote or a clear objection on the record
 }
 
 export interface MeetingDetail extends Omit<MeetingSummary, "agenda_item_count" | "status"> {
@@ -341,7 +353,18 @@ export interface EntityThread {
   last_date: string;
 }
 
+/** A City Council vote the city's own project page has not caught up with:
+ * the city still lists the project as under review, the record shows it
+ * decided. Null whenever the two agree or the record has no recorded vote. */
+export interface CouncilDecision {
+  status: "approved" | "denied";
+  date: string;
+  meeting_id: number;
+  item_label: string | null;
+}
+
 export interface CityProjectOfficial {
+  council_decision?: CouncilDecision | null;
   slug: string;
   has_evaluation: boolean;
   name: string;
@@ -395,6 +418,7 @@ export interface CityProjectSummary {
 /** GET /development/{slug} — the tab-shell payload: the full official record
  * plus which views (wiki / analysis / documents) exist for the project. */
 export interface CityProjectDetail {
+  council_decision?: CouncilDecision | null;
   slug: string;
   name: string;
   entity_slug: string | null;
@@ -650,6 +674,44 @@ export interface MemberDetail {
   upcoming: UpcomingEvent[];
 }
 
+/** GET /development/changes — the map home page's feed: one entry per City
+ * project, carrying its newest change, newest first. */
+export interface ProjectChangeItem {
+  number: number;
+  change_id: number;
+  slug: string;
+  entity_slug: string | null;
+  name: string;
+  kind: "city" | "private";
+  project_type: string | null;
+  official_status: string | null;
+  image_url: string | null;
+  detail_url: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  change_kind: "new_project" | "status" | "section_added" | "section_changed" | "dated";
+  headline: string;
+  summary: string | null;
+  event_date: string | null;
+  date: string; // where it sits in the feed (YYYY-MM-DD)
+  upcoming: boolean;
+  fresh: boolean; // within the last 30 days
+  more_changes: number;
+  /** the project's other changes in the window, newest first */
+  history?: { date: string; kind: string; headline: string; summary: string | null; before: string | null; after: string | null }[];
+  description?: string | null;
+  process: { steps: string[]; at: number; outcome: string | null };
+  key_numbers: { label: string; value: string }[];
+}
+
+export interface ProjectChangesResponse {
+  days: number;
+  kind: string;
+  since: string;
+  changes: ProjectChangeItem[];
+}
+
 export interface MapLocation {
   slug: string;
   name: string;
@@ -668,7 +730,10 @@ export interface MapLocation {
 
 export interface SearchResult {
   kind: "transcript" | "agenda_item";
-  match: "keyword" | "semantic";
+  /** "topic": an agenda item filed under a tracked topic whose name matches,
+   * whether or not the item's own text contains the words */
+  match: "keyword" | "semantic" | "topic";
+  topic?: { slug: string; name: string } | null;
   meeting_id: number;
   meeting_title: string;
   body: string;
@@ -723,7 +788,9 @@ export interface HotTopicsResponse {
 export interface Citation {
   index: number;
   /** transcript, agenda_item, vote, document, timeline, profile, wiki,
-   * project, impact, member, comparison, term, roster, commentary, upcoming */
+   * project, impact, member, comparison, term, roster, commentary, upcoming,
+   * meeting (one meeting's overview), candidate (from outside the record: campaigns, voter guides, filings, news),
+   * web (passages quoted from local civic and news sites, outside the record) */
   kind: string;
   title: string;
   date: string | null;
@@ -778,6 +845,8 @@ export interface AskResponse {
   citations: Citation[];
   topics?: AskTopic[];
   members?: AskMember[];
+  /** questions the hound suggests asking next */
+  follow_ups?: string[];
 }
 
 /** One line of POST /ask/stream. */
@@ -824,6 +893,114 @@ export interface RecordStatus {
   latest_meeting: { id: number; date: string; title: string; body: string } | null;
   next_meeting: { event_id: string; title: string; starts_at: string } | null;
   counts: { meetings: number; meetings_transcribed: number; topics: number };
+}
+
+/** One outside source about a candidate or a race (api/app/candidates.py). */
+export interface ElectionSource {
+  url: string;
+  publisher: string;
+  kind: string; // campaign | questionnaire | finance | official | news | forum
+  kind_label: string;
+  title: string;
+  facts: string[];
+  checked: string;
+  published: string | null;
+}
+
+export interface ElectionCandidate {
+  ballot_name: string;
+  incumbent: string | null;
+  /** their member page, when they already have a voting record */
+  member: { slug: string; roles: string[] } | null;
+  /** elected, once the votes are counted (api/app/results.py); null before */
+  won: boolean | null;
+  sources: ElectionSource[];
+  not_found: string[];
+}
+
+/** One contest's count, most votes first. */
+export interface ContestResult {
+  seats: number;
+  total: number; // every vote cast in the contest, write-ins included
+  write_in: number;
+  write_in_pct: number;
+  margin: number | null; // last winner over first runner-up; null when everyone won
+  candidates: { ballot_name: string; votes: number; pct: number; won: boolean }[];
+}
+
+export interface ElectionResults {
+  status: "unofficial" | "certified";
+  as_of: string;
+  note: string;
+  source: string;
+  publisher: string;
+  ballots_cast: number;
+  registered: number;
+  referenda: { key: string; title: string; question: string; yes: number; no: number; yes_pct: number; passed: boolean }[];
+}
+
+/** One candidate's row in a questionnaire; answers are paraphrases, null where left blank. */
+export interface QuestionnaireResponse {
+  candidate: string;
+  responded: boolean;
+  url: string;
+  published: string | null;
+  answers: Record<string, string | null>;
+}
+
+export interface Questionnaire {
+  key: string;
+  contest: string;
+  publisher: string;
+  title: string;
+  url: string;
+  checked: string;
+  note: string | null;
+  questions: { key: string; asked: string }[];
+  responses: QuestionnaireResponse[]; // every candidate in the contest, ballot order
+}
+
+/** One candidate's turns on one forum question: verbatim automatic transcript. */
+export interface ForumAnswer {
+  candidate: string;
+  turns: { start: number; end: number; link: string; text: string }[];
+}
+
+export interface Forum {
+  key: string;
+  title: string;
+  held_on: string;
+  hosts: string;
+  venue: string;
+  video: string;
+  posted_by: string;
+  format: string;
+  note: string; // how the transcript was made
+  absent: { candidate: string; note: string }[];
+  silent: string[]; // in the contest, present or not, and never spoke
+  questions: { id: string; topic: string; asked: string | null; start: number; link: string; answers: ForumAnswer[] }[];
+}
+
+export interface ElectionContest {
+  key: string; // mayor | city_council | school_board
+  name: string;
+  label: string; // as printed on the ballot
+  vote_for: number | null;
+  election_date: string | null;
+  seats_up: string | null;
+  result: ContestResult | null;
+  candidates: ElectionCandidate[]; // ballot order
+  race_sources: ElectionSource[];
+  questionnaires: Questionnaire[];
+  forums: Forum[];
+}
+
+export interface Election {
+  ballot_url: string;
+  checked: string;
+  voting: ElectionSource;
+  contests: ElectionContest[];
+  results: ElectionResults | null;
 }
 
 /** How long a fetched API payload is reused across requests. The record
@@ -888,6 +1065,7 @@ export const api = {
     get<NearbyResponse>(`/entities/near?lat=${lat}&lng=${lng}&radius_m=${radiusM}`),
   geocode: (q: string) =>
     get<GeocodeHit>(`/entities/geocode?q=${encodeURIComponent(q)}`, { fresh: true }),
+  developmentChanges: (days = 90) => get<ProjectChangesResponse>(`/development/changes?days=${days}`),
   developmentProjects: (params: URLSearchParams) =>
     get<CityProjectSummary[]>(`/development/?${params}`),
   developmentProject: (slug: string) =>
@@ -904,6 +1082,7 @@ export const api = {
   member: (slug: string) => get<MemberDetail>(`/members/${encodeURIComponent(slug)}`),
   status: () => get<RecordStatus>("/status/"),
   jurisdiction: () => get<Jurisdiction>("/jurisdiction/"),
+  election: () => get<Election>("/election/"),
 };
 
 export function formatDate(iso: string): string {

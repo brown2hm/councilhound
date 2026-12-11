@@ -114,3 +114,18 @@ def test_follow_every_registered_body(db, client, monkeypatch):
         resp = client.post("/subscriptions/", json={"email": f"{key}@example.com", "kind": "body", "body": key})
         assert resp.status_code == 200, key
     assert {s.body for s in db.query(TopicSubscription).all()} == set(BODY_KEYS)
+
+
+def test_subscribe_during_soft_launch_stores_nothing_for_others(db, client, monkeypatch):
+    _entity(db)
+    db.commit()
+    monkeypatch.setenv("MAIL_ALLOWLIST", "tester@example.com")
+    resp = client.post("/subscriptions/", json={
+        "email": "resident@example.com", "entity_slug": "george-snyder-trail"})
+    assert resp.json()["status"] == "testing"
+    assert db.query(TopicSubscription).count() == 0
+
+    resp = client.post("/subscriptions/", json={
+        "email": "Tester@example.com", "entity_slug": "george-snyder-trail"})
+    assert resp.json()["status"] == "email-unavailable"  # allowed; SMTP is off in tests
+    assert db.query(TopicSubscription).count() == 1

@@ -1,5 +1,68 @@
 # Changelog
 
+## Unreleased — election results (November 2026)
+
+The November 3 City election is over, but the site still described it as
+ahead.
+
+- **Results.** `api/app/results.py` pins the count for Mayor, City Council
+  and School Board, plus the City's retail sales tax referendum, from the
+  Virginia Department of Elections' results site, with its status
+  (unofficial until certified) and when it was read. Winners are computed as
+  the top vote-getters, never written in by hand.
+- **`/election` becomes a results page.** Each race opens with the count,
+  most votes first, with winners marked and the margin for the last seat.
+  The candidate cards, questionnaires and forum answers stay below, with an
+  "Elected" badge. A banner gives the count's status and says the newly
+  elected take office January 1, 2027. The "How to vote" box is gone, and the
+  referendum appears under "Also on the City ballot".
+- **Nav and front page.** "Election" becomes "Results", and it and the
+  front-page band stay up until December 31 (`RESULTS_UNTIL` in
+  `frontend/lib/election.ts`).
+- **Terms.** City Council and School Board seats now say how the ballot came
+  out (reelected, did not run, ran for Mayor and was not elected); the next
+  election is November 7, 2028. The School Board's two-year terms are pinned
+  from the schools' own page. The 2026 ballot stays in `terms.py` under
+  `ballot_date`, which the candidate table now reads instead of
+  `next_election`. `on_ballot` is reported only while that ballot is ahead.
+- **Ask.** `get_candidate` leads with each candidate's result (votes, share,
+  place, who was elected, the margin for the last seat, the count's status).
+  `list_members` names who was elected. The prompt tells Ask to call results
+  unofficial until certified and not to describe members-elect as serving yet.
+- The daily candidate-updates routine is paused.
+
+## Unreleased — election page (October 2026)
+
+Candidate information was reachable only by asking /ask the right question.
+
+- **`/election`** lists every contest on the City's November 3 sample ballot
+  in ballot order. Every candidate card has the same checklist of outside
+  sources (campaign, voter guides, finance, official record, forums, news),
+  "none found" where a kind is missing, and what was looked for and not found.
+  Candidates with a member page link to their voting record, matched on first
+  and last name together, never on a last name alone.
+- **Same questions, side by side.** `api/app/questionnaires.py` keeps the 2026
+  Vote411 and Patch questionnaires answer by answer: only questions every
+  candidate in the race was asked, a paraphrase of each answer (at most 280
+  characters and never longer than the answer itself), and blanks kept as
+  blanks. A separate check of all 94 paraphrases against the published text
+  led to 14 corrections. Readers can narrow the view to the candidates they
+  are weighing. Nothing is ranked or scored.
+- Rachel McQuillen's Vote411 answers (posted since the last sweep) are added
+  to the candidate table. A test keeps the table's "not yet responded" entries
+  in line with the questionnaires.
+- The nav entry and front-page link come down after Election Day
+  (`frontend/lib/election.ts`).
+- **Races as tabs.** Mayor, City Council and School Board are tabs in a bar
+  pinned under the header, labelled "Choose a race", with candidate counts on
+  each tab. They follow the URL hash (`/election#city_council`), support arrow
+  keys and the back button, and end with "The ballot has more" buttons for the
+  other races.
+- **From Ask.** Until Election Day, "Who is running for City Council on
+  November 3?" is a starter question, and any answer citing candidate sources
+  offers a link to the election page under "Ask next". The front page's Ask
+  band leads its suggestions with the same link.
+
 ## Unreleased — speakers named by voice (October 2026)
 
 Transcript cues name most speakers, but staff are often addressed only as

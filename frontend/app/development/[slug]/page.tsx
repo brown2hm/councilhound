@@ -2,10 +2,10 @@ import Link from "next/link";
 import HashScroll from "@/components/HashScroll";
 import Markdown from "@/components/Markdown";
 import WikiTrustBadges from "@/components/WikiTrust";
-import { formatDate, type ImpactMetric, type ProjectWiki } from "@/lib/api";
-import { getJurisdiction } from "@/lib/jurisdiction";
+import { formatDate, type CityProjectOfficial, type ImpactMetric, type ProjectWiki } from "@/lib/api";
+import { jurisdiction, getJurisdiction } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
-import { metricsByKey, resolveBody, stripSection, WIKI_PAGE_LABELS } from "@/lib/wiki";
+import { metricsByKey, newestFirst, resolveBody, stripSection, WIKI_PAGE_LABELS } from "@/lib/wiki";
 import { getEvaluation, getProject, getWiki } from "./project";
 
 export const dynamic = "force-dynamic";
@@ -32,13 +32,64 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   };
 }
 
+/** The city's own record, kept apart from the AI-curated wiki so a reader
+ * can tell what the city published from what CouncilHound synthesized. */
+function CityRecord({ project }: { project: CityProjectOfficial }) {
+  const id = jurisdiction()?.identity;
+  const noun = id?.noun ?? "city";
+  const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
+  const rows: [string, React.ReactNode][] = [];
+  if (project.official_status) rows.push([`${Noun} status`, project.official_status]);
+  if (project.address) rows.push(["Location", project.address]);
+  if (project.applicant) rows.push(["Applicant", project.applicant]);
+  if (project.planner_name)
+    rows.push([
+      `${Noun} planner`,
+      project.planner_email ? (
+        <a href={`mailto:${project.planner_email}`} className="underline underline-offset-2 hover:text-ink">
+          {project.planner_name}
+        </a>
+      ) : (
+        project.planner_name
+      ),
+    ]);
+  if (project.documents.length)
+    rows.push([
+      "Filings",
+      <Link key="docs" href={`/development/${project.slug}/documents`} className="underline underline-offset-2 hover:text-ink">
+        {project.documents.length} document{project.documents.length === 1 ? "" : "s"}
+      </Link>,
+    ]);
+  return (
+    <aside className="text-[13px] lg:sticky lg:top-24">
+      <h2 className="border-b-2 border-ink pb-1.5 text-[11px] font-semibold uppercase tracking-[1.5px] text-muted">
+        From the {noun}&apos;s record
+      </h2>
+      <dl className="divide-y divide-hairline">
+        {rows.map(([k, v]) => (
+          <div key={k} className="py-2.5">
+            <dt className="text-[11px] font-semibold uppercase tracking-[0.8px] text-muted">{k}</dt>
+            <dd className="mt-0.5 leading-snug text-body">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="border-t border-hairline pt-2.5 text-[12px] leading-snug text-muted">
+        Published by the {id?.short_name ?? "City of Fairfax"}
+        {project.synced_at && <>, read {formatDate(project.synced_at.slice(0, 10))}</>}.{" "}
+        <a href={project.detail_url} target="_blank" className="font-semibold underline underline-offset-2 hover:text-ink">
+          Open the {noun} page ↗
+        </a>
+      </p>
+    </aside>
+  );
+}
+
 export default async function DevelopmentWikiPage({
   params,
 }: {
   params: { slug: string };
 }) {
-  const j = await getJurisdiction();
-  const project = await requireRecord(getProject(params.slug));
+  const [project, j] = await Promise.all([requireRecord(getProject(params.slug)), getJurisdiction()]);
 
   // the wiki carries the narrative; the evaluation is fetched only so
   // {{metric:...}} markers resolve to live figures
@@ -61,63 +112,42 @@ export default async function DevelopmentWikiPage({
     // ~half the official directory has no wiki bundle yet — show the city's
     // own record instead of a dead end
     return (
-      <div className="max-w-[880px]">
-        <p className="mb-6 rounded-2xl border border-hairline bg-soft p-4 px-5 text-[13px] leading-[1.55] text-muted">
-          No wiki yet for this project — it gets one once public meetings pick
-          it up. Below is the {j.identity.noun}&apos;s official record.
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="max-w-[720px]">
+        <p className="mb-6 border-l-2 border-ochre pl-4 text-[14px] leading-[1.55] text-muted">
+          No wiki yet for this project — it gets one once {j.identity.activity_noun} meetings pick
+          it up. Until then, this is the {j.identity.noun}&apos;s own description.
         </p>
         {project.description && (
-          <p className="mb-4 text-sm leading-[1.6] text-body">{project.description}</p>
+          <p className="mb-4 text-[15px] leading-[1.65] text-body">{project.description}</p>
         )}
         {project.requests && (
-          <p className="mb-4 text-sm leading-[1.6] text-body">
+          <p className="mb-4 text-[15px] leading-[1.65] text-body">
             <span className="font-semibold">Requests:</span> {project.requests}
           </p>
         )}
-        <div className="grid gap-3 text-[13px] text-muted sm:grid-cols-2">
-          {project.address && (
-            <div>
-              <span className="font-semibold text-body">Location:</span> {project.address}
-            </div>
-          )}
-          {project.applicant && (
-            <div>
-              <span className="font-semibold text-body">Applicant:</span> {project.applicant}
-            </div>
-          )}
-          {project.planner_name && (
-            <div>
-              <span className="font-semibold text-body">Planner:</span> {project.planner_name}
-            </div>
-          )}
-          {project.planner_email && (
-            <a
-              href={`mailto:${project.planner_email}`}
-              className="font-semibold text-muted underline underline-offset-2 hover:text-ink"
-            >
-              {project.planner_email}
-            </a>
-          )}
-        </div>
+      </div>
+      <CityRecord project={project} />
       </div>
     );
   }
 
   return (
-    <div className="max-w-[880px]">
+    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_260px]">
+    <div className="min-w-0 max-w-[760px]">
       <HashScroll />
-      <p className="mb-6 text-[13px] text-muted">
-        A maintained knowledge base built from council meetings and official
-        records — updated as new meetings land.
+      <p className="mb-4 text-[13px] leading-relaxed text-muted">
+        CouncilHound&apos;s wiki for this project, written by AI from council
+        meetings and official records and updated as new meetings land.
         {wiki.pushed_at && ` Last synced ${formatDate(wiki.pushed_at.slice(0, 10))}.`}
       </p>
 
-      <nav className="mb-8 flex flex-wrap gap-2">
+      <nav aria-label="On this page" className="mb-8 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-semibold">
         {pages.map((p) => (
           <a
             key={p.page}
             href={`#${p.page}`}
-            className="rounded-full border border-hairline bg-canvas px-3 py-1 text-[13px] font-semibold text-body hover:bg-strong"
+            className="text-muted underline decoration-hairline underline-offset-4 hover:text-ink hover:decoration-forest"
           >
             {WIKI_PAGE_LABELS[p.page] ?? p.title}
           </a>
@@ -128,10 +158,10 @@ export default async function DevelopmentWikiPage({
         <section
           key={p.page}
           id={p.page}
-          className="mb-6 scroll-mt-6 rounded-2xl border border-hairline bg-canvas p-6"
+          className="mb-10 scroll-mt-24 border-t-2 border-ink pt-3"
         >
           <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-lg font-semibold">
+            <h2 className="font-display text-[24px] font-medium tracking-[-0.2px]">
               {WIKI_PAGE_LABELS[p.page] ?? p.title}
             </h2>
             {p.timestamp && (
@@ -143,10 +173,14 @@ export default async function DevelopmentWikiPage({
           <div className="mb-3">
             <WikiTrustBadges trust={p.trust} />
           </div>
-          <div className="text-[14px] leading-[1.6]">
+          <div className="text-[15px] leading-[1.65] text-body">
             <Markdown>
               {resolveBody(
-                p.page === "overview" ? stripSection(p.body, "In this wiki") : p.body,
+                p.page === "overview"
+                  ? stripSection(p.body, "In this wiki")
+                  : p.page === "history"
+                    ? newestFirst(p.body)
+                    : p.body,
                 metrics,
                 wiki.entity_slug,
                 params.slug,
@@ -162,7 +196,7 @@ export default async function DevelopmentWikiPage({
         <p className="mb-8">
           <Link
             href={`/development/${params.slug}/analysis`}
-            className="rounded-full border border-ink px-3.5 py-1.5 text-sm font-semibold text-ink hover:bg-ink hover:text-canvas"
+            className="rounded-full bg-forest px-4 py-2 text-sm font-semibold text-canvas hover:bg-forest-deep"
           >
             Full impact analysis →
           </Link>
@@ -170,7 +204,7 @@ export default async function DevelopmentWikiPage({
       )}
 
       {wiki.log && (
-        <details className="mb-8 rounded-2xl border border-hairline bg-soft p-5">
+        <details className="mb-8 border-y border-hairline py-4">
           <summary className="cursor-pointer text-[14px] font-semibold">
             Page history
           </summary>
@@ -184,6 +218,8 @@ export default async function DevelopmentWikiPage({
         Impact figures shown on this page resolve live from the current
         evaluation — wiki text never carries stale numbers.
       </p>
+    </div>
+    <CityRecord project={project} />
     </div>
   );
 }
