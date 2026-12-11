@@ -4,6 +4,7 @@ import { bodyDot } from "@/components/BodyTag";
 import StatusBadge from "@/components/StatusBadge";
 import { BODY_LABELS, type UpcomingEvent } from "@/lib/api";
 import { ASK_SUGGESTIONS, dayOf, daysBetween, type DocketEntry } from "@/lib/docket";
+import { StripCards, StripEditorial, StripTickets } from "@/components/HomeStripOptions";
 
 // The band above the map: what's on the next agendas, and the question box.
 // Compact by design; the map stays the page.
@@ -11,9 +12,9 @@ import { ASK_SUGGESTIONS, dayOf, daysBetween, type DocketEntry } from "@/lib/doc
 // starts_at is the City's wall-clock time with no zone ("2026-12-14T19:00:00").
 // Read and print it as UTC so it comes out unchanged on any server; converting
 // it to Eastern on a UTC box would shift 7 PM to 2 PM.
-const wallClock = (iso: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z");
+export const wallClock = (iso: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z");
 
-function when(e: UpcomingEvent, today: string): string {
+export function when(e: UpcomingEvent, today: string): string {
   if (e.in_progress) return "Live now";
   if (!e.starts_at) return "";
   const gap = daysBetween(today, dayOf(e.starts_at));
@@ -27,7 +28,24 @@ function when(e: UpcomingEvent, today: string): string {
   return `${day} · ${time}`;
 }
 
-export default function HomeBand({ docket, today }: { docket: DocketEntry[]; today: string }) {
+export type StripVariant = "current" | "a" | "b" | "c";
+
+export default function HomeBand({
+  docket,
+  today,
+  variant = "current",
+}: {
+  docket: DocketEntry[];
+  today: string;
+  variant?: StripVariant;
+}) {
+  if (variant === "a") return <StripCards docket={docket} today={today} />;
+  if (variant === "b") return <StripTickets docket={docket} today={today} />;
+  if (variant === "c") return <StripEditorial docket={docket} today={today} />;
+  return <CurrentBand docket={docket} today={today} />;
+}
+
+function CurrentBand({ docket, today }: { docket: DocketEntry[]; today: string }) {
   return (
     <div className="grid gap-x-8 gap-y-4 border-b border-hairline bg-canvas px-4 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_420px] lg:py-3.5">
       <section aria-labelledby="coming-up" className="min-w-0">
