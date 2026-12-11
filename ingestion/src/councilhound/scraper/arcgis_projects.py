@@ -59,6 +59,38 @@ def _query(layer_url: str, params: dict) -> dict:
     return data
 
 
+def _extent(geom: dict) -> tuple[float, float, float, float] | None:
+    """(xmin, ymin, xmax, ymax) of a polygon or point, in its own SR."""
+    pts = [pt for ring in geom.get("rings") or [] for pt in ring]
+    if not pts and "x" in geom and "y" in geom:
+        pts = [(geom["x"], geom["y"])]
+    if not pts:
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def picture_url(extent, spec: dict) -> str | None:
+    """An aerial picture of the site (projects.params.aerial): the case's
+    extent, padded and widened to 4:3, cut from an ArcGIS ImageServer."""
+    if not extent or not spec.get("image_server"):
+        return None
+    import math
+
+    xmin, ymin, xmax, ymax = extent
+    cx, cy = (xmin + xmax) / 2, (ymin + ymax) / 2
+    k = math.cos(math.radians(cy))  # degrees of longitude shrink with latitude
+    pad = float(spec.get("padding", 1.6))
+    min_m = float(spec.get("min_width_m", 160))
+    w_m = max((xmax - xmin) * 111_320 * k, (ymax - ymin) * 111_320 * 4 / 3) * pad
+    w_m = max(w_m, min_m)
+    h_m = w_m * 3 / 4
+    dx, dy = w_m / 2 / (111_320 * k), h_m / 2 / 111_320
+    w, h = spec.get("size", [480, 360])
+    return (f"{spec['image_server'].rstrip('/')}/exportImage?bbox={cx - dx:.6f},{cy - dy:.6f},"
+            f"{cx + dx:.6f},{cy + dy:.6f}&bboxSR=4326&size={w},{h}&format=jpg&f=image")
+
+
 def fetch_features(layer_url: str, where: str, out_fields: list[str] | None = None,
                    order_by: str | None = None) -> list[dict]:
     """Every feature matching `where`, paged by resultOffset, each as
@@ -88,14 +120,15 @@ def fetch_features(layer_url: str, where: str, out_fields: list[str] | None = No
                 lng, lat = centroid["x"], centroid["y"]
             elif "x" in geom and "y" in geom:
                 lng, lat = geom["x"], geom["y"]
-            features.append({"attributes": f.get("attributes", {}), "lat": lat, "lng": lng})
+            features.append({"attributes": f.get("attributes", {}), "lat": lat, "lng": lng,
+                             "extent": _extent(geom)})
         if not batch or not data.get("exceededTransferLimit") and len(batch) < PAGE_SIZE:
             break
         offset += len(batch)
     return features
 
 
-def to_record(attrs: dict, lat, lng, params: dict) -> DiscoveredProject | None:
+def to_record(attrs: dict, lat, lng, params: dict, extent=None) -> DiscoveredProject | None:
     fields: dict[str, str] = params.get("fields", {})
     get = lambda key: _clean(attrs.get(fields[key])) if key in fields else None  # noqa: E731
     raw_id = get("external_slug")
@@ -133,7 +166,7 @@ def to_record(attrs: dict, lat, lng, params: dict) -> DiscoveredProject | None:
         planner_name=get("planner_name"),
         planner_phone=get("planner_phone"),
         planner_email=get("planner_email"),
-        image_url=get("image_url"),
+        image_url=get("image_url") or picture_url(extent, params.get("aerial") or {}),
         lat=lat,
         lng=lng,
     )
@@ -151,7 +184,7 @@ def list_projects(params: dict) -> tuple[list[DiscoveredProject], bool]:
     records: list[DiscoveredProject] = []
     seen: set[str] = set()
     for f in features:
-        rec = to_record(f["attributes"], f["lat"], f["lng"], params)
+        rec = to_record(f["attributes"], f["lat"], f["lng"], params, f.get("extent"))
         if rec is None or rec.external_slug in seen:
             continue
         seen.add(rec.external_slug)

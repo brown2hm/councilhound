@@ -240,6 +240,16 @@ projects:
       BOS Action: Before the Board
       Board Approved: Approved
       Waiting for Resubmission: Awaiting Resubmission
+    # each case's picture: the County's newest aerial photo, cut to the case's
+    # parcels (padded, at least 160 m across). Bump the year when a new
+    # flight is published (the service lists them by year).
+    aerial:
+      image_server: https://www.fairfaxcounty.gov/gisimagery/rest/services/AerialPhotography/2026AerialPhotography3inch/ImageServer
+      padding: 1.6
+      min_width_m: 160
+      size: [480, 360]
+    # plain-English titles over the case numbers (councilhound.case_titles)
+    titles: true
     # the map home page's process tracker: four steps, and which step each
     # (labelled) status sits at; outcome statuses replace the last step
     process:

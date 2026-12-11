@@ -236,6 +236,12 @@ function DetailSection({ title, children }: { title: string; children: React.Rea
   );
 }
 
+// the applicant, short: "Glorious Child Care LLC", not the co-applicants
+const applicantOf = (c: ProjectChangeItem) => {
+  const a = c.applicant;
+  return a ? a.split(/\s+and\s+|;/)[0].replace(/\s*\(.*?\)\s*/g, " ").trim() : null;
+};
+
 /** The selected project, opened up: everything the record holds about it. */
 function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose: () => void }) {
   const { record, entity, loading } = useProjectRecord(change.slug, change.entity_slug);
@@ -454,8 +460,14 @@ function ChangeCard({
             <span className={change.upcoming ? "font-semibold text-body" : undefined}>{dateLabel(change)}</span>
           </span>
           <span className={`${open ? "text-[21px]" : "text-[17px]"} font-semibold leading-snug tracking-[-0.2px] text-ink`}>
-            {change.name}
+            {change.title ?? change.name}
           </span>
+          {change.title && (
+            <span className="text-[12px] text-muted">
+              {change.name}
+              {applicantOf(change) && <> · {applicantOf(change)}</>}
+            </span>
+          )}
           {!open && (
             <>
               <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{headlineOf(change.headline)}</span>
@@ -646,9 +658,9 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
         const on = c.slug === selectedRef.current;
         el.className = `ch-pin ch-pin--${c.kind}${c.fresh ? " ch-pin--fresh" : ""}${on ? " ch-pin--selected" : ""}`;
         el.setAttribute("aria-pressed", on ? "true" : "false");
-        el.setAttribute("aria-label", `${n}. ${c.name}, ${c.kind === "city" ? "city project" : "private development"}`);
+        el.setAttribute("aria-label", `${n}. ${c.title ?? c.name}, ${(jurisdiction()?.display.map_feed?.kinds ?? true) ? (c.kind === "city" ? "city project" : "private development") : (c.project_type ?? "zoning case").toLowerCase()}`);
         el.innerHTML = `<span class="ch-pin__shape"><span class="ch-pin__num">${n}</span></span><span class="ch-pin__label"></span>`;
-        (el.querySelector(".ch-pin__label") as HTMLElement).textContent = c.name;
+        (el.querySelector(".ch-pin__label") as HTMLElement).textContent = c.title ?? c.name;
         el.addEventListener("click", (ev) => {
           ev.stopPropagation();
           pickRef.current(c.slug);

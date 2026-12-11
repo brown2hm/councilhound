@@ -209,6 +209,11 @@ class CityProject(Base):
     planner_email = Column(Text)
     detail_url = Column(Text, nullable=False)
     image_url = Column(Text)
+    # a case layer names projects by case number ("SE-2026-PR-00039"), which
+    # topic links need; short_title is the plain-English name the map feed
+    # shows over it, written by councilhound.case_titles
+    short_title = Column(Text)
+    short_title_key = Column(String)
     documents = Column(JSON, default=list)
     official_timeline = Column(JSON, default=list)
     lat = Column(Numeric)

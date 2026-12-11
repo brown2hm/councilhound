@@ -682,6 +682,8 @@ export interface ProjectChangeItem {
   slug: string;
   entity_slug: string | null;
   name: string;
+  title?: string | null; // a plain-English title over a case number (the County)
+  applicant?: string | null;
   kind: "city" | "private";
   project_type: string | null;
   official_status: string | null;

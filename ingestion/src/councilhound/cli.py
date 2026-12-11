@@ -871,6 +871,14 @@ def _case_changes(session) -> None:
         except Exception as exc:  # the feed is not worth failing the run over
             session.rollback()
             click.echo(f"case-changes: failed ({exc})")
+    if JURISDICTION.projects.params.get("titles"):
+        from councilhound import case_titles
+
+        try:
+            click.echo(f"case-titles:  {case_titles.write_titles(session)}")
+        except Exception as exc:
+            session.rollback()
+            click.echo(f"case-titles: failed ({exc})")
 
 
 @cli.command("project-changes")
@@ -896,8 +904,8 @@ def project_changes_cmd(slug, sync_list):
             click.echo(f"projects: {pipeline.sync_projects(session)}")
         if adapter == "arcgis_feature_layer":
             # the County's cases carry their own dates: read the layer, no pages
-            from councilhound import case_changes
-            click.echo(f"changes:  {case_changes.sync(session, JURISDICTION.projects.params)}")
+            # (and title any case whose description is new)
+            _case_changes(session)
         else:
             click.echo(f"changes:  {crawl(session, slug=slug)}")
 
