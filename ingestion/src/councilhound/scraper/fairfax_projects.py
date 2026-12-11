@@ -58,6 +58,7 @@ class DiscoveredProject:
     official_timeline: list[str] = field(default_factory=list)
     lat: float | None = None
     lng: float | None = None
+    path: list | None = None  # a line project's route, [[lng, lat], ...]
 
 
 def _text(node) -> str:

@@ -357,7 +357,7 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
             "planner_phone": d.planner_phone, "planner_email": d.planner_email,
             "detail_url": d.detail_url, "image_url": d.image_url,
             "documents": d.documents, "official_timeline": d.official_timeline,
-            "lat": d.lat, "lng": d.lng,
+            "lat": d.lat, "lng": d.lng, "path": getattr(d, "path", None),
         }
         for key, value in fields.items():
             # A partial (ArcGIS-only) sync must not blank out the richer HTML

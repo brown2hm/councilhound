@@ -101,8 +101,17 @@ type Kind = "all" | "city" | "private";
 type Corridor = { extent: string; coordinates: [number, number][] };
 const CORRIDORS = corridorData as unknown as Record<string, Corridor>;
 
+// routes that come with the feed (the County's road and trail projects),
+// beside the City corridors drawn by hand in corridors.json
+const ROUTES = new Map<string, Corridor>();
+function registerRoutes(items: ProjectChangeItem[]) {
+  for (const c of items) {
+    if (c.path && c.path.length > 1 && !ROUTES.has(c.slug)) ROUTES.set(c.slug, { extent: "", coordinates: c.path });
+  }
+}
+
 const corridorOf = (slug: string): Corridor | undefined =>
-  slug.startsWith("_") ? undefined : CORRIDORS[slug];
+  slug.startsWith("_") ? undefined : CORRIDORS[slug] ?? ROUTES.get(slug);
 
 function daysAgo(iso: string): number {
   const then = new Date(`${iso}T12:00:00`);
@@ -319,7 +328,9 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
       )}
       {corridor && (
         <DetailSection title="Where">
-          <p className="text-[14px] text-body">Along {corridor.extent}, drawn on the map.</p>
+          <p className="text-[14px] text-body">
+            {corridor.extent ? <>Along {corridor.extent}, drawn on the map.</> : <>Its route is drawn on the map.</>}
+          </p>
         </DetailSection>
       )}
 
@@ -525,6 +536,8 @@ export default function MapHome({
   const splitKinds = feedCopy.kinds ?? true;
   const [range, setRange] = useState<Range>(30);
   const [kind, setKind] = useState<Kind>("all");
+  registerRoutes(changes);
+  registerRoutes(standing);
   // the County's road and building projects carry no dates: picking them
   // shows every active one by stage instead of by change date
   const stageView = kind === "city" && standing.length > 0;

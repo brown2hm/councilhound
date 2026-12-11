@@ -102,6 +102,20 @@ def _middle(geom: dict) -> tuple[float, float] | None:
     return x, y
 
 
+def _route(geom: dict, most: int = 150) -> list | None:
+    """A line's longest part as [[lng, lat], ...], thinned to at most
+    `most` points, for drawing on the map."""
+    parts = geom.get("paths") or []
+    if not parts:
+        return None
+    line = max(parts, key=len)
+    step = max(1, -(-len(line) // most))
+    pts = line[::step]
+    if pts[-1] != line[-1]:
+        pts.append(line[-1])
+    return [[round(x, 5), round(y, 5)] for x, y, *_ in pts]
+
+
 def fetch_features(layer_url: str, where: str, out_fields: list[str] | None = None,
                    order_by: str | None = None, centroid: bool = True) -> list[dict]:
     """Every feature matching `where`, paged by resultOffset, each as
@@ -135,7 +149,7 @@ def fetch_features(layer_url: str, where: str, out_fields: list[str] | None = No
             elif (mid := _middle(geom)):
                 lng, lat = mid
             features.append({"attributes": f.get("attributes", {}), "lat": lat, "lng": lng,
-                             "extent": _extent(geom)})
+                             "extent": _extent(geom), "path": _route(geom)})
         if not batch or not data.get("exceededTransferLimit") and len(batch) < PAGE_SIZE:
             break
         offset += len(batch)
@@ -166,7 +180,7 @@ def record_id(attrs: dict, params: dict) -> str | None:
     return None
 
 
-def to_record(attrs: dict, lat, lng, params: dict, extent=None) -> DiscoveredProject | None:
+def to_record(attrs: dict, lat, lng, params: dict, extent=None, path=None) -> DiscoveredProject | None:
     fields: dict[str, str] = params.get("fields", {})
     get = lambda key: _clean(attrs.get(fields[key])) if key in fields else None  # noqa: E731
     raw_id = record_id(attrs, params)
@@ -213,6 +227,7 @@ def to_record(attrs: dict, lat, lng, params: dict, extent=None) -> DiscoveredPro
         image_url=get("image_url") or picture_url(extent, params.get("aerial") or {}),
         lat=lat,
         lng=lng,
+        path=path,
     )
 
 
@@ -257,7 +272,7 @@ def _list_layer(params: dict) -> list[DiscoveredProject]:
     records: list[DiscoveredProject] = []
     seen: set[str] = set()
     for f in features:
-        rec = to_record(f["attributes"], f["lat"], f["lng"], params, f.get("extent"))
+        rec = to_record(f["attributes"], f["lat"], f["lng"], params, f.get("extent"), f.get("path"))
         if rec is None or rec.external_slug in seen:
             continue
         seen.add(rec.external_slug)

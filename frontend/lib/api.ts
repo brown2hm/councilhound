@@ -684,6 +684,7 @@ export interface ProjectChangeItem {
   name: string;
   title?: string | null; // a plain-English title over a case number (the County)
   stage?: string; // standing items: the step the project is at
+  path?: [number, number][] | null; // a line project's route (County roads and trails)
   applicant?: string | null;
   kind: "city" | "private";
   project_type: string | null;

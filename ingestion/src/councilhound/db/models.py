@@ -214,6 +214,9 @@ class CityProject(Base):
     # shows over it, written by councilhound.case_titles
     short_title = Column(Text)
     short_title_key = Column(String)
+    # a line project's route, [[lng, lat], ...] (the County's road and trail
+    # projects), drawn on the map home page
+    path = Column(JSON)
     documents = Column(JSON, default=list)
     official_timeline = Column(JSON, default=list)
     lat = Column(Numeric)

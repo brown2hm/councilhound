@@ -100,3 +100,13 @@ def test_line_projects_get_a_pin_on_the_line():
     geom = {"paths": [[[0, 0], [1, 1]], [[2, 2], [3, 3], [4, 4]]]}
     assert _middle(geom) == (3, 3)
     assert _extent(geom) == (0, 0, 4, 4)
+
+
+def test_route_is_the_longest_part_thinned():
+    from councilhound.scraper.arcgis_projects import _route
+
+    line = [[-77.0 + i * 0.001, 38.8, 0] for i in range(400)]
+    route = _route({"paths": [[[0, 0], [1, 1]], line]}, most=150)
+    assert route[0] == [-77.0, 38.8] and route[-1] == [round(line[-1][0], 5), 38.8]
+    assert len(route) <= 151
+    assert _route({"x": 1, "y": 2}) is None
