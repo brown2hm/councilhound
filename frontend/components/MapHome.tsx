@@ -11,9 +11,77 @@ import tokens from "@/lib/tokens.json";
 const C = tokens.color;
 
 // OpenFreeMap: OpenStreetMap vector tiles, no key, building heights for the
-// 3D extrusions. Swap with NEXT_PUBLIC_MAP_STYLE_URL (a MapTiler or
-// self-hosted Protomaps style) without touching this file.
-const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/dark";
+// 3D extrusions. Three looks:
+//   paper    — Positron recolored to the site's own palette (default)
+//   positron — OpenFreeMap's light grey style as published
+//   dark     — OpenFreeMap's dark style (the first design pass)
+// Pick one with NEXT_PUBLIC_MAP_THEME, or ?map=<theme> to compare. A
+// MapTiler or self-hosted Protomaps style can replace the tiles through
+// NEXT_PUBLIC_MAP_STYLE_URL.
+type MapTheme = "paper" | "positron" | "dark";
+const THEMES: Record<MapTheme, { style: string; ui: "light" | "dark" }> = {
+  paper: { style: "https://tiles.openfreemap.org/styles/positron", ui: "light" },
+  positron: { style: "https://tiles.openfreemap.org/styles/positron", ui: "light" },
+  dark: { style: "https://tiles.openfreemap.org/styles/dark", ui: "dark" },
+};
+const isTheme = (v: string | null | undefined): v is MapTheme => !!v && v in THEMES;
+const DEFAULT_THEME: MapTheme = isTheme(process.env.NEXT_PUBLIC_MAP_THEME) ? process.env.NEXT_PUBLIC_MAP_THEME : "paper";
+
+// Positron's layers, repainted in the site's palette (lib/tokens.json):
+// cream ground, sage parks, a muted sky-grey for water, warm hairline roads,
+// ink labels on a canvas halo.
+const PAPER_PAINT: [string, string, string][] = [
+  ["background", "background-color", C.canvas],
+  ["park", "fill-color", C["tint-sage"]],
+  ["landcover_wood", "fill-color", C["tint-sage"]],
+  ["landuse_residential", "fill-color", C.soft],
+  ["water", "fill-color", C["map-water"]],
+  ["waterway", "line-color", C["map-water"]],
+  ["building", "fill-color", C.card],
+  ["building", "fill-outline-color", C.hairline],
+  ["road_area_pier", "fill-color", C.canvas],
+  ["road_pier", "line-color", C.canvas],
+  ["highway_path", "line-color", C.hairline],
+  ["highway_minor", "line-color", C.hairline],
+  ["highway_major_casing", "line-color", C.strong],
+  ["highway_major_inner", "line-color", C["map-road"]],
+  ["highway_major_subtle", "line-color", C.hairline],
+  ["highway_motorway_casing", "line-color", C.strong],
+  ["highway_motorway_inner", "line-color", C["map-road"]],
+  ["highway_motorway_subtle", "line-color", C.hairline],
+  ["highway_motorway_bridge_casing", "line-color", C.strong],
+  ["highway_motorway_bridge_inner", "line-color", C["map-road"]],
+  ["tunnel_motorway_casing", "line-color", C.strong],
+  ["tunnel_motorway_inner", "line-color", C.soft],
+  ["railway", "line-color", C.strong],
+  ["railway_transit", "line-color", C.strong],
+  ["railway_service", "line-color", C.strong],
+  ["boundary_2", "line-color", C["muted-soft"]],
+  ["boundary_3", "line-color", C["muted-soft"]],
+  ["water_name_point_label", "text-color", C.sky],
+  ["water_name_line_label", "text-color", C.sky],
+  ["waterway_line_label", "text-color", C.sky],
+  ["highway-name-path", "text-color", C.muted],
+  ["highway-name-minor", "text-color", C.muted],
+  ["highway-name-major", "text-color", C.body],
+  ["label_other", "text-color", C.muted],
+  ["label_village", "text-color", C.ink],
+  ["label_town", "text-color", C.ink],
+  ["label_city", "text-color", C.ink],
+];
+const PAPER_HALOS = ["water_name_point_label", "water_name_line_label", "waterway_line_label", "highway-name-path",
+  "highway-name-minor", "highway-name-major", "label_other", "label_village", "label_town", "label_city"];
+
+function paint(map: MLMap, theme: MapTheme) {
+  if (theme !== "paper") return;
+  for (const [layer, prop, value] of PAPER_PAINT) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if (map.getLayer(layer)) map.setPaintProperty(layer, prop as any, value);
+  }
+  for (const layer of PAPER_HALOS) {
+    if (map.getLayer(layer)) map.setPaintProperty(layer, "text-halo-color", C.canvas);
+  }
+}
 const CITY_CENTER: [number, number] = [-77.3064, 38.8462];
 const TOUR_STEP_MS = 7000;
 
@@ -46,7 +114,11 @@ function prefersReducedMotion(): boolean {
 /** Room for the overlays: the title card (wide screens) and the legend row. */
 function cameraPadding() {
   const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
-  return wide ? { top: 70, right: 70, bottom: 110, left: 390 } : { top: 50, right: 50, bottom: 130, left: 50 };
+  // the title card is ~360px wide; on a narrow map keep at most a third for it
+  const mapWidth = wide ? window.innerWidth - 460 : 0;
+  return wide
+    ? { top: 70, right: 70, bottom: 110, left: Math.min(390, Math.round(mapWidth / 3)) }
+    : { top: 50, right: 50, bottom: 130, left: 50 };
 }
 
 /** The pin's shape: a diamond for a city project, a circle for private development. */
@@ -190,6 +262,8 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
   const [selected, setSelected] = useState<string | null>(null);
   const [touring, setTouring] = useState(false);
   const [ready, setReady] = useState(false);
+  const [theme, setTheme] = useState<MapTheme>(DEFAULT_THEME);
+  const ui = THEMES[theme].ui;
   const [mapFailed, setMapFailed] = useState(false);
 
   const container = useRef<HTMLDivElement>(null);
@@ -231,7 +305,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
         libRef.current = maplibre;
         map = new maplibre.Map({
           container: container.current,
-          style: STYLE_URL,
+          style: process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? THEMES[theme].style,
           center: CITY_CENTER,
           zoom: 13.2,
           pitch: 35,
@@ -246,6 +320,8 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
         });
         map.on("load", () => {
           if (!map) return;
+          paint(map, theme);
+          const light = THEMES[theme].ui === "light";
           const firstSymbol = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
           const vectorSource = Object.entries(map.getStyle().sources).find(([, s]) => s.type === "vector")?.[0];
           if (vectorSource) {
@@ -257,7 +333,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
                 "source-layer": "building",
                 minzoom: 14,
                 paint: {
-                  "fill-extrusion-color": C["map-panel"],
+                  "fill-extrusion-color": light ? C.strong : C["map-panel"],
                   "fill-extrusion-height": ["coalesce", ["get", "render_height"], 6],
                   "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
                   "fill-extrusion-opacity": 0.85,
@@ -273,7 +349,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
             source: "ch-corridors",
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
-              "line-color": C["map-ground"],
+              "line-color": light ? C.canvas : C["map-ground"],
               "line-width": ["case", ["get", "selected"], 13, 9],
             },
           });
@@ -283,7 +359,9 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
             source: "ch-corridors",
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
-              "line-color": ["match", ["get", "kind"], "city", C["map-city"], C["map-private"]],
+              "line-color": light
+                ? ["match", ["get", "kind"], "city", C.sky, C.hound]
+                : ["match", ["get", "kind"], "city", C["map-city"], C["map-private"]],
               "line-width": ["case", ["get", "selected"], 7, 4.5],
             },
           });
@@ -306,7 +384,14 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
       markers.current.clear();
       map?.remove();
       mapRef.current = null;
+      setReady(false);
     };
+  }, [theme]);
+
+  // ?map=paper|positron|dark, to compare the looks side by side
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get("map");
+    if (isTheme(asked)) setTheme(asked);
   }, []);
 
   // ---- pins and corridor lines follow the filters ------------------------
@@ -491,38 +576,38 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
   const tourPosition = touring && current ? `${numberOf.get(current.slug)} of ${n}` : null;
 
   return (
-    <div className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
-      <section aria-label="Map of recent project changes" className="relative h-[62vh] min-h-[420px] bg-map-ground lg:h-auto lg:flex-1">
+    <div data-map-ui={ui} className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
+      <section aria-label="Map of recent project changes" className="relative h-[62vh] min-h-[420px] bg-[var(--ch-ground)] lg:h-auto lg:flex-1">
         {/* inline: maplibre's own .maplibregl-map class sets position: relative */}
         <div ref={container} style={{ position: "absolute", inset: 0 }} />
         {mapFailed && (
-          <p className="absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-[14px] text-map-line">
+          <p className="absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-[14px] text-[color:var(--ch-panel-text)]">
             The map didn&apos;t load. The changes are listed beside it.
           </p>
         )}
 
-        <div className="pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-white/10 bg-map-ground/90 p-5 lg:block">
-          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-map-line">City of Fairfax, Virginia</p>
-          <h1 className="mt-1.5 font-display text-[30px] font-medium leading-[1.1] text-canvas">
+        <div className="pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 lg:block">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--ch-panel-text)]">City of Fairfax, Virginia</p>
+          <h1 className="mt-1.5 font-display text-[30px] font-medium leading-[1.1] text-[color:var(--ch-panel-strong)]">
             See what changed, where it changed
           </h1>
-          <p className="mt-2 text-[14px] leading-normal text-map-line">
+          <p className="mt-2 text-[14px] leading-normal text-[color:var(--ch-panel-text)]">
             Updates from the city&apos;s project pages, pinned to the street they affect. Pick a change to fly there.
           </p>
         </div>
 
         <div className="pointer-events-none absolute inset-x-4 bottom-9 flex flex-wrap items-end justify-between gap-3">
-          <div className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-white/10 bg-map-ground/90 px-3 py-2 text-[12px] text-map-line sm:px-4 sm:py-3 sm:text-[13px]">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] px-3 py-2 text-[12px] text-[color:var(--ch-panel-text)] sm:px-4 sm:py-3 sm:text-[13px]">
             <span className="flex items-center gap-2">
-              <span aria-hidden="true" className="h-[11px] w-[11px] rotate-45 rounded-sm bg-map-city" />
+              <span aria-hidden="true" className="h-[11px] w-[11px] rotate-45 rounded-sm bg-[var(--ch-city)]" />
               City project
             </span>
             <span className="flex items-center gap-2">
-              <span aria-hidden="true" className="h-[13px] w-[13px] rounded-full bg-map-private" />
+              <span aria-hidden="true" className="h-[13px] w-[13px] rounded-full bg-[var(--ch-private)]" />
               Private development
             </span>
             <span className="hidden items-center gap-2 sm:flex">
-              <span aria-hidden="true" className="h-[12px] w-[12px] rounded-full border-2 border-map-line" />
+              <span aria-hidden="true" className="h-[12px] w-[12px] rounded-full border-2 border-[color:var(--ch-panel-text)]" />
               Pulsing: changed in the last 30 days
             </span>
           </div>
@@ -532,7 +617,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
               onClick={toggleTour}
               aria-pressed={touring}
               disabled={!n}
-              className="flex min-h-[46px] items-center gap-2.5 rounded-2xl bg-canvas px-4 text-[14px] font-semibold text-ink disabled:opacity-60"
+              className="flex min-h-[46px] items-center gap-2.5 rounded-2xl bg-[var(--ch-tour-bg)] px-4 text-[14px] font-semibold text-[color:var(--ch-tour-text)] disabled:opacity-60"
             >
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
                 {touring ? <path d="M3 2 H6 V12 H3 Z M8 2 H11 V12 H8 Z" fill="currentColor" /> : <path d="M3 1.5 L12 7 L3 12.5 Z" fill="currentColor" />}
@@ -546,7 +631,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
                 setSelected(null);
                 wholeCity();
               }}
-              className="min-h-[46px] rounded-2xl border border-white/25 bg-map-ground/90 px-4 text-[14px] font-semibold text-canvas"
+              className="min-h-[46px] rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] px-4 text-[14px] font-semibold text-[color:var(--ch-panel-strong)]"
             >
               Whole city
             </button>
