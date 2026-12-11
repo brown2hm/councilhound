@@ -102,6 +102,11 @@ function formatDay(iso: string): string {
   return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+/** Section headings like "Project" or "Project Updates" say nothing on their own. */
+function headlineOf(h: string): string {
+  return /^project(?: (?:updates?|status))?$/i.test(h.trim()) ? "Update on the City's page" : h;
+}
+
 function dateLabel(c: ProjectChangeItem): string {
   if (c.upcoming && c.event_date) return `Starts ${formatDay(c.event_date)}`;
   return formatDay(c.event_date && !c.upcoming ? c.event_date : c.date);
@@ -115,7 +120,9 @@ function prefersReducedMotion(): boolean {
 function cameraPadding() {
   const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
   // the title card is ~360px wide; on a narrow map keep at most a third for it
-  const mapWidth = wide ? window.innerWidth - 460 : 0;
+  const mapWidth = wide
+    ? document.querySelector('[aria-label="Map of recent project changes"]')?.clientWidth ?? window.innerWidth - 460
+    : 0;
   return wide
     ? { top: 70, right: 70, bottom: 110, left: Math.min(390, Math.round(mapWidth / 3)) }
     : { top: 50, right: 50, bottom: 130, left: 50 };
@@ -152,6 +159,239 @@ function ProcessTracker({ process }: { process: ProjectChangeItem["process"] }) 
   );
 }
 
+const PUBLIC_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+// what the open card fetches when a project is picked: the full City record
+// and, when the tracker knows the project, its meeting history
+interface ProjectRecord {
+  requests: string | null;
+  applicant: string | null;
+  planner_name: string | null;
+  planner_email: string | null;
+  division: string | null;
+  documents: { label: string; url: string }[];
+  official_timeline: string[];
+  council_decision?: { status: "approved" | "denied"; date: string; meeting_id: number } | null;
+}
+interface MeetingMention {
+  date: string;
+  meeting_id: number;
+  meeting_title: string;
+  body: string;
+  agenda_item_title: string | null;
+  update_text: string;
+  watch_url: string | null;
+}
+interface EntityRecord {
+  timeline: MeetingMention[];
+  upcoming: { event_id: string; title: string; starts_at: string | null }[];
+}
+
+const BODY_NAMES: Record<string, string> = {
+  city_council: "City Council",
+  planning_commission: "Planning Commission",
+  board_of_architectural_review: "Board of Architectural Review",
+  school_board: "School Board",
+};
+const bodyName = (b: string) =>
+  BODY_NAMES[b] ?? b.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+function useProjectRecord(slug: string, entitySlug: string | null) {
+  const [record, setRecord] = useState<ProjectRecord | null>(null);
+  const [entity, setEntity] = useState<EntityRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let live = true;
+    const get = <T,>(path: string) =>
+      fetch(`${PUBLIC_API}${path}`)
+        .then((r) => (r.ok ? (r.json() as Promise<T>) : null))
+        .catch(() => null);
+    Promise.all([
+      get<ProjectRecord>(`/development/${encodeURIComponent(slug)}`),
+      entitySlug ? get<EntityRecord>(`/entities/${encodeURIComponent(entitySlug)}`) : Promise.resolve(null),
+    ]).then(([r, e]) => {
+      if (!live) return;
+      setRecord(r);
+      setEntity(e);
+      setLoading(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, [slug, entitySlug]);
+  return { record, entity, loading };
+}
+
+function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h4 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{title}</h4>
+      {children}
+    </section>
+  );
+}
+
+/** The selected project, opened up: everything the record holds about it. */
+function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose: () => void }) {
+  const { record, entity, loading } = useProjectRecord(change.slug, change.entity_slug);
+  const [moreAbout, setMoreAbout] = useState(false);
+  const corridor = corridorOf(change.slug);
+  const docs = record?.documents ?? [];
+  const meetings = (entity?.timeline ?? []).slice(0, 4);
+  const nextUp = (entity?.upcoming ?? []).slice(0, 2);
+  const longAbout = (change.description ?? "").length > 320;
+  return (
+    <div id={`change-detail-${change.slug}`} className="mt-3 flex flex-col gap-4 border-t border-hairline-soft pt-3.5">
+      <div className="rounded-2xl bg-soft p-3.5">
+        <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">What changed · {dateLabel(change)}</p>
+        <p className="mt-1 text-[15px] font-semibold text-ink">{headlineOf(change.headline)}</p>
+        {change.summary && <p className="mt-1 text-[14px] leading-[1.5] text-body">{change.summary}</p>}
+        {(change.history ?? []).length > 0 && (
+          <ul className="mt-2.5 flex flex-col gap-2 border-t border-hairline pt-2.5">
+            {change.history!.map((h, i) => (
+              <li key={i} className="text-[13px] leading-snug text-body">
+                <span className="font-semibold text-ink">{formatDay(h.date)}</span> · {headlineOf(h.headline)}
+                {h.before && h.after ? `: ${h.before} → ${h.after}` : ""}
+                {h.summary && <span className="block text-muted">{h.summary}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <ProcessTracker process={change.process} />
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13px] sm:grid-cols-3">
+        {[
+          ["City status", change.official_status ?? (change.kind === "city" ? "Capital project" : "Not given")],
+          ["Type", change.project_type ?? (change.kind === "city" ? "City project" : "Private development")],
+          ...(change.address ? [["Address", change.address.replace(/,\s*Fairfax,?\s*VA\s*\d{5}.*$/, "")]] : []),
+          ...change.key_numbers.map((k) => [k.label, k.value]),
+          ...(record?.applicant ? [["Applicant", record.applicant]] : []),
+        ]
+          .filter((pair, i, all) => all.findIndex((p) => p[0] === pair[0]) === i)
+          .map(([label, value]) => (
+            <div key={label} className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-[11px] text-muted">{label}</dt>
+              <dd className="break-words font-semibold text-ink">{value}</dd>
+            </div>
+          ))}
+      </dl>
+
+      {record?.council_decision && (
+        <p className={`rounded-xl px-3 py-2 text-[13px] font-semibold ${record.council_decision.status === "denied" ? "bg-tint-rust text-tint-rust-text" : "bg-tint-sage text-tint-sage-text"}`}>
+          City Council {record.council_decision.status} it on {formatDay(record.council_decision.date)} ·{" "}
+          <Link href={`/meetings/${record.council_decision.meeting_id}`} className="underline underline-offset-2">
+            the meeting
+          </Link>
+        </p>
+      )}
+
+      {change.description && (
+        <DetailSection title="About the project">
+          <p className={`text-[14px] leading-[1.55] text-body ${longAbout && !moreAbout ? "line-clamp-5" : ""}`}>{change.description}</p>
+          {longAbout && (
+            <button type="button" onClick={() => setMoreAbout((v) => !v)} className="self-start py-1 text-[13px] font-semibold text-ink underline underline-offset-2">
+              {moreAbout ? "Show less" : "Read all of it"}
+            </button>
+          )}
+        </DetailSection>
+      )}
+      {record?.requests && (
+        <DetailSection title="What's being requested">
+          <p className="text-[14px] leading-[1.55] text-body">{record.requests}</p>
+        </DetailSection>
+      )}
+      {corridor && (
+        <DetailSection title="Where">
+          <p className="text-[14px] text-body">Along {corridor.extent}, drawn on the map.</p>
+        </DetailSection>
+      )}
+
+      {(record?.official_timeline ?? []).length > 0 && (
+        <DetailSection title="The City's timeline">
+          <ul className="flex flex-col gap-1.5 border-l-2 border-hairline pl-3 text-[13px] leading-snug text-body">
+            {record!.official_timeline.slice(0, 6).map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        </DetailSection>
+      )}
+
+      {(meetings.length > 0 || nextUp.length > 0) && (
+        <DetailSection title="In council and commission meetings">
+          <ul className="flex flex-col gap-2 text-[13px] leading-snug">
+            {nextUp.map((u) => (
+              <li key={u.event_id}>
+                <span className="mr-1.5 rounded-full bg-tint-ochre px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.5px] text-tint-ochre-text">
+                  next
+                </span>
+                <Link href={`/meetings/upcoming/${encodeURIComponent(u.event_id)}`} className="font-semibold text-ink underline underline-offset-2">
+                  {u.title}
+                </Link>
+                {u.starts_at && <span className="text-muted"> · {formatDay(u.starts_at.slice(0, 10))}</span>}
+              </li>
+            ))}
+            {meetings.map((m) => (
+              <li key={`${m.meeting_id}-${m.date}`}>
+                <Link href={`/meetings/${m.meeting_id}`} className="font-semibold text-ink underline-offset-2 hover:underline">
+                  {formatDay(m.date)} · {bodyName(m.body)}
+                </Link>
+                {m.agenda_item_title && <span className="text-muted"> · {m.agenda_item_title}</span>}
+                {m.update_text && <span className="mt-0.5 block text-body line-clamp-2">{m.update_text}</span>}
+              </li>
+            ))}
+          </ul>
+          {change.entity_slug && (entity?.timeline.length ?? 0) > meetings.length && (
+            <Link href={`/topics/${change.entity_slug}`} className="text-[13px] font-semibold text-ink underline underline-offset-2">
+              All {entity!.timeline.length} mentions
+            </Link>
+          )}
+        </DetailSection>
+      )}
+
+      {docs.length > 0 && (
+        <DetailSection title={`Documents (${docs.length})`}>
+          <ul className="flex flex-col gap-1 text-[13px]">
+            {docs.slice(0, 5).map((d) => (
+              <li key={d.url} className="truncate">
+                <a href={d.url} className="text-sky underline underline-offset-2 hover:text-ink">{d.label}</a>
+              </li>
+            ))}
+          </ul>
+          {docs.length > 5 && (
+            <a href={change.detail_url} className="text-[13px] font-semibold text-ink underline underline-offset-2">
+              {docs.length - 5} more on the City&apos;s page
+            </a>
+          )}
+        </DetailSection>
+      )}
+
+      {record?.planner_name && (
+        <p className="text-[13px] text-muted">
+          City contact: {record.planner_name}
+          {record.planner_email && <> · {record.planner_email}</>}
+        </p>
+      )}
+      {loading && <p className="text-[13px] text-muted">Loading the full record…</p>}
+
+      <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-hairline-soft pt-3 text-[14px] font-semibold">
+        <a href={change.detail_url} className="py-1.5 text-sky underline underline-offset-2 hover:text-ink">
+          Open the city&apos;s project page
+        </a>
+        <Link href={`/development/${change.slug}`} className="py-1.5 text-ink underline underline-offset-2 hover:text-body">
+          CouncilHound record
+        </Link>
+        <Link href={`/ask?q=${encodeURIComponent(`What's the latest on ${change.name}?`)}`} className="py-1.5 text-ink underline underline-offset-2 hover:text-body">
+          Ask about it
+        </Link>
+        <button type="button" onClick={onClose} className="ml-auto py-1.5 text-muted underline underline-offset-2 hover:text-ink">
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ChangeCard({
   change,
   number,
@@ -166,7 +406,20 @@ function ChangeCard({
   cardRef: (el: HTMLElement | null) => void;
 }) {
   const kindLabel = change.kind === "city" ? "City project" : "Private development";
-  const corridor = corridorOf(change.slug);
+  const picture = change.image_url ? (
+    // the city's own picture of the project (its page's social-sharing image)
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={change.image_url}
+      alt=""
+      loading="lazy"
+      className={open ? "aspect-[16/9] w-full rounded-xl bg-card object-cover" : "aspect-[4/3] w-[104px] shrink-0 rounded-xl bg-card object-cover"}
+    />
+  ) : open ? null : (
+    <span className="flex aspect-[4/3] w-[104px] shrink-0 items-center justify-center rounded-xl bg-card text-center text-[11px] text-muted">
+      No city photo
+    </span>
+  );
   return (
     <article
       ref={cardRef}
@@ -175,21 +428,9 @@ function ChangeCard({
         open ? "shadow-[0_0_0_2px_theme(colors.ink)]" : "shadow-[0_0_0_1px_theme(colors.hairline)]"
       }`}
     >
+      {open && picture && <div className="mb-3">{picture}</div>}
       <div className="flex items-start gap-3.5">
-        {change.image_url ? (
-          // the city's own picture of the project (its page's social-sharing image)
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={change.image_url}
-            alt=""
-            loading="lazy"
-            className="aspect-[4/3] w-[104px] shrink-0 rounded-xl bg-card object-cover"
-          />
-        ) : (
-          <span className="flex aspect-[4/3] w-[104px] shrink-0 items-center justify-center rounded-xl bg-card text-center text-[11px] text-muted">
-            No city photo
-          </span>
-        )}
+        {!open && picture}
         <button
           type="button"
           onClick={onPick}
@@ -203,40 +444,18 @@ function ChangeCard({
             <span aria-hidden="true">·</span>
             <span className={change.upcoming ? "font-semibold text-body" : undefined}>{dateLabel(change)}</span>
           </span>
-          <span className="text-[17px] font-semibold leading-snug tracking-[-0.2px] text-ink">{change.name}</span>
-          <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{change.headline}</span>
-          {change.summary && <span className="text-[14px] leading-[1.45] text-body">{change.summary}</span>}
+          <span className={`${open ? "text-[21px]" : "text-[17px]"} font-semibold leading-snug tracking-[-0.2px] text-ink`}>
+            {change.name}
+          </span>
+          {!open && (
+            <>
+              <span className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{headlineOf(change.headline)}</span>
+              {change.summary && <span className="text-[14px] leading-[1.45] text-body line-clamp-4">{change.summary}</span>}
+            </>
+          )}
         </button>
       </div>
-      {open && (
-        <div id={`change-detail-${change.slug}`} className="mt-3 flex flex-col gap-3.5 border-t border-hairline-soft pt-3">
-          <ProcessTracker process={change.process} />
-          {change.key_numbers.length > 0 && (
-            <dl className="grid grid-cols-3 gap-2.5">
-              {change.key_numbers.map((k) => (
-                <div key={k.label} className="flex min-w-0 flex-col gap-0.5">
-                  <dt className="text-[11px] text-muted">{k.label}</dt>
-                  <dd className="break-words text-[14px] font-semibold text-ink">{k.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {corridor && <p className="text-[13px] text-body">Drawn along its extent: {corridor.extent}.</p>}
-          <div className="flex flex-wrap gap-x-5 gap-y-1 text-[14px] font-semibold">
-            <a href={change.detail_url} className="py-1.5 text-sky underline underline-offset-2 hover:text-ink">
-              Open the city&apos;s project page
-            </a>
-            <Link href={`/development/${change.slug}`} className="py-1.5 text-ink underline underline-offset-2 hover:text-body">
-              CouncilHound record
-            </Link>
-          </div>
-          {change.more_changes > 0 && (
-            <p className="text-[12px] text-muted">
-              {change.more_changes} earlier {change.more_changes === 1 ? "change" : "changes"} on this page in the last 90 days.
-            </p>
-          )}
-        </div>
-      )}
+      {open && <ProjectDetail change={change} onClose={onPick} />}
     </article>
   );
 }
@@ -576,7 +795,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
   const tourPosition = touring && current ? `${numberOf.get(current.slug)} of ${n}` : null;
 
   return (
-    <div data-map-ui={ui} className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
+    <div data-map-ui={ui} className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
       <section aria-label="Map of recent project changes" className="relative h-[62vh] min-h-[420px] bg-[var(--ch-ground)] lg:h-auto lg:flex-1">
         {/* inline: maplibre's own .maplibregl-map class sets position: relative */}
         <div ref={container} style={{ position: "absolute", inset: 0 }} />
@@ -642,7 +861,9 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
       <aside
         ref={feedRef}
         aria-label="Recent changes"
-        className="flex flex-col gap-4 bg-soft px-4 pb-8 pt-6 sm:px-6 lg:w-[460px] lg:shrink-0 lg:overflow-y-auto"
+        className={`flex flex-col gap-4 bg-soft px-4 pb-8 pt-6 sm:px-6 lg:shrink-0 lg:overflow-y-auto lg:transition-[width] lg:duration-300 ${
+          selected ? "lg:w-[580px]" : "lg:w-[460px]"
+        }`}
       >
         <div className="flex flex-col gap-1.5">
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">Recent changes</p>

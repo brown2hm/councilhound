@@ -43,6 +43,8 @@ def test_one_entry_per_project_newest_first_with_filters(client, db):
     assert first["number"] == 1 and first["upcoming"] and first["fresh"]
     assert first["kind"] == "city" and first["image_url"] == "https://x/b.jpg"
     assert second["summary"] == "Briefing held" and second["more_changes"] == 1
+    assert [h["summary"] for h in second["history"]] == ["Older"]
+    assert second["description"].startswith("An amendment")
     assert not second["fresh"]
     assert {"label": "Condos", "value": "79 → 85"} in second["key_numbers"]
 

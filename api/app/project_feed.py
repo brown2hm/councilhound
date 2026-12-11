@@ -152,9 +152,10 @@ def recent_changes(session: Session, days: int = 90, kind: str = "all",
         .outerjoin(Entity, CityProject.entity_id == Entity.id)
     ).all()
 
-    # newest change per project
+    # newest change per project, and every change in the window for its history
     latest: dict[int, tuple] = {}
     counts: dict[int, int] = {}
+    history: dict[int, list[tuple[date, ProjectChange]]] = {}
     for change, project, entity_slug in rows:
         when = sort_date(change)
         if when < since:
@@ -162,6 +163,7 @@ def recent_changes(session: Session, days: int = 90, kind: str = "all",
         if kind in ("city", "private") and project_kind(project) != kind:
             continue
         counts[project.id] = counts.get(project.id, 0) + 1
+        history.setdefault(project.id, []).append((when, change))
         best = latest.get(project.id)
         if best is None or (when, change.id) > (best[0], best[1].id):
             latest[project.id] = (when, change, project, entity_slug)
@@ -195,6 +197,19 @@ def recent_changes(session: Session, days: int = 90, kind: str = "all",
             "upcoming": bool(change.event_date and change.event_date > today),
             "fresh": (today - when).days <= 30,
             "more_changes": counts[project.id] - 1,
+            "history": [
+                {
+                    "date": d.isoformat(),
+                    "kind": c.kind,
+                    "headline": c.headline,
+                    "summary": c.summary,
+                    "before": c.before if c.kind == "status" else None,
+                    "after": c.after if c.kind == "status" else None,
+                }
+                for d, c in sorted(history[project.id], key=lambda t: (t[0], t[1].id), reverse=True)
+                if c.id != change.id
+            ][:6],
+            "description": project.description,
             "process": process(project, text, change.summary or ""),
             "key_numbers": key_numbers(project, text),
         })

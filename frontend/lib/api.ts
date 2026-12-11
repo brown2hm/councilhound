@@ -697,6 +697,9 @@ export interface ProjectChangeItem {
   upcoming: boolean;
   fresh: boolean; // within the last 30 days
   more_changes: number;
+  /** the project's other changes in the window, newest first */
+  history?: { date: string; kind: string; headline: string; summary: string | null; before: string | null; after: string | null }[];
+  description?: string | null;
   process: { steps: string[]; at: number; outcome: string | null };
   key_numbers: { label: string; value: string }[];
 }

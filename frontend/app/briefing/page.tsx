@@ -14,12 +14,11 @@ import {
   type HotTopic,
   type HotTopicsResponse,
   type MeetingDetail,
-  type UpcomingAgendaTopic,
-  type UpcomingDetail,
   type UpcomingEvent,
   type VoteInfo,
 } from "@/lib/api";
 import { voteShape } from "@/lib/briefing";
+import { ASK_SUGGESTIONS, dayOf, daysBetween, docketEntry, localDay, type DocketEntry } from "@/lib/docket";
 import { electionAhead, electionInNews } from "@/lib/election";
 
 export const dynamic = "force-dynamic";
@@ -184,13 +183,6 @@ function countHeadline(decisions: Decision[], changes: ChangesResponse): string 
 const meetingNames = (details: MeetingDetail[]) =>
   details.map((m) => `the ${BODY_LABELS[m.body] ?? m.body} meeting on ${formatDate(m.date)}`).join(" and ");
 
-/** YYYY-MM-DD in the city's own time zone, so "today" and "tomorrow" hold
- * whether the page renders in Virginia or on a UTC box. */
-const CITY_TZ = "America/New_York";
-const localDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: CITY_TZ });
-const daysBetween = (fromDay: string, toDay: string) =>
-  Math.round((Date.parse(toDay) - Date.parse(fromDay)) / 86_400_000);
-const dayOf = (iso: string) => iso.slice(0, 10);
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 const fmtWeekday = (iso: string) => new Date(iso).toLocaleDateString("en-US", { weekday: "long" });
 const fmtShort = (iso: string) =>
@@ -208,29 +200,7 @@ function relativeDay(iso: string, today: string): string {
 // ---------------------------------------------------------------------------
 // The docket: upcoming meetings with what's on them
 
-// agenda furniture that is tracked as a topic but is never the news
-const BOILERPLATE =
-  /personnel|closed (session|meeting)|remote participation|city hall|appointment|proclamation|heritage month|safety month|\bminutes\b|adjourn|call to order|comment period|pledge|council chambers/i;
-const substantiveTopic = (t: UpcomingAgendaTopic) => !BOILERPLATE.test(t.name);
-// what's concretely being decided outranks the plan it's decided under
-const TYPE_RANK: Record<string, number> = { location: 0, project: 1, case_number: 2, ordinance: 3, resolution: 4 };
-const typeRank = (t: UpcomingAgendaTopic) => TYPE_RANK[t.entity_type] ?? 5;
-const byConcreteness = (a: UpcomingAgendaTopic, b: UpcomingAgendaTopic) =>
-  typeRank(a) - typeRank(b) || b.update_count - a.update_count;
-
-interface DocketEntry {
-  event: UpcomingEvent;
-  detail: UpcomingDetail | null;
-  hearings: UpcomingAgendaTopic[];
-  rest: UpcomingAgendaTopic[];
-}
-
-function docketEntry(event: UpcomingEvent, detail: UpcomingDetail | null): DocketEntry {
-  const topics = (detail?.topics ?? []).filter(substantiveTopic);
-  const hearings = topics.filter((t) => t.hearing).sort(byConcreteness);
-  const rest = topics.filter((t) => !t.hearing).sort((a, b) => b.update_count - a.update_count);
-  return { event, detail, hearings, rest };
-}
+// docket helpers (topics worth showing, hearings first) live in lib/docket.ts
 
 // ---------------------------------------------------------------------------
 // The lede
@@ -441,11 +411,6 @@ function Masthead({ latest }: { latest: string }) {
   );
 }
 
-const ASK_SUGGESTIONS = [
-  "What has the council decided about affordable housing this year?",
-  "What did the council decide about accessory dwelling units?",
-  "What's happening with the Fairfax Circle Small Area Plan?",
-];
 
 function AskBand({ election }: { election: boolean }) {
   return (
