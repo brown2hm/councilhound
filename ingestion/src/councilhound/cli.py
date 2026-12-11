@@ -875,7 +875,12 @@ def _case_changes(session) -> None:
         from councilhound import case_titles
 
         try:
-            click.echo(f"case-titles:  {case_titles.write_titles(session)}")
+            from councilhound.scraper.arcgis_projects import _slug
+
+            named = tuple(_slug(lay["slug_prefix"]) + "-"
+                          for lay in JURISDICTION.projects.params.get("extra_layers") or []
+                          if lay.get("slug_prefix"))
+            click.echo(f"case-titles:  {case_titles.write_titles(session, skip_prefixes=named)}")
         except Exception as exc:
             session.rollback()
             click.echo(f"case-titles: failed ({exc})")

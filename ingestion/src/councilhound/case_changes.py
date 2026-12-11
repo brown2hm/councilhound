@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from councilhound.db.models import CityProject, ProjectPageSnapshot
 from councilhound.project_changes import add_change
-from councilhound.scraper.arcgis_projects import _clean, _slug, fetch_features
+from councilhound.scraper.arcgis_projects import _clean, _slug, fetch_features, layers, record_id
 
 log = logging.getLogger(__name__)
 
@@ -134,27 +134,49 @@ def record_case(session: Session, project: CityProject, attrs: dict, params: dic
 
 def sync(session: Session, params: dict, features: list[dict] | None = None,
          today: date | None = None) -> dict:
-    """Read the layer once and record each directory case's changes.
-    `features` (as fetch_features returns them) is injectable for tests."""
+    """Read each layer once and record each directory project's changes.
+    `features` (as fetch_features returns them, for the main layer only) is
+    injectable for tests.
+
+    A layer with `dated: false` (the County's transportation and building
+    projects) carries no status dates: its first read is a silent baseline,
+    and each later stage move is dated the day it is seen."""
     today = today or date.today()
-    fields = params.get("fields", {})
-    if features is None:
-        out = sorted({*fields.values(), *DATE_FIELDS})
-        features = fetch_features(params["layer_url"], params.get("where", "1=1"), out,
-                                  params.get("order_by"))
     projects = {p.external_slug: p for p in session.scalars(select(CityProject))}
     totals = {"cases": 0, "baselines": 0, "changes": 0, "unmatched": 0}
-    id_field = fields.get("external_slug", "RECORDID")
+    done: set[str] = set()  # a project drawn in several pieces (or layers) is read once
+    for i, lay in enumerate(layers(params)):
+        if features is not None and i > 0:
+            break
+        _sync_layer(session, lay, projects, totals, today,
+                    features if i == 0 else None, done)
+    session.commit()
+    log.info("case-changes: %s", totals)
+    return totals
+
+
+def _sync_layer(session: Session, params: dict, projects: dict, totals: dict, today: date,
+                features: list[dict] | None, done: set[str]) -> None:
+    fields = params.get("fields", {})
+    if features is None:
+        dated = params.get("dated", True)
+        out = sorted({*fields.values(), *(params.get("id_fields") or []), *(DATE_FIELDS if dated else ())})
+        features = fetch_features(params["layer_url"], params.get("where", "1=1"), out,
+                                  params.get("order_by"), centroid=params.get("centroid", True))
+    prefix = params.get("slug_prefix", "")
+    if not fields.get("external_slug") and not params.get("id_fields"):
+        params = {**params, "fields": {**fields, "external_slug": "RECORDID"}}
     for f in features:
-        raw = _clean(f["attributes"].get(id_field))
-        project = projects.get(_slug(raw)) if raw else None
+        raw = record_id(f["attributes"], params)
+        slug = _slug(f"{prefix} {raw}") if raw else None
+        if slug in done:
+            continue
+        project = projects.get(slug) if slug else None
         if project is None:
             totals["unmatched"] += 1  # not in the directory yet: sync_projects adds it
             continue
+        done.add(slug)
         result = record_case(session, project, f["attributes"], params, today)
         totals["cases"] += 1
         totals["baselines"] += int(result["baseline"])
         totals["changes"] += result["changes"]
-    session.commit()
-    log.info("case-changes: %s", totals)
-    return totals

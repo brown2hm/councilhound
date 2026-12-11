@@ -38,8 +38,19 @@ _UNIT_NOUNS = [
 _NUM = r"(\d{1,3}(?:,\d{3})*|\d+)"
 
 
+def _public_prefixes() -> tuple[str, ...]:
+    from councilhound.scraper.arcgis_projects import public_prefixes
+
+    return tuple(public_prefixes(JURISDICTION.projects.params))
+
+
 def project_kind(row: CityProject) -> str:
-    return "city" if (row.project_type or "").lower().startswith("city") else "private"
+    """"city" for a government project (a City capital project, or one from
+    a County layer marked kind: public), else "private"."""
+    if (row.project_type or "").lower().startswith("city"):
+        return "city"
+    prefixes = _public_prefixes()
+    return "city" if prefixes and (row.external_slug or "").startswith(prefixes) else "private"
 
 
 def sort_date(change: ProjectChange) -> date:
@@ -57,7 +68,8 @@ def _page_text(row: CityProject, snap: ProjectPageSnapshot | None) -> str:
     if snap and snap.sections:
         for heading, text in snap.sections.items():
             key = heading.lower()
-            if any(w in key for w in ("description", "status", "update", "project", "alert")):
+            # a case layer's snapshot holds dates and may hold None
+            if isinstance(text, str) and any(w in key for w in ("description", "status", "update", "project", "alert")):
                 parts.append(text)
     return " ".join(parts)
 
@@ -77,6 +89,12 @@ def _configured_process(row: CityProject, spec: dict) -> dict:
 def process(row: CityProject, text: str, latest: str) -> dict:
     """Where the project stands, as one of four steps."""
     spec = JURISDICTION.projects.params.get("process")
+    for lay in JURISDICTION.projects.params.get("extra_layers") or []:
+        # an extra layer (road projects) tracks its own stages
+        if lay.get("process") and lay.get("slug_prefix") and (row.external_slug or "").startswith(
+                lay["slug_prefix"].lower() + "-"):
+            spec = lay["process"]
+            break
     if spec:
         return _configured_process(row, spec)
     low = f"{text} {latest}".lower()

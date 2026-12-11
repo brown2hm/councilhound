@@ -250,6 +250,72 @@ projects:
       size: [480, 360]
     # plain-English titles over the case numbers (councilhound.case_titles)
     titles: true
+    # public projects beside the zoning cases, each layer read the same way
+    # (councilhound.scraper.arcgis_projects.layers). They carry no status
+    # dates, so `dated: false`: the first read is a silent baseline and each
+    # later stage move is dated the day it is seen. Verified 2026-12-11:
+    # FCDOT 212 spot + 319 linear projects (County- and VDOT-led), County
+    # capital projects 141; both refreshed by the County on 2026-12-01.
+    extra_layers:
+      - &fcdot
+        layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/DOT_Capital_Improvement_Spot_Projects/FeatureServer/0
+        slug_prefix: fcdot
+        kind: public
+        dated: false
+        centroid: false
+        where: "STATUS <> 'Inactive'"
+        id_fields: [ID, DPWES, PROJECT]   # ID is 0 for ~200 projects
+        fields: {name: PROJECT, project_type: PROJECT_TYPE,
+                 official_status: STATUS, description: SCOPE, detail_url: HTML}
+        type_labels:
+          Bicycle/Pedestrian: Sidewalk and trail project
+          Primary Road: Road project
+          Secondary Road: Road project
+          Interstate: Road project
+          Transit: Transit project
+          Other: Transportation project
+        status_labels:
+          Project Initiation: Getting started
+          ROW: Buying right-of-way
+          Utilities: Moving utilities
+          Bid Advertisement: Out for bids
+          Design-Build: Design-build
+          On Hold: On hold
+        notes:
+          - "Lead agency: {IMPAGENCY}."
+          - "Estimated cost: ${ESTCSTMIL:,.1f} million."
+          - "Funding: {FUNDING_TYPE}."
+        process:
+          steps: [Planning, Design, Right-of-way, Construction, Complete]
+          stages:
+            Study: 0
+            Getting started: 0
+            On hold: 0
+            Design: 1
+            Buying right-of-way: 2
+            Moving utilities: 2
+            Out for bids: 3
+            Design-build: 3
+            Construction: 3
+            Complete: 4
+            Cancelled: 0
+          outcomes: {Complete: approved, Cancelled: withdrawn}
+      - <<: *fcdot
+        layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/DOT_Capital_Improvement_Linear_Projects/FeatureServer/0
+      - layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/Capital_Improvement_Projects/FeatureServer/0
+        slug_prefix: cip
+        kind: public
+        dated: false
+        centroid: false
+        where: "1=1"
+        fields: {external_slug: GLOBALID, name: PROJECT, project_type: CATEGORY,
+                 official_status: STATUS, address: ADDRESS}
+        type_template: "County building: {label}"
+        notes:
+          - "Funded in the County's FY{FISCALYEAR} capital program."
+        process:
+          steps: [Proposed, In progress]
+          stages: {Proposed: 0, In progress: 1}
     # the map home page's process tracker: four steps, and which step each
     # (labelled) status sits at; outcome statuses replace the last step
     process:
@@ -301,12 +367,16 @@ display:
   boilerplate_terms: [government center, board auditorium]
   map_feed:
     intro: >-
-      Zoning cases on file with the County: filings, staff review, Planning
-      Commission and Board decisions, pinned to the site. Pick a change to fly there.
+      Zoning cases and County road, trail, transit and building projects:
+      filings, decisions and stage changes, pinned to the site. Pick a change to fly there.
     source_note: >-
       Read daily from the County's zoning case records (PLUS), which date each
-      filing and status change. Numbers match the pins on the map.
-    kinds: false
+      filing and decision, and from its transportation and capital project
+      lists, whose stage changes are dated the day CouncilHound sees them.
+      Numbers match the pins on the map.
+    kinds: true
+    kind_labels: {city: County project, private: Zoning case}
+    kind_chips: {city: County projects, private: Zoning cases}
     no_photo: ""   # the case layer has no pictures: no placeholder
     record_link: Open the case in PLUS
   glossary_overrides:

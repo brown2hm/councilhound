@@ -52,3 +52,51 @@ def test_picture_is_the_case_site_widened_to_four_by_three():
     assert width_m >= 159 and abs(width_m / height_m - 4 / 3) < 0.01
     assert picture_url(None, {"image_server": "x"}) is None
     assert picture_url(ext, {}) is None
+
+
+def test_extra_layers_become_public_projects(monkeypatch):
+    """The County's road and building projects ride along with the zoning
+    cases: each extra layer is read with its own fields, slug prefix and
+    labels, and inherits the main layer's aerial pictures."""
+    from councilhound.scraper import arcgis_projects as ap
+
+    params = {
+        "layer_url": "https://x/cases/FeatureServer/0", "fields": {"external_slug": "RECORDID", "name": "RECORDID"},
+        "aerial": {"image_server": "https://img/ImageServer"},
+        "extra_layers": [{
+            "layer_url": "https://x/roads/FeatureServer/0", "slug_prefix": "fcdot", "kind": "public",
+            "centroid": False,
+            "fields": {"external_slug": "ID", "name": "PROJECT", "project_type": "PROJECT_TYPE",
+                       "official_status": "STATUS", "description": "SCOPE"},
+            "type_labels": {"Primary Road": "Road project"}, "status_labels": {"ROW": "Buying right-of-way"},
+            "notes": ["Lead agency: {IMPAGENCY}.", "Estimated cost: ${ESTCSTMIL:,.1f} million.", "Funding: {FUNDING_TYPE}."],
+        }],
+    }
+    calls = []
+
+    def fake_fetch(url, where, out, order_by=None, centroid=True):
+        calls.append((url, centroid, out))
+        if "roads" in url:
+            return [{"attributes": {"ID": 571, "PROJECT": "Route 29 widening", "PROJECT_TYPE": "Primary Road",
+                                    "STATUS": "ROW", "SCOPE": "Widen to 3 lanes", "IMPAGENCY": "VDOT",
+                                    "ESTCSTMIL": 15.824, "FUNDING_TYPE": " "},
+                     "lat": 38.85, "lng": -77.3, "extent": (-77.31, 38.84, -77.29, 38.86)}]
+        return [{"attributes": {"RECORDID": "RZ-2026-PR-00007"}, "lat": 38.9, "lng": -77.2, "extent": None}]
+
+    monkeypatch.setattr(ap, "fetch_features", fake_fetch)
+    records, complete = ap.list_projects(params)
+    assert complete and [r.external_slug for r in records] == ["rz-2026-pr-00007", "fcdot-571"]
+    road = records[1]
+    assert (road.name, road.project_type, road.official_status) == ("Route 29 widening", "Road project", "Buying right-of-way")
+    assert road.requests == "Lead agency: VDOT. Estimated cost: $15.8 million."  # blank funding left out
+    assert road.image_url.startswith("https://img/ImageServer/exportImage")
+    assert calls[1][1] is False and "IMPAGENCY" in calls[1][2] and "ESTCSTMIL" in calls[1][2]
+    assert ap.public_prefixes(params) == ["fcdot-"]
+
+
+def test_line_projects_get_a_pin_on_the_line():
+    from councilhound.scraper.arcgis_projects import _extent, _middle
+
+    geom = {"paths": [[[0, 0], [1, 1]], [[2, 2], [3, 3], [4, 4]]]}
+    assert _middle(geom) == (3, 3)
+    assert _extent(geom) == (0, 0, 4, 4)

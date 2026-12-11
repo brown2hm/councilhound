@@ -91,6 +91,8 @@ const homeCamera = (j: Jurisdiction) => ({
   zoom: j.display.map_zoom.full - 0.8,
 });
 const noun = () => jurisdiction()?.identity.noun ?? "city";
+const kindName = (kind: "city" | "private") =>
+  jurisdiction()?.display.map_feed?.kind_labels?.[kind] ?? (kind === "city" ? "City project" : "Private development");
 const Noun = () => noun().charAt(0).toUpperCase() + noun().slice(1);
 const TOUR_STEP_MS = 7000;
 
@@ -386,9 +388,14 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
       {loading && <p className="text-[13px] text-muted">Loading the full record…</p>}
 
       <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-hairline-soft pt-3 text-[14px] font-semibold">
+        {/* a project whose layer gives no page links to the layer itself: no link */}
+        {!/\/FeatureServer\//.test(change.detail_url) && (
         <a href={change.detail_url} className="py-1.5 text-sky underline underline-offset-2 hover:text-ink">
-          {jurisdiction()?.display.map_feed?.record_link ?? <>Open the city&apos;s project page</>}
+          {change.kind === "private" && jurisdiction()?.display.map_feed?.record_link
+            ? jurisdiction()!.display.map_feed!.record_link
+            : <>Open the {noun()}&apos;s project page</>}
         </a>
+        )}
         <Link href={`/development/${change.slug}`} className="py-1.5 text-ink underline underline-offset-2 hover:text-body">
           CouncilHound record
         </Link>
@@ -416,11 +423,13 @@ function ChangeCard({
   onPick: () => void;
   cardRef: (el: HTMLElement | null) => void;
 }) {
-  const splitKinds = jurisdiction()?.display.map_feed?.kinds ?? true;
-  // a case layer (the County) has no City/private split: the case type says more
-  const kindLabel = !splitKinds
-    ? change.project_type ?? "Case"
-    : change.kind === "city" ? "City project" : "Private development";
+  const feed = jurisdiction()?.display.map_feed;
+  const splitKinds = feed?.kinds ?? true;
+  // the County names its kinds itself and its project types say more
+  // ("Road project", "Rezoning"); the City keeps City project / Private
+  const kindLabel = !splitKinds || feed?.kind_labels
+    ? change.project_type ?? kindName(change.kind)
+    : kindName(change.kind);
   const picture = change.image_url ? (
     // the city's own picture of the project (its page's social-sharing image)
     // eslint-disable-next-line @next/next/no-img-element
@@ -658,7 +667,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
         const on = c.slug === selectedRef.current;
         el.className = `ch-pin ch-pin--${c.kind}${c.fresh ? " ch-pin--fresh" : ""}${on ? " ch-pin--selected" : ""}`;
         el.setAttribute("aria-pressed", on ? "true" : "false");
-        el.setAttribute("aria-label", `${n}. ${c.title ?? c.name}, ${(jurisdiction()?.display.map_feed?.kinds ?? true) ? (c.kind === "city" ? "city project" : "private development") : (c.project_type ?? "zoning case").toLowerCase()}`);
+        el.setAttribute("aria-label", `${n}. ${c.title ?? c.name}, ${(c.project_type ?? kindName(c.kind)).toLowerCase()}`);
         el.innerHTML = `<span class="ch-pin__shape"><span class="ch-pin__num">${n}</span></span><span class="ch-pin__label"></span>`;
         (el.querySelector(".ch-pin__label") as HTMLElement).textContent = c.title ?? c.name;
         el.addEventListener("click", (ev) => {
@@ -846,11 +855,11 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
               <>
                 <span className="flex items-center gap-2">
                   <span aria-hidden="true" className="h-[11px] w-[11px] rotate-45 rounded-sm bg-[var(--ch-city)]" />
-                  City project
+                  {kindName("city")}
                 </span>
                 <span className="flex items-center gap-2">
                   <span aria-hidden="true" className="h-[13px] w-[13px] rounded-full bg-[var(--ch-private)]" />
-                  Private development
+                  {kindName("private")}
                 </span>
               </>
             ) : (
@@ -922,8 +931,12 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
           {splitKinds && (
             <div role="group" aria-label="Project type" className="flex gap-1.5">
               <Chip on={kind === "all"} onClick={() => { setTouring(false); setKind("all"); }}>All</Chip>
-              <Chip on={kind === "city"} onClick={() => { setTouring(false); setKind("city"); }}>City</Chip>
-              <Chip on={kind === "private"} onClick={() => { setTouring(false); setKind("private"); }}>Private</Chip>
+              <Chip on={kind === "city"} onClick={() => { setTouring(false); setKind("city"); }}>
+                {feedCopy.kind_chips?.city ?? "City"}
+              </Chip>
+              <Chip on={kind === "private"} onClick={() => { setTouring(false); setKind("private"); }}>
+                {feedCopy.kind_chips?.private ?? "Private"}
+              </Chip>
             </div>
           )}
         </div>

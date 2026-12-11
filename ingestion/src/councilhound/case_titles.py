@@ -101,11 +101,15 @@ def _clean(title: str) -> str | None:
     return title[0].upper() + title[1:]
 
 
-def write_titles(session: Session, ask=_ask, limit: int | None = None) -> dict:
+def write_titles(session: Session, ask=_ask, limit: int | None = None,
+                 skip_prefixes: tuple[str, ...] = ()) -> dict:
     """Title every project whose basis changed since its title was written.
-    A project with no description keeps no title (the feed shows its name)."""
+    A project with no description keeps no title (the feed shows its name),
+    and so does one whose slug starts with a skipped prefix (a layer whose
+    projects already have names, like the County's road projects)."""
     rows = [r for r in session.scalars(select(CityProject).order_by(CityProject.id))
-            if r.description and r.short_title_key != title_key(r)]
+            if r.description and r.short_title_key != title_key(r)
+            and not r.external_slug.startswith(skip_prefixes)]
     if limit:
         rows = rows[:limit]
     written = failed = 0

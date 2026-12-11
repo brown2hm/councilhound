@@ -77,3 +77,22 @@ def test_cases_outside_the_directory_are_skipped(db_session):
     totals = case_changes.sync(db_session, PARAMS, [_feature("PC Action", TODAY, rid="SE-2026-MV-00001")],
                                today=TODAY)
     assert totals["unmatched"] == 1 and totals["changes"] == 0
+
+
+def test_undated_layer_baselines_then_dates_moves_the_day_seen(db_session):
+    """A layer without status dates (the County's road projects): the first
+    read is silent, a later stage move is news dated the day it is seen."""
+    p = CityProject(external_slug="fcdot-571", name="Route 29 widening", detail_url="https://x",
+                    project_type="Road project", official_status="Design")
+    db_session.add(p)
+    db_session.commit()
+    lay = {"layer_url": "https://x/FeatureServer/0", "slug_prefix": "fcdot", "dated": False,
+           "fields": {"external_slug": "ID", "official_status": "STATUS", "description": "SCOPE"}}
+    feat = lambda status: [{"attributes": {"ID": 571, "STATUS": status, "SCOPE": "Widen"}, "lat": 0, "lng": 0}]  # noqa: E731
+    first = case_changes.sync(db_session, lay, features=feat("Design"), today=TODAY)
+    assert first["baselines"] == 1 and first["changes"] == 0
+    moved = case_changes.sync(db_session, lay, features=feat("Construction"), today=TODAY)
+    assert moved["changes"] == 1
+    change = db_session.scalars(select(ProjectChange)).one()
+    assert (change.headline, change.before, change.after, change.event_date) == (
+        "Construction", "Design", "Construction", TODAY)

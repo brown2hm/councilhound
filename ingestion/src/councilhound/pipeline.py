@@ -308,6 +308,9 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
         return {"skipped": "no projects adapter"}
     discovered, html_complete = source.list_projects(fetch_details=fetch_details)
     old = {p.external_slug: p for p in session.scalars(select(CityProject))}
+    # one project per topic: two projects of the same name (a County road
+    # project listed as a spot and a line) link to it only once
+    holder = {p.entity_id: p.external_slug for p in old.values() if p.entity_id}
     first_sync = not old  # an empty table: every project is "new", none is news
     news: list[tuple[CityProject, dict]] = []
 
@@ -340,7 +343,10 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
                     "summary": None, "before": row.official_status,
                     "after": d.official_status, "event_date": None,
                 }))
+        if entity and holder.get(entity.id, d.external_slug) != d.external_slug:
+            entity = None
         if entity:
+            holder[entity.id] = d.external_slug
             row.entity_id = entity.id
             linked += 1
         fields = {
