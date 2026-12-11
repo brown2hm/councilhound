@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 import Analytics from "@/components/Analytics";
+import HeaderFrame from "@/components/HeaderFrame";
 import NavLinks from "@/components/NavLinks";
 import RecordFreshness from "@/components/RecordFreshness";
 import { PUBLIC_API_URL } from "@/lib/api";
@@ -52,13 +53,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to content
         </a>
         <header className="sticky top-0 z-10 border-b border-hairline-soft bg-canvas">
-          <div className="relative mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-4 px-4 sm:px-8">
+          <HeaderFrame>
             <Link href="/" className="flex shrink-0 items-center gap-2.5">
               <Image src="/brand/hound.png" alt="" width={41} height={36} className="h-9 w-auto" priority />
               <span className="text-lg font-semibold tracking-[-0.4px]">CouncilHound</span>
             </Link>
             <NavLinks />
-          </div>
+          </HeaderFrame>
         </header>
         <main id="main" className="w-full flex-1">
           {children}
