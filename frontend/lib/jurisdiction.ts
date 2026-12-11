@@ -44,6 +44,7 @@ export interface Jurisdiction {
     ask_suggestions: string[];
     ask_suggestion_labels?: string[];
     ask_placeholder: string;
+    map_feed?: { intro?: string; source_note?: string; kinds?: boolean; no_photo?: string; record_link?: string };
     boilerplate_terms: string[];
     glossary_overrides: GlossaryOverride[];
   };

@@ -4,8 +4,10 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, LngLatBoundsLike, Map as MLMap, Marker } from "maplibre-gl";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useJurisdiction } from "@/components/JurisdictionProvider";
 import type { ProjectChangeItem } from "@/lib/api";
 import corridorData from "@/lib/corridors.json";
+import { bodyLabel, jurisdiction, legislativeBody, type Jurisdiction } from "@/lib/jurisdiction";
 import tokens from "@/lib/tokens.json";
 
 const C = tokens.color;
@@ -82,7 +84,14 @@ function paint(map: MLMap, theme: MapTheme) {
     if (map.getLayer(layer)) map.setPaintProperty(layer, "text-halo-color", C.canvas);
   }
 }
-const CITY_CENTER: [number, number] = [-77.3064, 38.8462];
+// the camera's home: the jurisdiction's map center ([lat, lng] in the config),
+// a little wider than its "full" zoom so the title card leaves room
+const homeCamera = (j: Jurisdiction) => ({
+  center: [j.display.map_center[1], j.display.map_center[0]] as [number, number],
+  zoom: j.display.map_zoom.full - 0.8,
+});
+const noun = () => jurisdiction()?.identity.noun ?? "city";
+const Noun = () => noun().charAt(0).toUpperCase() + noun().slice(1);
 const TOUR_STEP_MS = 7000;
 
 type Range = 30 | 90;
@@ -104,7 +113,7 @@ function formatDay(iso: string): string {
 
 /** Section headings like "Project" or "Project Updates" say nothing on their own. */
 function headlineOf(h: string): string {
-  return /^project(?: (?:updates?|status))?$/i.test(h.trim()) ? "Update on the City's page" : h;
+  return /^project(?: (?:updates?|status))?$/i.test(h.trim()) ? `Update on the ${Noun()}'s page` : h;
 }
 
 function dateLabel(c: ProjectChangeItem): string {
@@ -143,7 +152,7 @@ function ProcessTracker({ process }: { process: ProjectChangeItem["process"] }) 
       {process.steps.map((label, i) => {
         const done = i < process.at;
         const here = i === process.at;
-        const denied = here && process.outcome === "denied";
+        const denied = here && (process.outcome === "denied" || process.outcome === "withdrawn");
         return (
           <li key={label} className="flex flex-1 flex-col gap-1.5 text-[11px] leading-tight" aria-current={here ? "step" : undefined}>
             <span
@@ -187,14 +196,10 @@ interface EntityRecord {
   upcoming: { event_id: string; title: string; starts_at: string | null }[];
 }
 
-const BODY_NAMES: Record<string, string> = {
-  city_council: "City Council",
-  planning_commission: "Planning Commission",
-  board_of_architectural_review: "Board of Architectural Review",
-  school_board: "School Board",
+const bodyName = (b: string) => {
+  const label = bodyLabel(b);
+  return label !== b ? label : b.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 };
-const bodyName = (b: string) =>
-  BODY_NAMES[b] ?? b.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 function useProjectRecord(slug: string, entitySlug: string | null) {
   const [record, setRecord] = useState<ProjectRecord | null>(null);
@@ -262,7 +267,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
       <ProcessTracker process={change.process} />
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[13px] sm:grid-cols-3">
         {[
-          ["City status", change.official_status ?? (change.kind === "city" ? "Capital project" : "Not given")],
+          [`${Noun()} status`, change.official_status ?? (change.kind === "city" ? "Capital project" : "Not given")],
           ["Type", change.project_type ?? (change.kind === "city" ? "City project" : "Private development")],
           ...(change.address ? [["Address", change.address.replace(/,\s*Fairfax,?\s*VA\s*\d{5}.*$/, "")]] : []),
           ...change.key_numbers.map((k) => [k.label, k.value]),
@@ -279,7 +284,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
 
       {record?.council_decision && (
         <p className={`rounded-xl px-3 py-2 text-[13px] font-semibold ${record.council_decision.status === "denied" ? "bg-tint-rust text-tint-rust-text" : "bg-tint-sage text-tint-sage-text"}`}>
-          City Council {record.council_decision.status} it on {formatDay(record.council_decision.date)} ·{" "}
+          {legislativeBody()?.label ?? "City Council"} {record.council_decision.status} it on {formatDay(record.council_decision.date)} ·{" "}
           <Link href={`/meetings/${record.council_decision.meeting_id}`} className="underline underline-offset-2">
             the meeting
           </Link>
@@ -308,7 +313,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
       )}
 
       {(record?.official_timeline ?? []).length > 0 && (
-        <DetailSection title="The City's timeline">
+        <DetailSection title={`The ${Noun()}'s timeline`}>
           <ul className="flex flex-col gap-1.5 border-l-2 border-hairline pl-3 text-[13px] leading-snug text-body">
             {record!.official_timeline.slice(0, 6).map((t, i) => (
               <li key={i}>{t}</li>
@@ -318,7 +323,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
       )}
 
       {(meetings.length > 0 || nextUp.length > 0) && (
-        <DetailSection title="In council and commission meetings">
+        <DetailSection title="In public meetings">
           <ul className="flex flex-col gap-2 text-[13px] leading-snug">
             {nextUp.map((u) => (
               <li key={u.event_id}>
@@ -360,7 +365,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
           </ul>
           {docs.length > 5 && (
             <a href={change.detail_url} className="text-[13px] font-semibold text-ink underline underline-offset-2">
-              {docs.length - 5} more on the City&apos;s page
+              {docs.length - 5} more on the {Noun()}&apos;s page
             </a>
           )}
         </DetailSection>
@@ -368,7 +373,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
 
       {record?.planner_name && (
         <p className="text-[13px] text-muted">
-          City contact: {record.planner_name}
+          {Noun()} contact: {record.planner_name}
           {record.planner_email && <> · {record.planner_email}</>}
         </p>
       )}
@@ -376,7 +381,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
 
       <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-hairline-soft pt-3 text-[14px] font-semibold">
         <a href={change.detail_url} className="py-1.5 text-sky underline underline-offset-2 hover:text-ink">
-          Open the city&apos;s project page
+          {jurisdiction()?.display.map_feed?.record_link ?? <>Open the city&apos;s project page</>}
         </a>
         <Link href={`/development/${change.slug}`} className="py-1.5 text-ink underline underline-offset-2 hover:text-body">
           CouncilHound record
@@ -405,7 +410,11 @@ function ChangeCard({
   onPick: () => void;
   cardRef: (el: HTMLElement | null) => void;
 }) {
-  const kindLabel = change.kind === "city" ? "City project" : "Private development";
+  const splitKinds = jurisdiction()?.display.map_feed?.kinds ?? true;
+  // a case layer (the County) has no City/private split: the case type says more
+  const kindLabel = !splitKinds
+    ? change.project_type ?? "Case"
+    : change.kind === "city" ? "City project" : "Private development";
   const picture = change.image_url ? (
     // the city's own picture of the project (its page's social-sharing image)
     // eslint-disable-next-line @next/next/no-img-element
@@ -415,9 +424,9 @@ function ChangeCard({
       loading="lazy"
       className={open ? "aspect-[16/9] w-full rounded-xl bg-card object-cover" : "aspect-[4/3] w-[104px] shrink-0 rounded-xl bg-card object-cover"}
     />
-  ) : open ? null : (
+  ) : open || jurisdiction()?.display.map_feed?.no_photo === "" ? null : (
     <span className="flex aspect-[4/3] w-[104px] shrink-0 items-center justify-center rounded-xl bg-card text-center text-[11px] text-muted">
-      No city photo
+      {jurisdiction()?.display.map_feed?.no_photo ?? "No city photo"}
     </span>
   );
   return (
@@ -476,6 +485,10 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 export default function MapHome({ changes, unavailable }: { changes: ProjectChangeItem[]; unavailable: boolean }) {
+  const j = useJurisdiction();
+  const home = useMemo(() => homeCamera(j), [j]);
+  const feedCopy = j.display.map_feed ?? {};
+  const splitKinds = feedCopy.kinds ?? true;
   const [range, setRange] = useState<Range>(30);
   const [kind, setKind] = useState<Kind>("all");
   const [selected, setSelected] = useState<string | null>(null);
@@ -525,8 +538,8 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
         map = new maplibre.Map({
           container: container.current,
           style: process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? THEMES[theme].style,
-          center: CITY_CENTER,
-          zoom: 13.2,
+          center: home.center,
+          zoom: home.zoom,
           pitch: 35,
           bearing: -15,
           attributionControl: { compact: true },
@@ -668,7 +681,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
       ...(corridorOf(c.slug)?.coordinates ?? []),
     ]);
     if (!pts.length) {
-      map.flyTo({ center: CITY_CENTER, zoom: 13.2, pitch: 35, bearing: -15 });
+      map.flyTo({ center: home.center, zoom: home.zoom, pitch: 35, bearing: -15 });
       return;
     }
     const lngs = pts.map((p) => p[0]);
@@ -678,7 +691,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
       [Math.max(...lngs), Math.max(...lats)],
     ];
     map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 15, pitch: 35, bearing: -15, duration: 1400 });
-  }, [visible]);
+  }, [visible, home]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -806,25 +819,34 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
         )}
 
         <div className="pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 lg:block">
-          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--ch-panel-text)]">City of Fairfax, Virginia</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--ch-panel-text)]">{j.name}</p>
           <h1 className="mt-1.5 font-display text-[30px] font-medium leading-[1.1] text-[color:var(--ch-panel-strong)]">
             See what changed, where it changed
           </h1>
           <p className="mt-2 text-[14px] leading-normal text-[color:var(--ch-panel-text)]">
-            Updates from the city&apos;s project pages, pinned to the street they affect. Pick a change to fly there.
+            {feedCopy.intro ?? <>Updates from the city&apos;s project pages, pinned to the street they affect. Pick a change to fly there.</>}
           </p>
         </div>
 
         <div className="pointer-events-none absolute inset-x-4 bottom-9 flex flex-wrap items-end justify-between gap-3">
           <div className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] px-3 py-2 text-[12px] text-[color:var(--ch-panel-text)] sm:px-4 sm:py-3 sm:text-[13px]">
-            <span className="flex items-center gap-2">
-              <span aria-hidden="true" className="h-[11px] w-[11px] rotate-45 rounded-sm bg-[var(--ch-city)]" />
-              City project
-            </span>
-            <span className="flex items-center gap-2">
-              <span aria-hidden="true" className="h-[13px] w-[13px] rounded-full bg-[var(--ch-private)]" />
-              Private development
-            </span>
+            {splitKinds ? (
+              <>
+                <span className="flex items-center gap-2">
+                  <span aria-hidden="true" className="h-[11px] w-[11px] rotate-45 rounded-sm bg-[var(--ch-city)]" />
+                  City project
+                </span>
+                <span className="flex items-center gap-2">
+                  <span aria-hidden="true" className="h-[13px] w-[13px] rounded-full bg-[var(--ch-private)]" />
+                  Private development
+                </span>
+              </>
+            ) : (
+              <span className="flex items-center gap-2">
+                <span aria-hidden="true" className="h-[13px] w-[13px] rounded-full bg-[var(--ch-private)]" />
+                Zoning case
+              </span>
+            )}
             <span className="hidden items-center gap-2 sm:flex">
               <span aria-hidden="true" className="h-[12px] w-[12px] rounded-full border-2 border-[color:var(--ch-panel-text)]" />
               Pulsing: changed in the last 30 days
@@ -852,7 +874,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
               }}
               className="min-h-[46px] rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] px-4 text-[14px] font-semibold text-[color:var(--ch-panel-strong)]"
             >
-              Whole city
+              Whole {noun()}
             </button>
           </div>
         </div>
@@ -868,11 +890,15 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
         <div className="flex flex-col gap-1.5">
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">Recent changes</p>
           <h2 className="font-display text-[26px] font-medium leading-tight text-ink">
-            {n} {n === 1 ? "project changed" : "projects changed"} in the last {range} days
+            {n} {splitKinds ? (n === 1 ? "project changed" : "projects changed") : n === 1 ? "case moved" : "cases moved"} in the last {range} days
           </h2>
           <p className="text-[14px] leading-normal text-body">
-            Read from the City&apos;s project pages, which carry no update dates: CouncilHound rereads them and notes
-            what&apos;s new. Numbers match the pins on the map.
+            {feedCopy.source_note ?? (
+              <>
+                Read from the City&apos;s project pages, which carry no update dates: CouncilHound rereads them and notes
+                what&apos;s new. Numbers match the pins on the map.
+              </>
+            )}
           </p>
         </div>
 
@@ -881,11 +907,13 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
             <Chip on={range === 30} onClick={() => { setTouring(false); setRange(30); }}>30 days</Chip>
             <Chip on={range === 90} onClick={() => { setTouring(false); setRange(90); }}>90 days</Chip>
           </div>
-          <div role="group" aria-label="Project type" className="flex gap-1.5">
-            <Chip on={kind === "all"} onClick={() => { setTouring(false); setKind("all"); }}>All</Chip>
-            <Chip on={kind === "city"} onClick={() => { setTouring(false); setKind("city"); }}>City</Chip>
-            <Chip on={kind === "private"} onClick={() => { setTouring(false); setKind("private"); }}>Private</Chip>
-          </div>
+          {splitKinds && (
+            <div role="group" aria-label="Project type" className="flex gap-1.5">
+              <Chip on={kind === "all"} onClick={() => { setTouring(false); setKind("all"); }}>All</Chip>
+              <Chip on={kind === "city"} onClick={() => { setTouring(false); setKind("city"); }}>City</Chip>
+              <Chip on={kind === "private"} onClick={() => { setTouring(false); setKind("private"); }}>Private</Chip>
+            </div>
+          )}
         </div>
 
         {unavailable && (
@@ -922,7 +950,7 @@ export default function MapHome({ changes, unavailable }: { changes: ProjectChan
           </Link>
           , see{" "}
           <Link href="/map" className="font-semibold text-ink underline underline-offset-2">
-            every place named in council business
+            every place named in {j.identity.record_phrase}
           </Link>
           , or read{" "}
           <Link href="/briefing" className="font-semibold text-ink underline underline-offset-2">

@@ -75,3 +75,20 @@ def test_key_numbers():
     money = key_numbers(CityProject(name="x", detail_url="u"),
                         "awarded a construction contract in the amount of $21,770,570")
     assert money == [{"label": "Contract", "value": "$21.77M"}]
+
+
+def test_configured_process_reads_the_case_status():
+    """A case layer (the County) pins its own steps: the labelled status
+    says which step, and an outcome status takes the last step's place."""
+    from app.project_feed import _configured_process
+    from councilhound.db.models import CityProject
+
+    spec = {"steps": ["Filed", "Staff review", "Planning Commission", "Decision"],
+            "stages": {"Under Review": 1, "Before the Planning Commission": 2, "Approved": 3, "Denied": 3},
+            "outcomes": {"Approved": "approved", "Denied": "denied"}}
+    case = lambda status: CityProject(external_slug="x", name="x", detail_url="x", official_status=status)  # noqa: E731
+    assert _configured_process(case("Before the Planning Commission"), spec) == {
+        "steps": spec["steps"], "at": 2, "outcome": None}
+    assert _configured_process(case("Denied"), spec) == {
+        "steps": ["Filed", "Staff review", "Planning Commission", "Denied"], "at": 3, "outcome": "denied"}
+    assert _configured_process(case("Something new"), spec)["at"] == 0

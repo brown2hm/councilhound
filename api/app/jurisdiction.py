@@ -66,6 +66,7 @@ def public_payload(cfg: JurisdictionConfig = JURISDICTION) -> dict:
             "address_strip_regex": disp.address_strip_regex,
             "ask_suggestions": disp.ask_suggestions,
             "ask_suggestion_labels": disp.ask_suggestion_labels, "ask_placeholder": disp.ask_placeholder,
+            "map_feed": disp.map_feed,
             "boilerplate_terms": disp.boilerplate_terms,
             "glossary_overrides": disp.glossary_overrides,
         },

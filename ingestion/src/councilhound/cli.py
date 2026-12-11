@@ -696,6 +696,7 @@ def daily(days):
                     click.echo(f"upcoming view {view_id}: "
                                f"{pipeline.sync_upcoming(session, view_id)}")
                 click.echo(f"projects:     {pipeline.sync_projects(session)}")
+                _case_changes(session)
         click.echo(f"extract-text: {extract_pending(session)}")
         _run_stage("transcribe", "transcribe:", lambda: transcribe_pending(session))
         _run_stage("structure", "structure:", lambda: structure_pending(session))
@@ -771,6 +772,7 @@ def catchup(days):
                     click.echo(f"upcoming view {view_id}: "
                                f"{pipeline.sync_upcoming(session, view_id)}")
                 click.echo(f"projects:     {pipeline.sync_projects(session)}")
+                _case_changes(session)
         click.echo(f"extract-text: {extract_pending(session)}")
         _run_stage("structure", "structure:", lambda: structure_pending(session))
         _run_stage("name_speakers", "speakers:", lambda: name_pending(session, since=since))
@@ -855,28 +857,49 @@ def projects_discover(url):
         click.echo(json.dumps(describe_layer(target), indent=2, default=str))
 
 
+def _case_changes(session) -> None:
+    """A case layer (the County) dates its own filings and status moves, and
+    ArcGIS is reachable from the cloud, so the map feed refreshes with every
+    jobs run. The City's page crawl runs locally instead (project-changes)."""
+    from councilhound.config import JURISDICTION
+
+    if JURISDICTION.projects.adapter == "arcgis_feature_layer":
+        from councilhound import case_changes
+
+        try:
+            click.echo(f"case-changes: {case_changes.sync(session, JURISDICTION.projects.params)}")
+        except Exception as exc:  # the feed is not worth failing the run over
+            session.rollback()
+            click.echo(f"case-changes: failed ({exc})")
+
+
 @cli.command("project-changes")
 @click.option("--slug", default=None, help="one project by its City page slug")
 @click.option("--sync-list/--no-sync-list", default=True,
               help="refresh the project list first, so new projects and status moves are caught")
 def project_changes_cmd(slug, sync_list):
-    """Read every City project page, diff it against the last read, and
-    record what changed (the map home page's feed). The pages carry no
-    last-updated date, so this diff is the only change signal. Run locally
-    (fairfaxva.gov blocks cloud IPs) with DATABASE_URL pointed at the
-    database to fill. No model calls."""
+    """Record what changed on the official projects (the map home page's
+    feed). The City: read every project page and diff it against the last
+    read (the pages carry no dates; fairfaxva.gov blocks cloud IPs, so run
+    locally). An ArcGIS case layer (the County): read each case's status
+    and filing dates straight from the layer. No model calls."""
     from councilhound import pipeline
     from councilhound.db.session import get_session
     from councilhound.config import JURISDICTION
     from councilhound.project_changes import crawl
 
-    if JURISDICTION.projects.adapter != "fairfaxva_opencities":
-        raise click.UsageError("project-changes reads the City's OpenCities project pages; "
-                               f"{JURISDICTION.slug} has no such pages")
+    adapter = JURISDICTION.projects.adapter
+    if adapter not in ("fairfaxva_opencities", "arcgis_feature_layer"):
+        raise click.UsageError(f"project-changes has no change source for the {adapter} adapter")
     with get_session() as session:
         if sync_list and not slug:
             click.echo(f"projects: {pipeline.sync_projects(session)}")
-        click.echo(f"changes:  {crawl(session, slug=slug)}")
+        if adapter == "arcgis_feature_layer":
+            # the County's cases carry their own dates: read the layer, no pages
+            from councilhound import case_changes
+            click.echo(f"changes:  {case_changes.sync(session, JURISDICTION.projects.params)}")
+        else:
+            click.echo(f"changes:  {crawl(session, slug=slug)}")
 
 
 @cli.command("index-points")

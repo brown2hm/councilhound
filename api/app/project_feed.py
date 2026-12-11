@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from councilhound.config import JURISDICTION
 from councilhound.db.models import CityProject, Entity, ProjectChange, ProjectPageSnapshot
 
 PRIVATE_STEPS = ["Pre-application", "Under review", "Approved", "Under construction"]
@@ -61,8 +62,23 @@ def _page_text(row: CityProject, snap: ProjectPageSnapshot | None) -> str:
     return " ".join(parts)
 
 
+def _configured_process(row: CityProject, spec: dict) -> dict:
+    """Steps and stages pinned in projects.params.process (the County's
+    zoning cases): the case's labelled status says which step it is at."""
+    steps = list(spec.get("steps") or PRIVATE_STEPS)
+    status = (row.official_status or "").strip()
+    at = (spec.get("stages") or {}).get(status, 0)
+    outcome = (spec.get("outcomes") or {}).get(status)
+    if outcome:
+        steps[at] = status
+    return {"steps": steps, "at": at, "outcome": outcome}
+
+
 def process(row: CityProject, text: str, latest: str) -> dict:
     """Where the project stands, as one of four steps."""
+    spec = JURISDICTION.projects.params.get("process")
+    if spec:
+        return _configured_process(row, spec)
     low = f"{text} {latest}".lower()
     if project_kind(row) == "city":
         at = 0

@@ -240,6 +240,24 @@ projects:
       BOS Action: Before the Board
       Board Approved: Approved
       Waiting for Resubmission: Awaiting Resubmission
+    # the map home page's process tracker: four steps, and which step each
+    # (labelled) status sits at; outcome statuses replace the last step
+    process:
+      # the last step is "Decision": the Board decides rezonings and special
+      # exceptions, the Planning Commission final development plans
+      steps: [Filed, Staff review, Planning Commission, Decision]
+      stages:
+        Accepted: 0
+        Under Review: 1
+        Staff Report Complete: 1
+        Awaiting Resubmission: 1
+        Active: 1
+        Before the Planning Commission: 2
+        Before the Board: 3
+        Approved: 3
+        Denied: 3
+        Withdrawn: 1
+      outcomes: {Approved: approved, Denied: denied, Withdrawn: withdrawn}
     division_from_id:
       regex: "-([A-Z]{2})-"
       codes: {BR: Braddock, DR: Dranesville, FR: Franconia, HM: Hunter Mill, LE: Lee, MA: Mason,
@@ -271,6 +289,16 @@ display:
   ask_suggestion_labels: [Data center decisions this year, Recent Tysons rezonings, Most-discussed at the last Board meeting]
   ask_placeholder: What has the Board decided about affordable housing?
   boilerplate_terms: [government center, board auditorium]
+  map_feed:
+    intro: >-
+      Zoning cases on file with the County: filings, staff review, Planning
+      Commission and Board decisions, pinned to the site. Pick a change to fly there.
+    source_note: >-
+      Read daily from the County's zoning case records (PLUS), which date each
+      filing and status change. Numbers match the pins on the map.
+    kinds: false
+    no_photo: ""   # the case layer has no pictures: no placeholder
+    record_link: Open the case in PLUS
   glossary_overrides:
     # the County's Zoning Ordinance has no "special use permit"; its
     # case-by-case uses are special exceptions (Board) and special permits (BZA)
@@ -286,3 +314,4 @@ display:
 features:
   impact: false
   projects: true
+  project_changes: true

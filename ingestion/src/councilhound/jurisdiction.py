@@ -317,6 +317,10 @@ class Display(BaseModel):
     # a short chip label for each suggestion, in order (the map home's band)
     ask_suggestion_labels: list[str] = Field(default_factory=list)
     ask_placeholder: str = ""
+    # the map home page's copy where it differs from the City's (whose
+    # project pages it was written for): intro under the title, the note on
+    # where the changes come from, and whether projects split City/private
+    map_feed: dict[str, Any] = Field(default_factory=dict)
     boilerplate_terms: list[str] = Field(default_factory=list)
     glossary_overrides: list[dict[str, Any]] = Field(default_factory=list)
 

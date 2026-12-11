@@ -15,10 +15,11 @@ export async function generateMetadata() {
       description: `The week in ${j.identity.short_name} government: decisions, contested votes and what's next.`,
     };
   }
-  const place = j.identity.short_name;
+  // "the City of Fairfax" / "Fairfax County"
+  const place = /^(City|Town) of /.test(j.identity.short_name) ? `the ${j.identity.short_name}` : j.identity.short_name;
   return {
-    title: { absolute: `CouncilHound — what changed in the ${place}, on a map` },
-    description: `Recent changes on the ${place}'s development and capital project pages, pinned to the street they affect, with what's coming up on the next agendas.`,
+    title: { absolute: `CouncilHound — what changed in ${place}, on a map` },
+    description: `Recent changes on ${place}'s development and capital project pages, pinned to the street they affect, with what's coming up on the next agendas.`,
   };
 }
 

@@ -327,7 +327,7 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
             if not first_sync:
                 news.append((row, {
                     "kind": "new_project", "section": None,
-                    "headline": "Added to the city's project list",
+                    "headline": f"Added to the {JURISDICTION.identity.noun}'s project list",
                     "summary": d.description, "event_date": None,
                 }))
         else:
@@ -364,7 +364,9 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
             if d.lat is not None and d.lng is not None:
                 geocoded += 1
 
-    if news:
+    # a case layer dates its own filings and status moves; case_changes reads
+    # those (with their real dates) instead of the day this sync noticed them
+    if news and JURISDICTION.projects.adapter != "arcgis_feature_layer":
         from councilhound.project_changes import add_change
 
         session.flush()  # new rows need ids before their changes
