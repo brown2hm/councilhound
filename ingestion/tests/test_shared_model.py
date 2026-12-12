@@ -82,6 +82,15 @@ def test_item_kind():
     assert item_kind("Appointments to Boards, Authorities and Commissions") == "appointment"
     assert item_kind("Matters Presented by Board Members",
                      "Approve proclamation recognizing the Fairfax Women Soccer Association") == "ceremonial"
+    # a Board Matters bundle with real motions is not ceremony
+    assert item_kind("Matters Presented by Board Members – Supervisor Smith, Sully District", [
+        "Approve proclamation commending Celebrate Fairfax on its 43rd anniversary",
+        "Direct county executive to engage with Virginia Executive Order 22 on data centers",
+    ]) == "other"
+    assert item_kind("Matters Presented by Board Members – Supervisor Lusk", [
+        "Direct staff to prepare a resolution recognizing coach Ruth Gibson",
+        "Authorize settlement agreement with Flippo Construction Company",
+    ]) == "contract"
 
 
 # --- vote casts ---------------------------------------------------------
