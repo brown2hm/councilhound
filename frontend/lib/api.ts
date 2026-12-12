@@ -566,6 +566,8 @@ export interface MemberSummary {
   name: string;
   roles: string[];
   is_current: boolean;
+  /** the district the seat represents ("Springfield", "At-Large"); null where seats have none */
+  district?: string | null;
   votes_cast: number;
   last_vote: string | null;
   vote_stats: Record<string, number>; // yes | no | abstain | absent
@@ -666,6 +668,7 @@ export interface MemberDetail {
   roles: string[];
   body: string | null;
   is_current: boolean;
+  district?: string | null;
   vote_stats: Record<string, number>;
   record: MemberRecord;
   votes: MemberVote[];
@@ -1075,6 +1078,9 @@ export const api = {
     get<ChangesResponse>(`/entities/changes?days=${days}&limit=${limit}`),
   near: (lat: number, lng: number, radiusM: number) =>
     get<NearbyResponse>(`/entities/near?lat=${lat}&lng=${lng}&radius_m=${radiusM}`),
+  districts: () => get<DistrictMap>("/districts/"),
+  districtAt: (lat: number, lng: number) =>
+    get<DistrictLookup>(`/districts/lookup?lat=${lat}&lng=${lng}`),
   geocode: (q: string) =>
     get<GeocodeHit>(`/entities/geocode?q=${encodeURIComponent(q)}`, { fresh: true }),
   developmentChanges: (days = 90) => get<ProjectChangesResponse>(`/development/changes?days=${days}`),
@@ -1096,6 +1102,53 @@ export const api = {
   jurisdiction: () => get<Jurisdiction>("/jurisdiction/"),
   election: () => get<Election>("/election/"),
 };
+
+/** "Springfield District", or "At-large seat". */
+export function seatLabel(district: string | null | undefined): string | null {
+  if (!district) return null;
+  return district.toLowerCase().startsWith("at-large") ? "At-large seat" : `${district} District`;
+}
+
+/** Who sits for a district on one body. slug is null when the person has no member page yet. */
+export interface DistrictSeat {
+  body: string;
+  body_label: string;
+  title: string;
+  name: string;
+  slug: string | null;
+}
+
+export interface DistrictMap {
+  label: string;
+  source: string | null;
+  type: "FeatureCollection";
+  features: {
+    type: "Feature";
+    geometry: { type: "Polygon" | "MultiPolygon"; coordinates: unknown };
+    properties: { name: string; seats: DistrictSeat[] };
+  }[];
+}
+
+/** /districts/lookup: one district for a point or address; a community can span several. */
+export type DistrictLookup =
+  | {
+      kind: "point";
+      lat: number;
+      lng: number;
+      label: string;
+      district: string | null;
+      seats: DistrictSeat[];
+      source: string | null;
+      matched_address?: string | null;
+    }
+  | {
+      kind: "place";
+      place: string;
+      label: string;
+      outside_share: number;
+      source: string | null;
+      districts: { district: string; share: number; seats: DistrictSeat[] }[];
+    };
 
 export function formatDate(iso: string): string {
   return new Date(iso + "T00:00:00").toLocaleDateString("en-US", {

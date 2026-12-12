@@ -4,7 +4,7 @@ import FollowButton from "@/components/FollowButton";
 import MapClient from "@/components/MapClient";
 import StatusBadge from "@/components/StatusBadge";
 import UseMyLocation from "@/components/UseMyLocation";
-import { api, formatDate, type GeocodeHit, type MapLocation, type NearbyResult } from "@/lib/api";
+import { api, formatDate, type DistrictLookup, type GeocodeHit, type MapLocation, type NearbyResult } from "@/lib/api";
 import { getJurisdiction, type Jurisdiction } from "@/lib/jurisdiction";
 
 export async function generateMetadata() {
@@ -31,6 +31,40 @@ function fmtDistance(m: number): string {
   const miles = m / 1609.344;
   if (m < 300) return `${Math.round(m / 10) * 10} m`;
   return `${miles < 1 ? miles.toFixed(2) : miles.toFixed(1)} mi`;
+}
+
+/** "You're in the Springfield District": who sits for this spot, member by member. */
+function DistrictCallout({ hit, noun }: { hit: Extract<DistrictLookup, { kind: "point" }>; noun: string }) {
+  if (!hit.district) {
+    return (
+      <p className="mb-5 rounded-2xl border border-hairline bg-canvas px-5 py-3.5 text-sm text-muted">
+        This spot isn&apos;t inside one of the {noun}&apos;s {hit.label.toLowerCase()}s. It may be in an independent city or town.
+      </p>
+    );
+  }
+  return (
+    <div className="mb-5 rounded-2xl border border-hairline bg-canvas px-5 py-3.5 text-sm">
+      <span className="text-muted">{hit.label}: </span>
+      <span className="font-semibold">{hit.district}</span>
+      {hit.seats.map((s) => (
+        <span key={s.body}>
+          <span className="text-muted"> · {s.title === "Supervisor" ? "" : `${s.body_label} `}{s.title} </span>
+          {s.slug ? (
+            <Link href={`/members/${s.slug}`} className="font-semibold underline underline-offset-2">
+              {s.name}
+            </Link>
+          ) : (
+            <span className="font-semibold">{s.name}</span>
+          )}
+        </span>
+      ))}
+      {hit.source && (
+        <a href={hit.source} className="ml-2 text-[12px] text-muted underline underline-offset-2" target="_blank" rel="noreferrer">
+          official list
+        </a>
+      )}
+    </div>
+  );
 }
 
 function toMapLocation(r: NearbyResult): MapLocation {
@@ -86,7 +120,12 @@ export default async function NearbyPage({
     }
   }
 
-  const nearby = haveCoords ? await api.near(lat, lng, radius).catch(() => null) : null;
+  const [nearby, district] = haveCoords
+    ? await Promise.all([
+        api.near(lat, lng, radius).catch(() => null),
+        j.districts ? api.districtAt(lat, lng).catch(() => null) : null,
+      ])
+    : [null, null];
   const results = nearby?.results ?? [];
   const label = q && q !== "my location" ? `within ${RADII.find((r) => r.m === radius)?.label} of ${q}` : `within ${RADII.find((r) => r.m === radius)?.label} of this spot`;
 
@@ -95,7 +134,8 @@ export default async function NearbyPage({
       <h1 className="mb-1 text-[32px] font-medium tracking-[-0.5px]">Near me</h1>
       <p className="mb-5 max-w-[720px] text-sm text-muted">
         Projects and named places {j.identity.short_name}&apos;s public bodies have taken up near an
-        address, nearest first. Addresses are looked up and forgotten; nothing is stored.
+        address, nearest first{j.districts ? `, and the ${j.districts.label.toLowerCase()} it is in` : ""}. Addresses are
+        looked up and forgotten; nothing is stored.
       </p>
 
       <form method="get" action="/nearby" className="mb-3 flex flex-wrap items-center gap-2">
@@ -141,6 +181,8 @@ export default async function NearbyPage({
           />
         </div>
       )}
+
+      {district?.kind === "point" && <DistrictCallout hit={district} noun={j.identity.short_name} />}
 
       {!haveCoords && !geocodeError && (
         <p className="rounded-2xl border border-dashed border-hairline p-6 text-sm text-muted">

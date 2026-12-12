@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { bodyDot, getJurisdiction, legislativeBody } from "@/lib/jurisdiction";
-import { api, formatDate, type MemberSummary } from "@/lib/api";
+import { api, formatDate, seatLabel, type MemberSummary } from "@/lib/api";
 import { subjectOf } from "@/lib/subject";
 
 export async function generateMetadata() {
@@ -101,7 +101,7 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
                   {m.name}
                 </Link>
                 <div className="text-[12px] text-muted">
-                  {m.roles.join(" · ")}
+                  {[...m.roles, seatLabel(m.district)].filter(Boolean).join(" · ")}
                   {isMayor(m) && <span className="text-muted-soft"> · votes only to break a tie</span>}
                 </div>
               </td>
@@ -151,6 +151,15 @@ export default async function MembersPage() {
       <p className="mb-7 max-w-[76ch] text-sm text-muted">
         Voting records and recorded positions, parsed from meeting minutes and rosters. &ldquo;With the outcome&rdquo; is the
         share of a member&apos;s yes and no votes cast on the side that won.
+        {j.districts && (
+          <>
+            {" "}
+            <Link href="/nearby" className="font-semibold text-ink underline underline-offset-2">
+              Find your {j.districts.label.toLowerCase()}
+            </Link>{" "}
+            from an address.
+          </>
+        )}
       </p>
 
       <section className="mb-10">

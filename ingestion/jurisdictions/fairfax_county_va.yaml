@@ -418,6 +418,18 @@ display:
     - slug: second-reading
       remove: true
 
+# the nine supervisor (magisterial) districts; each member's district is in
+# bodies[].roster.static. Verified 2026-12-12: the layer's DISTRICT values
+# (upper case) match the roster's, and a Burke street point falls in Springfield.
+districts:
+  label: Supervisor District
+  layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/ArcGIS/rest/services/Supervisor_Districts/FeatureServer/0
+  name_field: DISTRICT
+  source: https://www.fairfaxcounty.gov/boardofsupervisors/members-and-districts
+  places_layers:
+    - https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer/5
+    - https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer/4
+
 features:
   impact: false
   projects: true

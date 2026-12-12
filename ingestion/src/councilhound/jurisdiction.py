@@ -358,6 +358,20 @@ class Features(BaseModel):
     project_changes: bool = False
 
 
+class Districts(BaseModel):
+    """Election districts members are elected or appointed from (the
+    County's nine supervisor districts). Members carry theirs in
+    bodies[].roster.static[].district; this is the map of them, so an
+    address or a community name can be matched to its members."""
+    label: str = "District"                # "Supervisor District": what one is called
+    layer_url: str                         # ArcGIS feature layer of the boundaries
+    name_field: str                        # attribute holding the district's name
+    source: str | None = None              # page residents can check it on
+    # Census TIGERweb layers searched for a community's outline ("Burke"):
+    # census-designated places, then incorporated towns
+    places_layers: list[str] = Field(default_factory=list)
+
+
 # --- the config ---------------------------------------------------------------
 
 class JurisdictionConfig(BaseModel):
@@ -392,6 +406,7 @@ class JurisdictionConfig(BaseModel):
     extraction: Extraction = Field(default_factory=Extraction)
     display: Display = Field(default_factory=Display)
     features: Features = Field(default_factory=Features)
+    districts: Districts | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "JurisdictionConfig":
