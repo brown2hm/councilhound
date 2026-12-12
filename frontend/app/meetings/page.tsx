@@ -80,8 +80,10 @@ function Dot({ body }: { body: string | null }) {
 }
 
 const MARK: Record<string, { glyph: string; className: string }> = {
+  approved: { glyph: "✓", className: "bg-tint-sage text-tint-sage-text" },
   passed: { glyph: "✓", className: "bg-tint-sage text-tint-sage-text" },
   failed: { glyph: "✕", className: "bg-tint-rust text-tint-rust-text" },
+  denied: { glyph: "✕", className: "bg-tint-rust text-tint-rust-text" },
   other: { glyph: "·", className: "bg-strong text-muted" },
 };
 
@@ -152,8 +154,9 @@ function MeetingRow({ m }: { m: MeetingSummary }) {
   const moreItems = votes.length ? 0 : Math.max(0, m.agenda_item_count - discussed.length);
   const passed = m.votes_passed ?? 0;
   const failed = m.votes_failed ?? 0;
+  const denied = m.votes_denied ?? 0;
   const lead = votes.length
-    ? `${passed} passed${failed ? `, ${failed} failed` : ""}`
+    ? `${passed} passed${denied ? `, ${denied} denied` : ""}${failed ? `, ${failed} failed` : ""}`
     : m.duration_seconds
       ? "No votes"
       : "No recording";

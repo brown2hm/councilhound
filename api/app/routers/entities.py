@@ -26,6 +26,7 @@ _ID = JURISDICTION.identity
 
 from app.db import db_session
 from app.decisions import council_decision
+from app.item_decisions import direction_of
 from app.links import clip_link
 from app.ratelimit import check_geocode_rate
 from app.wiki import entity_has_wiki, wiki_payload
@@ -583,6 +584,7 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
         for v in session.scalars(select(Vote).where(Vote.agenda_item_id.in_(item_ids))):
             votes_by_item.setdefault(v.agenda_item_id, []).append({
                 "description": v.description,
+                "direction": direction_of(v),
                 "motion_result": v.motion_result,
                 "vote_breakdown": v.vote_breakdown,
                 "estimated": v.source == "recording",

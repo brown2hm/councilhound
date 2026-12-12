@@ -17,6 +17,7 @@ import {
   type VoteInfo,
 } from "@/lib/api";
 import { voteShape } from "@/lib/briefing";
+import { dissentLabel, motionOutcome } from "@/lib/motions";
 import { askSuggestions, dayOf, daysBetween, docketEntry, localDay, type DocketEntry } from "@/lib/docket";
 import { bodyLabel, bodyRecommends, getJurisdiction, hotBodies, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
 import { electionAhead, electionInNews } from "@/lib/election";
@@ -37,7 +38,7 @@ const noun = () => jurisdiction()?.identity.noun ?? "city";
 // ledgers. Every row carries a noun and a reason.
 
 interface Decision {
-  badge: string; // PASSED | FAILED | CONTINUED | RECOMMENDED
+  badge: string; // PASSED | FAILED | DENIED | CONTINUED | RECOMMENDED
   tally: string; // "unanimous" | "4–2" | "5–0–1" | "" when the record has no count
   split: boolean; // at least one no vote
   dissent: string[]; // last names recorded as voting no
@@ -77,14 +78,17 @@ function deriveDecisions(details: MeetingDetail[]): Decision[] {
       const text = item.outcome ?? vote?.description ?? "";
       if (vote) {
         const shape = voteShape(vote, item.outcome);
+        // the item's decision, not the closest motion's result: a carried
+        // motion to deny is a denial, a failed amendment leaves it approved
+        const outcome = item.decision?.outcome ?? motionOutcome(vote);
         const badge =
-          vote.motion_result === "passed" ? "PASSED" : vote.motion_result === "failed" ? "FAILED" : "CONTINUED";
+          outcome === "denied" ? "DENIED" : outcome === "approved" ? "PASSED" : outcome === "failed" ? "FAILED" : "CONTINUED";
         const tint =
-          vote.motion_result === "passed"
+          outcome === "approved"
             ? shape.split
               ? TINTS.split
               : TINTS.approved
-            : vote.motion_result === "failed"
+            : outcome === "failed" || outcome === "denied"
               ? TINTS.denied
               : TINTS.deferred;
         const dissent = Object.entries(vote.vote_breakdown ?? {})
@@ -158,14 +162,16 @@ const unlabel = (text: string) => text.replace(/^\s*\[[^\]]*\]\s*/, "");
 function voteSentence(decisions: Decision[]): string {
   const passed = decisions.filter((d) => d.badge === "PASSED");
   const failed = decisions.filter((d) => d.badge === "FAILED").length;
-  const other = decisions.length - passed.length - failed;
+  const denied = decisions.filter((d) => d.badge === "DENIED").length;
+  const other = decisions.length - passed.length - failed - denied;
   const parts: string[] = [];
   if (passed.length) parts.push(`${plural(passed.length, "measure")} passed`);
+  if (denied) parts.push(`${word(denied)} denied`);
   if (failed) parts.push(`${word(failed)} failed`);
   if (other) parts.push(`${word(other)} still in motion`);
   if (!parts.length) return "";
   let s = parts.length > 1 ? parts.slice(0, -1).join(", ") + ", and " + parts.at(-1) : parts[0];
-  const voted = decisions.filter((d) => d.badge === "PASSED" || d.badge === "FAILED");
+  const voted = decisions.filter((d) => d.badge === "PASSED" || d.badge === "FAILED" || d.badge === "DENIED");
   const split = voted.filter((d) => d.split).length;
   const known = voted.filter((d) => d.tally).length;
   if (split) s += split === 1 ? ", one on a split vote" : `, ${word(split)} on split votes`;
@@ -297,12 +303,13 @@ const clock = (seconds: number) => {
 
 function contestedLede(d: Decision): Lede {
   const who = bodyLabel(d.body);
-  const verb = d.badge === "FAILED" ? "rejected" : `split ${d.tally || ""} on`.replace("  ", " ");
+  const verb =
+    d.badge === "FAILED" ? "rejected" : d.badge === "DENIED" ? `denied${d.tally ? `, ${d.tally},` : ""}` : `split ${d.tally || ""} on`.replace("  ", " ");
   const others = d.otherTallies.length
     ? ` ${d.otherTallies.length === 1 ? "A second motion on the item went" : "Other motions on the item went"} ${d.otherTallies.join(", ")}.`
     : "";
   return {
-    eyebrow: `${d.badge === "FAILED" ? "Failed vote" : "Split vote"} · ${who} · ${fmtShort(d.date)}`,
+    eyebrow: `${d.badge === "FAILED" ? "Failed vote" : d.badge === "DENIED" ? "Denied" : "Split vote"} · ${who} · ${fmtShort(d.date)}`,
     headline: (
       <>
         {who} {verb}{" "}
@@ -319,7 +326,7 @@ function contestedLede(d: Decision): Lede {
     quote: !d.said && d.text ? clip(d.text, 220) : undefined,
     meta: (
       <>
-        {d.dissent.length > 0 && <>Voting no: {d.dissent.join(", ")}.</>}
+        {d.dissent.length > 0 && <>{dissentLabel(d.badge === "DENIED" ? "denied" : null)}: {d.dissent.join(", ")}.</>}
         {d.tieBroken && (d.body === legislativeBody()?.key && legislativeBody()?.roles.includes("Mayor") ? " The Mayor broke the tie." : " It carried on a tie-breaking vote.")}
         {others}{" "}
         {!d.said && d.watchUrl && (
@@ -730,7 +737,7 @@ function Moved({ rows, fresh, days }: { rows: Row[]; fresh: EntityChange[]; days
             const vote = row.kind === "move" ? row.vote : row.d;
             const why = [
               clip(row.kind === "move" ? unlabel(row.c.update_text) : row.d.text, 150),
-              vote?.dissent.length ? `No: ${vote.dissent.join(", ")}.` : "",
+              vote?.dissent.length ? `${vote.badge === "DENIED" ? "To approve" : "No"}: ${vote.dissent.join(", ")}.` : "",
             ]
               .filter(Boolean)
               .join(" ");
@@ -956,7 +963,7 @@ export default async function Briefing() {
 
   const decisions = deriveDecisions(meetingDetails);
   const substantive = decisions.filter((d) => !isConsent(d));
-  const contested = substantive.filter((d) => d.split || d.badge === "FAILED");
+  const contested = substantive.filter((d) => d.split || d.badge === "FAILED" || d.badge === "DENIED");
 
   // The lede, in order of consequence: a hearing within days, a contested
   // vote, the next meeting with tracked business, then the plain count.

@@ -11,7 +11,8 @@ export const PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localho
 export interface MeetingDecision {
   label: string | null;
   title: string;
-  result: string | null; // passed | failed | deferred
+  result: string | null; // the item's decision: approved | denied | deferred | failed | withdrawn
+  kind?: string | null;
 }
 
 export interface MeetingSummary {
@@ -28,10 +29,26 @@ export interface MeetingSummary {
   discussed?: string[];
   votes_passed?: number;
   votes_failed?: number;
+  votes_denied?: number;
+}
+
+/** What an agenda item decided (item_decisions): a carried motion to deny is
+ * "denied"; a failed amendment does not decide an item whose main motion
+ * passed; kind sorts ceremony below substance. */
+export interface ItemDecision {
+  outcome: "approved" | "denied" | "deferred" | "failed" | "withdrawn" | "heard" | "none";
+  kind: string; // land_use | budget | ordinance | contract | appointment | ceremonial | procedural | other
+  source: string; // official | recording | agenda | none
+  deciding_vote_id: number | null;
+  direction: string | null;
+  motions: number;
 }
 
 export interface VoteInfo {
+  id?: number;
   description: string | null;
+  // approve | deny | defer | withdraw | amend | side | procedural | other
+  direction?: string | null;
   motion_result: string | null;
   vote_breakdown: Record<string, string>;
   // estimated from the meeting recording until the official record posts
@@ -123,6 +140,7 @@ export interface AgendaItemInfo {
   start_seconds: number | null;
   watch_url: string | null;
   votes: VoteInfo[];
+  decision?: ItemDecision | null;
   entities: AgendaItemEntity[];
   documents: MeetingDocument[];
   discussion: ItemDiscussion | null; // null without an index point or a transcript
