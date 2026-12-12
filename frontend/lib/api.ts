@@ -707,8 +707,21 @@ export interface ProjectChangeItem {
   upcoming: boolean;
   fresh: boolean; // within the last 30 days
   more_changes: number;
+  /** the case the newest change is on, when the entry stands for companion cases */
+  case?: string | null;
   /** the project's other changes in the window, newest first */
-  history?: { date: string; kind: string; headline: string; summary: string | null; before: string | null; after: string | null }[];
+  history?: {
+    date: string;
+    kind: string;
+    headline: string;
+    summary: string | null;
+    before: string | null;
+    after: string | null;
+    case?: string | null;
+  }[];
+  /** the other cases filed for the same development (the County's RZ + FDP,
+   * PCA + CDPA + FDPA bundles), shown as one entry under the lead case */
+  companions?: { slug: string; name: string; project_type: string | null; official_status: string | null; detail_url: string }[];
   description?: string | null;
   process: { steps: string[]; at: number; outcome: string | null };
   key_numbers: { label: string; value: string }[];

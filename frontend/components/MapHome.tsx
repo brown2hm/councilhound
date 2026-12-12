@@ -269,13 +269,17 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
         <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">
           {change.change_kind === "standing" ? "Where it stands" : <>What changed · {dateLabel(change)}</>}
         </p>
-        <p className="mt-1 text-[15px] font-semibold text-ink">{headlineOf(change.headline)}</p>
+        <p className="mt-1 text-[15px] font-semibold text-ink">
+          {headlineOf(change.headline)}
+          {change.case && change.case !== change.name && <span className="font-normal text-muted"> · {change.case}</span>}
+        </p>
         {change.summary && <p className="mt-1 text-[14px] leading-[1.5] text-body">{change.summary}</p>}
         {(change.history ?? []).length > 0 && (
           <ul className="mt-2.5 flex flex-col gap-2 border-t border-hairline pt-2.5">
             {change.history!.map((h, i) => (
               <li key={i} className="text-[13px] leading-snug text-body">
-                <span className="font-semibold text-ink">{formatDay(h.date)}</span> · {headlineOf(h.headline)}
+                <span className="font-semibold text-ink">{formatDay(h.date)}</span> · {h.case ? `${h.case}: ` : ""}
+                {headlineOf(h.headline)}
                 {h.before && h.after ? `: ${h.before} → ${h.after}` : ""}
                 {h.summary && <span className="block text-muted">{h.summary}</span>}
               </li>
@@ -309,6 +313,27 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
             the meeting
           </Link>
         </p>
+      )}
+
+      {(change.companions ?? []).length > 0 && (
+        <DetailSection title={`Filed as ${change.companions!.length + 1} cases`}>
+          <ul className="flex flex-col gap-1.5 text-[13px] leading-snug">
+            {[
+              { slug: change.slug, name: change.name, project_type: change.project_type, official_status: change.official_status },
+              ...change.companions!,
+            ].map((c) => (
+              <li key={c.slug}>
+                <Link href={`/development/${c.slug}`} className="font-semibold text-ink underline-offset-2 hover:underline">
+                  {c.name}
+                </Link>
+                <span className="text-muted">
+                  {c.project_type && <> · {c.project_type}</>}
+                  {c.official_status && <> · {c.official_status}</>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </DetailSection>
       )}
 
       {change.description && (
@@ -488,6 +513,7 @@ function ChangeCard({
           {change.title && (
             <span className="text-[12px] text-muted">
               {change.name}
+              {(change.companions ?? []).length > 0 && <> + {change.companions!.length} companion {change.companions!.length === 1 ? "case" : "cases"}</>}
               {applicantOf(change) && <> · {applicantOf(change)}</>}
             </span>
           )}

@@ -176,6 +176,48 @@ def key_numbers(row: CityProject, text: str) -> list[dict]:
     return out
 
 
+def _case_groups(session: Session) -> tuple[dict[int, int], dict[int, list[CityProject]]]:
+    """({project id: lead project id}, {lead id: its cases, lead first}) when
+    the jurisdiction groups companion cases (the County's zoning bundles,
+    app.case_groups); both empty otherwise."""
+    if not JURISDICTION.projects.params.get("group_companions"):
+        return {}, {}
+    from app.case_groups import group_cases, lead_rank
+
+    rows = [r for r in session.scalars(select(CityProject)) if project_kind(r) == "private"]
+    snaps = {s.city_project_id: s for s in session.scalars(select(ProjectPageSnapshot))}
+    lead_of = group_cases(rows, snaps)
+    groups: dict[int, list[CityProject]] = {}
+    for r in rows:
+        groups.setdefault(lead_of[r.id], []).append(r)
+    for members in groups.values():
+        members.sort(key=lead_rank)
+    return lead_of, groups
+
+
+def _history(changes: list[tuple[date, ProjectChange]], newest: ProjectChange,
+             case_name: dict[int, str] | None) -> list[dict]:
+    """An entry's other changes in the window, newest first. Companion cases
+    share one description, so a summary already shown above is left out."""
+    shown = {newest.summary}
+    out = []
+    for d, c in sorted(changes, key=lambda t: (t[0], t[1].id), reverse=True):
+        if c.id == newest.id:
+            continue
+        repeat = case_name is not None and c.summary in shown
+        shown.add(c.summary)
+        out.append({
+            "date": d.isoformat(),
+            "kind": c.kind,
+            "headline": c.headline,
+            "summary": None if repeat else c.summary,
+            "before": c.before if c.kind == "status" else None,
+            "after": c.after if c.kind == "status" else None,
+            "case": case_name.get(c.city_project_id) if case_name is not None else None,
+        })
+    return out[:6]
+
+
 def recent_changes(session: Session, days: int = 90, kind: str = "all",
                    today: date | None = None) -> dict:
     today = today or datetime.now(timezone.utc).date()
@@ -185,8 +227,17 @@ def recent_changes(session: Session, days: int = 90, kind: str = "all",
         .join(CityProject, ProjectChange.city_project_id == CityProject.id)
         .outerjoin(Entity, CityProject.entity_id == Entity.id)
     ).all()
+    # companion cases (one development filed as RZ + FDP, or PCA + CDPA +
+    # FDPA) make one entry, under the lead case
+    lead_of, groups = _case_groups(session)
+    projects_by_id = {p.id: p for _, p, _ in rows}
+    entity_slugs = {p.id: s for _, p, s in rows}
+    member_topics = {m.entity_id for ms in groups.values() if len(ms) > 1 for m in ms if m.entity_id}
+    topic_slugs = dict(session.execute(
+        select(Entity.id, Entity.canonical_slug).where(Entity.id.in_(member_topics))).all()) if member_topics else {}
 
-    # newest change per project, and every change in the window for its history
+    # newest change per project (or group), and every change in the window
+    # for its history
     latest: dict[int, tuple] = {}
     counts: dict[int, int] = {}
     history: dict[int, list[tuple[date, ProjectChange]]] = {}
@@ -196,18 +247,27 @@ def recent_changes(session: Session, days: int = 90, kind: str = "all",
             continue
         if kind in ("city", "private") and project_kind(project) != kind:
             continue
-        counts[project.id] = counts.get(project.id, 0) + 1
-        history.setdefault(project.id, []).append((when, change))
-        best = latest.get(project.id)
+        key = lead_of.get(project.id, project.id)
+        counts[key] = counts.get(key, 0) + 1
+        history.setdefault(key, []).append((when, change))
+        best = latest.get(key)
         if best is None or (when, change.id) > (best[0], best[1].id):
-            latest[project.id] = (when, change, project, entity_slug)
+            latest[key] = (when, change)
 
     snaps = {s.city_project_id: s for s in session.scalars(
         select(ProjectPageSnapshot).where(ProjectPageSnapshot.city_project_id.in_(list(latest))))}
 
-    ordered = sorted(latest.values(), key=lambda t: (t[0], t[1].id), reverse=True)
+    ordered = sorted(latest.items(), key=lambda kv: (kv[1][0], kv[1][1].id), reverse=True)
     items = []
-    for number, (when, change, project, entity_slug) in enumerate(ordered, start=1):
+    for number, (key, (when, change)) in enumerate(ordered, start=1):
+        members = groups.get(key) or [projects_by_id[key]]
+        project = members[0]
+        grouped = len(members) > 1
+        # the lead case may not be the one the meetings named: take the
+        # first case of the group that has a topic
+        entity_slug = next((topic_slugs[m.entity_id] for m in members if m.entity_id in topic_slugs),
+                           None) if grouped else entity_slugs.get(key)
+        case_name = {m.id: m.name.strip() for m in members}
         text = _page_text(project, snaps.get(project.id))
         items.append({
             "number": number,
@@ -229,23 +289,25 @@ def recent_changes(session: Session, days: int = 90, kind: str = "all",
             "change_kind": change.kind,
             "headline": change.headline,
             "summary": change.summary,
+            # which case the change is on, when the entry stands for several
+            "case": case_name.get(change.city_project_id) if grouped else None,
             "event_date": change.event_date.isoformat() if change.event_date else None,
             "date": when.isoformat(),
             "upcoming": bool(change.event_date and change.event_date > today),
             "fresh": (today - when).days <= 30,
-            "more_changes": counts[project.id] - 1,
-            "history": [
+            "more_changes": counts[key] - 1,
+            "history": _history(history[key], change, case_name if grouped else None),
+            # the other cases filed for the same development
+            "companions": [
                 {
-                    "date": d.isoformat(),
-                    "kind": c.kind,
-                    "headline": c.headline,
-                    "summary": c.summary,
-                    "before": c.before if c.kind == "status" else None,
-                    "after": c.after if c.kind == "status" else None,
+                    "slug": m.external_slug,
+                    "name": m.name.strip(),
+                    "project_type": m.project_type,
+                    "official_status": m.official_status,
+                    "detail_url": m.detail_url,
                 }
-                for d, c in sorted(history[project.id], key=lambda t: (t[0], t[1].id), reverse=True)
-                if c.id != change.id
-            ][:6],
+                for m in members[1:]
+            ],
             "description": project.description,
             "process": process(project, text, change.summary or ""),
             "key_numbers": key_numbers(project, text),
