@@ -29,7 +29,7 @@ def test_board_rows_parse_as_single_body(county):
     assert len(meetings) == 3
     m = meetings[0]
     assert m.body == "board_of_supervisors" and m.meeting_type == "bos_meeting"
-    assert m.title.startswith("Sept. 15, 2026 Board of Supervisors Meeting")
+    assert m.title.startswith("Board of Supervisors Meeting")  # the date has its own field
     assert m.meeting_date.isoformat() == "2026-09-15"
     assert m.clip_id == "4241"  # the English-captions clip, not the Spanish one (4247)
     assert m.duration_seconds is None  # no Duration column; filled from the transcript
@@ -105,3 +105,23 @@ def test_index_points_match_by_title_when_labels_do_not():
         "Public Hearing on SE-2026-PR-00019 (DICK'S Sporting Goods, Inc.) (Providence District)", points) == 27792
     assert match_index_point_by_title("Closed Session", points) is None  # too short to trust
     assert match_index_point_by_title("Something entirely different about nothing at all", points) is None
+
+
+@pytest.mark.parametrize("row_name,title", [
+    ("Dec. 9, 2026 PC", "Planning Commission Meeting"),
+    ("Dec. 8, 2026 Board of Supervisors Meeting", "Board of Supervisors Meeting"),
+    ("Dec. 10, 2026 PC Schools Committee", "Planning Commission Schools Committee"),
+    ("Dec. 3, 2026 Continuation of the Meeting of Dec. 2, 2026 PC",
+     "Planning Commission: continuation of the Dec. 2 meeting"),
+])
+def test_row_names_become_consistent_titles(county, row_name, title):
+    from councilhound.scraper.granicus import rewrite_title
+
+    cfg, _ = county
+    assert rewrite_title(row_name, cfg.granicus.row.title_rewrites) == title
+
+
+def test_parsed_rows_carry_rewritten_titles(county):
+    cfg, reg = county
+    for m in parse_archive((FIX / "view7_archive.html").read_text(), "7", cfg, reg):
+        assert not m.title[:1].isdigit() and not m.title.startswith(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"))

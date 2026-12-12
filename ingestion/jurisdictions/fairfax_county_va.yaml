@@ -65,6 +65,13 @@ granicus:
   row:
     clip_select: first
     clip_label_prefer: English      # rows carry an English-captions and a Spanish-captions clip
+    # rows are named "Dec. 9, 2026 PC" / "Dec. 8, 2026 Board of Supervisors
+    # Meeting": drop the date (it has its own field) and spell out "PC"
+    title_rewrites:
+      - ['^[A-Z][a-z]{2,4}\.? \d{1,2}, \d{4}\s+', '']
+      - ['^Continuation of the Meeting of ([A-Z][a-z]{2,4}\.? \d{1,2}), \d{4} PC$', 'Planning Commission: continuation of the \1 meeting']
+      - ['^PC$', 'Planning Commission Meeting']
+      - ['^PC\b', 'Planning Commission']
     external_archive:
       link_text_contains: Full Meeting Archive
       doc_type: meeting_page
@@ -92,7 +99,7 @@ granicus:
 bodies:
   - key: board_of_supervisors
     label: Board of Supervisors
-    short: Board
+    short: board
     color: 0
     hot: true
     agenda_has_outcomes: true

@@ -571,6 +571,7 @@ export interface MemberSummary {
   vote_stats: Record<string, number>; // yes | no | abstain | absent
   with_outcome_pct: number | null; // share of yes/no votes cast on the winning side
   last_no: MemberLastNo | null;
+  term?: MemberTerm | null; // the seat's term, when the body has a pinned schedule
 }
 
 export interface MemberVoteTopic {
@@ -838,7 +839,9 @@ export interface MemberTerm {
   next_election: string | null;
   on_ballot: boolean | null;
   seats_up: string | null;
+  ballot_date?: string | null; // the pinned election, past or ahead
   note: string | null;
+  seat_note?: string | null; // this member's own line: how the election went for them
   source: string;
   verified: string;
 }
