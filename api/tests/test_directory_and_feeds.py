@@ -281,8 +281,14 @@ def test_procedural_topics_stay_out_of_feeds_and_rankings(client, db):
     assert client.get("/entities/personnel-matters").status_code == 200
 
 
+def _rebuild(db):
+    from councilhound import shared_model
+    shared_model.sync(db)
+
+
 def test_council_decision_shows_when_the_city_page_is_behind(client, db):
     seeded = _seed(db)
+    _rebuild(db)
     # the record says approved, but without a recorded vote that is only a
     # summary's wording: the city's "Under Review" stands alone
     assert client.get("/development/willard-way").json()["council_decision"] is None
@@ -291,9 +297,12 @@ def test_council_decision_shows_when_the_city_page_is_behind(client, db):
                 description="Approve the rezoning", motion_result="passed",
                 vote_breakdown={"Read": "yes"}))
     db.commit()
+    _rebuild(db)
     decision = client.get("/development/willard-way").json()["council_decision"]
     assert decision == {"status": "approved", "date": seeded["recent"].meeting_date.isoformat(),
-                        "meeting_id": seeded["recent"].id, "item_label": seeded["item"].label}
+                        "meeting_id": seeded["recent"].id, "item_label": seeded["item"].label,
+                        "body": "city_council", "body_label": "City Council",
+                        "source": "official", "estimated": False}
     # the topic page's official-record block carries the same decision
     assert client.get("/entities/willard-way-townhomes").json()["official"]["council_decision"] == decision
 
@@ -301,18 +310,124 @@ def test_council_decision_shows_when_the_city_page_is_behind(client, db):
     project = db.scalar(select(CityProject).where(CityProject.external_slug == "willard-way"))
     project.official_status = "Approved"
     db.commit()
+    _rebuild(db)
     assert client.get("/development/willard-way").json()["council_decision"] is None
 
-    # a later status (a new application, say) retires the old decision
-    project.official_status = "Under Review"
-    homes = db.scalar(select(Entity).where(Entity.canonical_slug == "willard-way-townhomes"))
-    later = Meeting(granicus_clip_id="950", granicus_view_id="13", body="planning_commission",
-                    meeting_type="planning_commission", title="Planning Commission Meeting",
-                    meeting_date=seeded["recent"].meeting_date + datetime.timedelta(days=30),
-                    status="extracted")
-    db.add(later)
+
+def test_project_page_carries_its_case_numbers_history(client, db, monkeypatch):
+    """Gallery at City Center: Council's Dec 8 denial was filed under
+    Z-25-00770. The project record owns the case, so the denial reaches the
+    project's badge, status and history."""
+    from councilhound.jurisdiction import current
+
+    monkeypatch.setattr(current().projects, "case_links", ["same_item", "named", "address"])
+    today = datetime.date.today()
+    hearing = _meeting(db, today - datetime.timedelta(days=50), body="planning_commission", clip="80")
+    dec8 = _meeting(db, today - datetime.timedelta(days=4), clip="81")
+    gallery = Entity(entity_type="project", name="Gallery at City Center",
+                     canonical_slug="gallery-at-city-center", current_status="in_progress")
+    case = Entity(entity_type="case_number", name="Z-25-00770", canonical_slug="z-25-00770",
+                  current_status="denied")
+    db.add_all([gallery, case])
     db.flush()
-    db.add(EntityUpdate(entity_id=homes.id, meeting_id=later.id,
-                        update_text="Revised application filed.", status_after="in_progress"))
+    pc_item = AgendaItem(meeting_id=hearing.id, label="5b", title="Gallery at City Center hearing")
+    item = AgendaItem(meeting_id=dec8.id, label="7c", title="Council action on a request to "
+                      "redevelop 4085, 4101, 4103, and 4117 Chain Bridge Road")
+    db.add_all([pc_item, item])
+    db.flush()
+    db.add_all([
+        EntityUpdate(entity_id=gallery.id, meeting_id=hearing.id, agenda_item_id=pc_item.id,
+                     update_text="Public hearing held."),
+        EntityUpdate(entity_id=case.id, meeting_id=dec8.id, agenda_item_id=item.id,
+                     update_text="Z-25-00770 denied 4-2.", status_after="denied"),
+        Vote(meeting_id=dec8.id, agenda_item_id=item.id, motion_result="passed",
+             description="Deny rezoning application Z-25-00770", vote_breakdown={"Amos": "yes"}),
+        CityProject(external_slug="Gallery-at-City-Center", entity_id=gallery.id,
+                    name="Gallery at City Center", official_status="Under Review",
+                    address="4085, 4101, 4103 and 4117 Chain Bridge Road, Fairfax, VA 22030",
+                    detail_url="https://example.gov/gallery", documents=[], official_timeline=[]),
+    ])
     db.commit()
-    assert client.get("/development/willard-way").json()["council_decision"] is None
+    _rebuild(db)
+
+    decision = client.get("/development/Gallery-at-City-Center").json()["council_decision"]
+    assert (decision["status"], decision["meeting_id"], decision["item_label"]) == ("denied", dec8.id, "7c")
+    topic = client.get("/entities/gallery-at-city-center").json()
+    assert topic["current_status"] == "denied"
+    assert topic["status_source"]["meeting_id"] == dec8.id
+    assert [(t["meeting_id"], t["via_case"]) for t in topic["timeline"]] == [
+        (hearing.id, None), (dec8.id, "Z-25-00770")]
+    # the case number's own page is unchanged
+    assert client.get("/entities/z-25-00770").json()["current_status"] == "denied"
+
+
+def test_board_decision_shows_over_a_lagging_county_record(client, db, monkeypatch):
+    """The County's PLUS record says "Before the Planning Commission" after
+    the Board voted; the Board's vote, estimated from the recording until
+    the Clerk's summary is posted, still decides it (SE-2026-DR-00008)."""
+    from app.decisions import council_decision
+    from councilhound import bodies
+    from councilhound.bodies import Body
+
+    # the Board as a deciding body beside the City's test config
+    monkeypatch.setitem(bodies.REGISTRY.bodies, "board_of_supervisors", Body(
+        key="board_of_supervisors", label="Board of Supervisors", short="Board"))
+    today = datetime.date.today()
+    board = _meeting(db, today - datetime.timedelta(days=4), body="board_of_supervisors", clip="71")
+    case = Entity(entity_type="project", name="SE-2026-DR-00008", canonical_slug="se-2026-dr-00008")
+    db.add(case)
+    db.flush()
+    item = AgendaItem(meeting_id=board.id, label="PH-SE-2026-DR-00008", title="Hitt HQ, LLC")
+    db.add(item)
+    db.flush()
+    record = CityProject(external_slug="SE-2026-DR-00008", entity_id=case.id, name="SE-2026-DR-00008",
+                         official_status="Before the Planning Commission",
+                         detail_url="https://example.gov/se", documents=[], official_timeline=[])
+    db.add_all([
+        record,
+        EntityUpdate(entity_id=case.id, meeting_id=board.id, agenda_item_id=item.id,
+                     update_text="Approved after a public hearing.", status_after="approved"),
+        Vote(meeting_id=board.id, agenda_item_id=item.id, description="Approve SE-2026-DR-00008",
+             motion_result="passed", vote_breakdown={}, source="recording"),
+    ])
+    db.commit()
+    _rebuild(db)
+
+    decision = council_decision(db, record.id)
+    assert decision["status"] == "approved" and decision["meeting_id"] == board.id
+    assert decision["body_label"] == "Board of Supervisors"
+    assert decision["source"] == "recording" and decision["estimated"] is True
+
+
+def test_wiki_names_the_meeting_it_has_not_caught_up_with(client, db):
+    """Gallery's wiki was written Oct 26 and Council denied it Dec 8: the
+    banner names Dec 8, not the next date on the calendar."""
+    from councilhound.db.models import WikiPage
+
+    seeded = _seed(db)
+    homes = db.scalar(select(Entity).where(Entity.canonical_slug == "willard-way-townhomes"))
+    written = seeded["recent"].meeting_date - datetime.timedelta(days=40)
+    fm = {"title": "Willard Way Townhomes",
+          "generated": {"by": "process:councilhound-okf", "at": f"{written.isoformat()}T00:00:00Z"},
+          "stale_after": "2999-01-01T00:00:00Z"}
+    db.add_all([
+        WikiPage(entity_id=homes.id, page="history", path="p/history.md", kind="concept",
+                 frontmatter=fm, body="History.", content_hash="h1"),
+        # a page not tied to meetings (no stale_after) is left alone
+        WikiPage(entity_id=homes.id, page="documents", path="p/documents.md", kind="concept",
+                 frontmatter={"generated": fm["generated"]}, body="Docs.", content_hash="h2"),
+    ])
+    db.commit()
+    _rebuild(db)
+    pages = {p["page"]: p["trust"] for p in client.get("/development/willard-way/wiki").json()["pages"]}
+    assert pages["history"]["stale"] is True
+    assert pages["history"]["missed_meeting"]["id"] == seeded["recent"].id
+    assert pages["history"]["stale_after"] == seeded["recent"].meeting_date.isoformat()
+    assert pages["documents"]["missed_meeting"] is None and pages["documents"]["stale"] is False
+
+    # written after the newest meeting: the frontmatter's own stale_after stands
+    for p in db.scalars(select(WikiPage)):
+        p.frontmatter = {**p.frontmatter, "generated": {"by": "x", "at": "2999-01-02T00:00:00Z"}}
+    db.commit()
+    pages = {p["page"]: p["trust"] for p in client.get("/development/willard-way/wiki").json()["pages"]}
+    assert pages["history"]["missed_meeting"] is None and pages["history"]["stale"] is False

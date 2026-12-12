@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from councilhound.db.models import Entity, WikiPage
+from councilhound.db.models import Entity, EntityUpdate, Meeting, WikiPage
 
 # reading order for concept pages; anything unknown sorts after, alphabetically
 _PAGE_ORDER = {name: i for i, name in enumerate(
@@ -102,12 +102,46 @@ def entity_has_wiki(session: Session, entity_id: int | None) -> bool:
         .limit(1)) is not None
 
 
+def _latest_meeting(session: Session, entity_id: int) -> Meeting | None:
+    """The newest meeting the record files anything about this entity
+    under, or under a case number its project owns (Gallery at City
+    Center's Dec 8 denial sits under Z-25-00770)."""
+    from app.decisions import filed_cases, project_for_entity
+
+    ids = [entity_id, *filed_cases(session, project_for_entity(session, entity_id), entity_id)]
+    return session.scalar(
+        select(Meeting).join(EntityUpdate, EntityUpdate.meeting_id == Meeting.id)
+        .where(EntityUpdate.entity_id.in_(ids))
+        .order_by(Meeting.meeting_date.desc(), Meeting.id.desc()).limit(1))
+
+
+def _with_missed_meeting(trust: dict, frontmatter: dict | None, latest: Meeting | None) -> dict:
+    """A meeting-driven page (one that carries `stale_after`) written before
+    the newest meeting on this project is out of date whatever `stale_after`
+    says, and the meeting to name is that one, not the next on the calendar.
+    `missed_meeting` names it; `stale_after` then points at its date."""
+    trust = {**trust, "missed_meeting": None}
+    if latest is None or not (frontmatter or {}).get("stale_after"):
+        return trust
+    written = _instant(generated_at(frontmatter))
+    if written is None or latest.meeting_date <= written.date():
+        return trust
+    trust.update(
+        stale=True,
+        stale_after=latest.meeting_date.isoformat(),
+        missed_meeting={"id": latest.id, "date": latest.meeting_date.isoformat(),
+                        "title": latest.title, "body": latest.body},
+    )
+    return trust
+
+
 def wiki_payload(session: Session, entity: Entity) -> dict | None:
     rows = session.scalars(
         select(WikiPage).where(WikiPage.entity_id == entity.id)).all()
     concepts = [r for r in rows if r.kind == "concept"]
     if not concepts:
         return None
+    latest = _latest_meeting(session, entity.id)
     concepts.sort(key=lambda r: (_PAGE_ORDER.get(r.page, len(_PAGE_ORDER)), r.page))
     log_row = next((r for r in rows if r.kind == "log"), None)
     pushed = [r.pushed_at for r in rows if r.pushed_at is not None]
@@ -125,7 +159,7 @@ def wiki_payload(session: Session, entity: Entity) -> dict | None:
                 # `timestamp` for pages pushed before the migration (§13.1)
                 "timestamp": generated_at(r.frontmatter),
                 "generated": (r.frontmatter or {}).get("generated"),
-                "trust": trust_block(r.frontmatter),
+                "trust": _with_missed_meeting(trust_block(r.frontmatter), r.frontmatter, latest),
                 "frontmatter": r.frontmatter or {},
                 "body": r.body,
             }

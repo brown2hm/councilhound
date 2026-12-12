@@ -261,6 +261,8 @@ export interface TimelineEntry {
   minutes_url: string | null;
   watch_url: string | null;
   votes: VoteInfo[];
+  /** the case number this row was filed under, when the project owns it */
+  via_case?: string | null;
 }
 
 export interface StatusSource {
@@ -365,6 +367,13 @@ export interface CouncilDecision {
   date: string;
   meeting_id: number;
   item_label: string | null;
+  /** the deciding body's key and display label ("City Council", "Board of Supervisors") */
+  body?: string;
+  body_label?: string;
+  /** official | recording | agenda: where the item's decision was read from */
+  source?: string;
+  /** the deciding vote was estimated from the recording, not yet the official record */
+  estimated?: boolean;
 }
 
 export interface CityProjectOfficial {
@@ -530,6 +539,8 @@ export interface WikiTrust {
   edited_since_review: boolean;
   stale_after: string | null;
   stale: boolean;
+  /** the newest meeting on this project, when the page was written before it */
+  missed_meeting?: { id: number; date: string; title: string; body: string } | null;
 }
 
 export interface WikiPageInfo {

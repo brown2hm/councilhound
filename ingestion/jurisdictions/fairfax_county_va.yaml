@@ -358,6 +358,10 @@ projects:
       regex: "-([A-Z]{2})-"
       codes: {BR: Braddock, DR: Dranesville, FR: Franconia, HM: Hunter Mill, LE: Lee, MA: Mason,
               MV: Mount Vernon, PR: Providence, SP: Springfield, SU: Sully}
+  # Every official record is a case, so a case number already names its
+  # project; only a stem without the record's "-002" suffix needs filing
+  # (councilhound.case_links).
+  case_links: [suffix]
 
 extraction:
   # PC committees post no agenda: their transcripts are the record

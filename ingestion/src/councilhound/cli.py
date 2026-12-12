@@ -867,6 +867,23 @@ def normalize_cases(apply):
         click.echo(json.dumps(normalize_case_entities(session, apply=apply), indent=2))
 
 
+@cli.command("link-cases")
+def link_cases_cmd():
+    """Report which case numbers the meetings name ("Z-25-00770") would be
+    filed with which official project, and on what evidence. The shared
+    model applies these links on every run (`shared-model`); this only
+    reads. Evidence per projects.case_links in the jurisdiction YAML."""
+    import dataclasses
+    import json
+
+    from councilhound.case_links import case_links
+    from councilhound.db.session import get_session
+
+    with get_session() as session:
+        found = case_links(session)
+        click.echo(json.dumps([dataclasses.asdict(p) for p in found], indent=2))
+
+
 @cli.command("projects-discover")
 @click.argument("url", required=False)
 def projects_discover(url):

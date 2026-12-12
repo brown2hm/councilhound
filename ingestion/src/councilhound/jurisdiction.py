@@ -301,6 +301,15 @@ class Projects(BaseModel):
     adapter: str = "none"                  # id in councilhound.scraper.projects
     generic_name_tokens: list[str] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
+    # How councilhound.case_links files a case number the meetings name with
+    # the official project it belongs to (empty: never):
+    #   same_item  the case and exactly one official project share an agenda item
+    #   named      the official record itself prints the case number
+    #   address    the item's street address is exactly one project's address
+    #   suffix     the case is the stem of exactly one official record id
+    #              ("FDPA-2022-DR-00006" -> "FDPA-2022-DR-00006-002")
+    case_links: list[Literal["same_item", "named", "address", "suffix"]] = Field(
+        default_factory=list)
 
 
 class CaseNumbers(BaseModel):
