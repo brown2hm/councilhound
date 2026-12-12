@@ -22,7 +22,7 @@ from app.discussion import topic_context, transcript_discussion
 from app.dissent import dissent_quotes
 from app.links import clip_link
 from app.item_decisions import VOTE_ORDER, direction_of, item_decisions
-from councilhound.item_decisions import motion_direction, outcome_of
+from councilhound.item_decisions import item_kind, motion_direction, outcome_of
 
 router = APIRouter()
 
@@ -116,8 +116,13 @@ def _decisions(meeting_ids: list[int], session: Session) -> dict[int, dict]:
         if not desc or _PROCEDURAL.search(desc):
             continue
         outcome = outcome_of(result, motion_direction(desc))
-        d["decisions"].append({"label": None, "title": desc, "result": outcome, "kind": None})
+        d["decisions"].append({"label": None, "title": desc, "result": outcome,
+                               "kind": item_kind(None, desc)})
         _tally(d, outcome)
+    # substance first: the list shows a meeting's first few decisions, and
+    # a Board meeting's proclamations used to fill them (finding 9)
+    for d in out.values():
+        d["decisions"].sort(key=lambda x: x["kind"] in ("ceremonial", "procedural"))
     return out
 
 
