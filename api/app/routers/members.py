@@ -1,8 +1,12 @@
-"""Council members, commissioners & school board members: roster derived
-from title aliases ("Mayor Read", "Commissioner Cunningham", "School Board
-Chair Pitches"), voting records matched by the
-last-name keys the minutes use in vote breakdowns, and per-topic commentary
-pulled back out of the entity profiles.
+"""Council members, commissioners, supervisors & school board members.
+
+The roster is the `memberships` table (who sat on which body, in which
+role, current or not) and each member's votes are the `vote_casts` rows
+keyed to their person id (councilhound.shared_model). Neither is matched
+from names here: vote_casts resolved every breakdown name once, at write
+time, so a recording estimate's "Phillip A. Niedzielski-Eichner", a Board
+summary's "Sizemore Heizer" and the City minutes' "Read" all land on the
+right person, and a surname two members share lands on neither.
 
 The detail endpoint also reads the record the way a reader would: which
 votes were contested, where the member stood on them, who they vote with,
@@ -16,14 +20,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from councilhound.db.models import (
-    AgendaItem, Document, Entity, EntityAlias, EntityMention, EntityProfile,
-    EntityUpdate, Meeting, UpcomingMeeting, Vote,
+    AgendaItem, Entity, EntityMention, EntityProfile, EntityUpdate, Meeting, Membership,
+    UpcomingMeeting, Vote, VoteCast,
 )
 from councilhound.bodies import REGISTRY
 from councilhound.config import LOCAL_TZ
-from councilhound.entities import resolve_entity
-from councilhound.people import breakdown_key, last_name, name_keys  # noqa: F401 (ask_tools)
-from councilhound.seed import parse_roster, shared_surnames
+from councilhound.people import last_name  # noqa: F401 (ask_tools)
 
 from app.db import db_session
 from app.links import clip_link
@@ -31,17 +33,8 @@ from app.terms import term_for
 
 router = APIRouter()
 
-# Title-alias prefix -> role title, longest prefix first so a body-qualified
-# title ("school board chair ") is not claimed by the bare one ("chair ");
-# role display order and role -> body, all from the jurisdiction's roster
-# config (bodies[].roster.roles).
-_TITLE_ROLES = [(prefix, title) for prefix, title, _body in REGISTRY.title_roles()]
 _ROLE_ORDER = REGISTRY.role_order()
 _ROLE_BODY = {title: body for _prefix, title, body in REGISTRY.title_roles()}
-# Surnames two pinned members of one body share ("Thomas" on the County
-# Planning Commission): a bare "Thomas" in a breakdown could be either, so
-# it counts for neither; full names still match.
-_AMBIGUOUS = frozenset(s for b in REGISTRY.bodies.values() for s in shared_surnames(b))
 
 # Kinds of item a vote can be about, from the agenda title and the motion
 # text as filed. Order matters: the first match wins.
@@ -65,108 +58,56 @@ MAX_SPLIT_PATTERNS = 5
 MAX_MATTERS = 12
 
 
+def _role_titles(body_key: str, role_key: str) -> list[str]:
+    """A membership's role key ('chair') as the titles the page shows: the
+    role's own and those it also holds (a Commission Chair is a
+    Commissioner)."""
+    body = REGISTRY.bodies.get(body_key)
+    roles = body.roster.roles if body and body.roster else {}
+    role = roles.get(role_key)
+    if role is None:
+        return []
+    return [role.title] + [roles[o].title for o in role.also if o in roles]
+
+
 def _roster(session: Session) -> dict[int, dict]:
-    """person entity id -> {entity, roles} for people with a title alias."""
-    rows = session.execute(
-        select(Entity, EntityAlias.alias)
-        .join(EntityAlias, EntityAlias.entity_id == Entity.id)
-        .where(Entity.entity_type == "person")
-    ).all()
+    """person entity id -> {entity, roles, bodies, current} from memberships."""
     members: dict[int, dict] = {}
-    for entity, alias in rows:
-        a = alias.lower()
-        for prefix, role in _TITLE_ROLES:
-            if a.startswith(prefix):
-                m = members.setdefault(entity.id, {"entity": entity, "roles": set()})
-                m["roles"].add(role)
-                break
-    # Members pinned in the config (bodies[].roster.static) are on the
-    # roster even without a title alias: the County Planning Commission's
-    # two Thomases get no "Commissioner Thomas" because they share it.
-    for body in REGISTRY.bodies.values():
-        if body.roster is None:
-            continue
-        for pinned in body.roster.static:
-            role = body.roster.roles.get(pinned.role)
-            entity = resolve_entity(session, "person", pinned.name, create=False)
-            if role is None or entity is None or entity.entity_type != "person":
-                continue
-            m = members.setdefault(entity.id, {"entity": entity, "roles": set()})
-            m["roles"].add(role.title)
-            m["roles"].update(body.roster.roles[o].title for o in role.also
-                              if o in body.roster.roles)
+    rows = session.execute(
+        select(Membership, Entity).join(Entity, Entity.id == Membership.person_entity_id)
+    ).all()
+    for ms, entity in rows:
+        m = members.setdefault(entity.id, {"entity": entity, "roles": set(), "bodies": set(),
+                                           "current": False, "districts": {}})
+        m["roles"].update(_role_titles(ms.body, ms.role))
+        m["bodies"].add(ms.body)
+        m["current"] = m["current"] or bool(ms.current)
+        if ms.district:
+            m["districts"][ms.body] = ms.district
     return members
 
 
 def _current_slugs(session: Session) -> set[str]:
-    """Slugs of people on each body's CURRENT roster, parsed from the most
-    recent agenda header that yields names (the 24-month window spans a
-    council turnover, so membership can't be assumed from aliases alone)."""
-    current: set[str] = set()
-    for body in REGISTRY.bodies.values():
-        if body.roster is None:
-            continue
-        docs = session.execute(
-            select(Document.raw_text)
-            .join(Meeting, Document.meeting_id == Meeting.id)
-            .where(Meeting.body == body.key, Document.doc_type == "agenda",
-                   Document.raw_text.isnot(None))
-            .order_by(Meeting.meeting_date.desc())
-            .limit(5)
-        ).scalars()
-        for raw_text in docs:
-            names = [n for v in parse_roster(raw_text, body).values() for n in v]
-            if not names:
-                continue  # malformed/special-meeting header; try the next one
-            for name in names:
-                entity = resolve_entity(session, "person", name, create=False)
-                if entity is not None:
-                    current.add(entity.canonical_slug)
-            break
-    return current
+    """Slugs of people on a body's current roster (memberships.current)."""
+    return {m["entity"].canonical_slug for m in _roster(session).values() if m["current"]}
 
 
-def _vote_rows(session: Session) -> list[tuple]:
-    return session.execute(
-        select(Vote, Meeting, AgendaItem)
-        .join(Meeting, Vote.meeting_id == Meeting.id)
-        .outerjoin(AgendaItem, Vote.agenda_item_id == AgendaItem.id)
-        .order_by(Meeting.meeting_date.desc(), Vote.id.desc())
-    ).all()
+def _cast_rows(session: Session, person_ids=None, vote_ids=None) -> list[tuple]:
+    """(VoteCast, Vote, Meeting, AgendaItem), newest first, for resolved casts."""
+    q = (select(VoteCast, Vote, Meeting, AgendaItem)
+         .join(Vote, Vote.id == VoteCast.vote_id)
+         .join(Meeting, Meeting.id == Vote.meeting_id)
+         .outerjoin(AgendaItem, Vote.agenda_item_id == AgendaItem.id)
+         .where(VoteCast.person_entity_id.isnot(None)))
+    if person_ids is not None:
+        q = q.where(VoteCast.person_entity_id.in_(person_ids))
+    if vote_ids is not None:
+        q = q.where(VoteCast.vote_id.in_(vote_ids))
+    return session.execute(q.order_by(Meeting.meeting_date.desc(), Vote.id.desc())).all()
 
 
 def _sorted_roles(roles: set) -> list[str]:
     return sorted(roles, key=lambda r: _ROLE_ORDER.get(r, 9))
-
-
-def _cast_keys(name: str) -> set[str]:
-    """Breakdown keys that count as this member, normalized: the full name
-    (recording estimates and Planning Commission roll calls write "Phillip
-    A. Niedzielski-Eichner"), the last or two-word surname the minutes use
-    ("Sizemore Heizer"), and the final part of a hyphenated one (minutes
-    write "Chandler" for Hardy-Chandler)."""
-    return name_keys(name, _AMBIGUOUS)
-
-
-def _cast_for(breakdown: dict | None, keys: set[str]) -> str | None:
-    for member_name, cast in (breakdown or {}).items():
-        if breakdown_key(member_name) in keys:
-            return cast
-    return None
-
-
-def _role_bodies(roles) -> set[str]:
-    return {_ROLE_BODY[r] for r in roles if r in _ROLE_BODY}
-
-
-def _votes_here(member_bodies: set[str], meeting_body: str) -> bool:
-    """A member's votes count only at meetings of a body they sit on, so a
-    surname shared across bodies is not credited to the wrong person."""
-    return not member_bodies or meeting_body in member_bodies
-
-
-def _tally(breakdown: dict | None) -> dict[str, int]:
-    return dict(Counter(v for v in (breakdown or {}).values()))
 
 
 def _category(item_title: str | None, description: str | None) -> tuple[str, str]:
@@ -181,30 +122,6 @@ def _in_minority(cast: str | None, result: str | None) -> bool:
     return (cast == "no" and result == "passed") or (cast == "yes" and result == "failed")
 
 
-class _Matcher:
-    """Breakdown key -> the roster members it names at a body's meeting.
-    A surname two members of one body share (a former and a current
-    councilmember) counts for both, as it always has; pinned ambiguous
-    surnames count for neither (see _AMBIGUOUS)."""
-
-    def __init__(self, members: dict[int, dict]):
-        self.by_key: dict[str, set[int]] = defaultdict(set)
-        self.bodies: dict[int, set[str]] = {}
-        for eid, m in members.items():
-            self.bodies[eid] = _role_bodies(m["roles"])
-            for key in _cast_keys(m["entity"].name):
-                self.by_key[key].add(eid)
-        self._cache: dict[tuple[str, str], set[int]] = {}
-
-    def who(self, member_name: str, body: str) -> set[int]:
-        hit = self._cache.get((member_name, body))
-        if hit is None:
-            hit = {eid for eid in self.by_key.get(breakdown_key(member_name), ())
-                   if _votes_here(self.bodies[eid], body)}
-            self._cache[(member_name, body)] = hit
-        return hit
-
-
 @router.get("/")
 def list_members(session: Session = Depends(db_session)):
     """The roster with each member's record: how many votes, the yes/no/
@@ -213,7 +130,6 @@ def list_members(session: Session = Depends(db_session)):
     how often. Votes estimated from a recording count, and are counted
     apart (votes_estimated) so the page can say so."""
     members = _roster(session)
-    match = _Matcher(members)
     counts: dict[int, int] = defaultdict(int)
     estimated: dict[int, int] = defaultdict(int)
     stats: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -221,48 +137,44 @@ def list_members(session: Session = Depends(db_session)):
     with_outcome: dict[int, int] = defaultdict(int)
     last_vote: dict[int, tuple[str, bool]] = {}
     last_no: dict[int, dict] = {}
-    for vote, meeting, item in _vote_rows(session):  # newest first
+    for vc, vote, meeting, item in _cast_rows(session):  # newest first
+        pid, cast = vc.person_entity_id, vc.cast
         is_estimate = vote.source == "recording"
-        seen: set[int] = set()
-        for member_name, cast in (vote.vote_breakdown or {}).items():
-            for eid in match.who(member_name, meeting.body) - seen:
-                seen.add(eid)
-                counts[eid] += 1
-                estimated[eid] += is_estimate
-                stats[eid][cast] += 1
-                last_vote.setdefault(eid, (meeting.meeting_date.isoformat(), is_estimate))
-                if cast in ("yes", "no") and vote.motion_result in ("passed", "failed"):
-                    decided[eid] += 1
-                    if (cast == "yes") == (vote.motion_result == "passed"):
-                        with_outcome[eid] += 1
-                if cast == "no" and eid not in last_no:
-                    last_no[eid] = {
-                        "date": meeting.meeting_date.isoformat(),
-                        "meeting_id": meeting.id,
-                        "item_label": item.label if item else None,
-                        "subject": vote.description or (item.title if item else None),
-                        "motion_result": vote.motion_result,
-                        "estimated": is_estimate,
-                    }
+        counts[pid] += 1
+        estimated[pid] += is_estimate
+        stats[pid][cast] += 1
+        last_vote.setdefault(pid, (meeting.meeting_date.isoformat(), is_estimate))
+        if cast in ("yes", "no") and vote.motion_result in ("passed", "failed"):
+            decided[pid] += 1
+            if (cast == "yes") == (vote.motion_result == "passed"):
+                with_outcome[pid] += 1
+        if cast == "no" and pid not in last_no:
+            last_no[pid] = {
+                "date": meeting.meeting_date.isoformat(),
+                "meeting_id": meeting.id,
+                "item_label": item.label if item else None,
+                "subject": vote.description or (item.title if item else None),
+                "motion_result": vote.motion_result,
+                "estimated": is_estimate,
+            }
 
-    current = _current_slugs(session)
     out = []
-    for eid, m in members.items():
+    for pid, m in members.items():
         e, roles = m["entity"], _sorted_roles(m["roles"])
-        last = last_vote.get(eid)
+        last = last_vote.get(pid)
         out.append({
             "slug": e.canonical_slug,
             "name": e.name,
             "roles": roles,
-            "is_current": e.canonical_slug in current,
-            "votes_cast": counts.get(eid, 0),
-            "votes_estimated": estimated.get(eid, 0),
+            "is_current": m["current"],
+            "votes_cast": counts.get(pid, 0),
+            "votes_estimated": estimated.get(pid, 0),
             "last_vote": last[0] if last else None,
             "last_vote_estimated": bool(last and last[1]),
-            "vote_stats": dict(stats.get(eid, {})),
-            "with_outcome_pct": (round(100 * with_outcome[eid] / decided[eid])
-                                 if decided.get(eid) else None),
-            "last_no": last_no.get(eid),
+            "vote_stats": dict(stats.get(pid, {})),
+            "with_outcome_pct": (round(100 * with_outcome[pid] / decided[pid])
+                                 if decided.get(pid) else None),
+            "last_no": last_no.get(pid),
             "term": term_for(_body_for(roles, Counter()), e.name),
         })
     out.sort(key=lambda r: (not r["is_current"],
@@ -400,19 +312,24 @@ def get_member(slug: str, session: Session = Depends(db_session)):
         raise HTTPException(404, "member not found")
     members = _roster(session)
     roles = _sorted_roles(members.get(entity.id, {}).get("roles", set()))
-    keys = _cast_keys(entity.name)
     current = _current_slugs(session)
 
     # ---- this member's votes, with the whole body's tally on each ----
-    rows = _vote_rows(session)
-    my_bodies = _role_bodies(roles)
-    mine: list[tuple] = []
-    for vote, meeting, item in rows:
-        if not _votes_here(my_bodies, meeting.body):
-            continue
-        cast = _cast_for(vote.vote_breakdown, keys)
-        if cast is not None:
-            mine.append((vote, meeting, item, cast))
+    mine: list[tuple] = [(vote, meeting, item, vc.cast)
+                         for vc, vote, meeting, item in _cast_rows(session, person_ids=[entity.id])]
+    # every cast on those votes, resolved or not: the tally counts them all,
+    # the alignment and split panels only the resolved ones
+    vote_ids = [vote.id for vote, *_ in mine]
+    tallies: dict[int, Counter] = defaultdict(Counter)
+    casts_by_vote: dict[int, dict[int, str]] = defaultdict(dict)
+    if vote_ids:
+        for vote_id, pid, cast in session.execute(
+                select(VoteCast.vote_id, VoteCast.person_entity_id, VoteCast.cast)
+                .where(VoteCast.vote_id.in_(vote_ids))):
+            tallies[vote_id][cast] += 1
+            if pid is not None:
+                casts_by_vote[vote_id][pid] = cast
+    slugs = {pid: m["entity"].canonical_slug for pid, m in members.items()}
     topics = _topics_by_item(session, {item.id for _, _, item, _ in mine if item})
 
     votes, stats = [], defaultdict(int)
@@ -429,7 +346,7 @@ def get_member(slug: str, session: Session = Depends(db_session)):
         stats[cast] += 1
         estimated += vote.source == "recording"
         vote_bodies[meeting.body] += 1
-        tally = _tally(vote.vote_breakdown)
+        tally = dict(tallies[vote.id])
         contested = tally.get("no", 0) > 0
         minority = _in_minority(cast, vote.motion_result)
         item_topics = topics.get(item.id, []) if item else []
@@ -486,6 +403,8 @@ def get_member(slug: str, session: Session = Depends(db_session)):
             "contested": contested,
             "in_minority": minority,
             "breakdown": vote.vote_breakdown or {},
+            # each roster member's cast, by slug, resolved once in vote_casts
+            "casts": {slugs[pid]: c for pid, c in casts_by_vote[vote.id].items() if pid in slugs},
             "estimated": vote.source == "recording",
             "category": cat_key,
             "topics": item_topics,
@@ -505,25 +424,22 @@ def get_member(slug: str, session: Session = Depends(db_session)):
         their_roles = _sorted_roles(m["roles"])
         if _body_for(their_roles, Counter()) != body:
             continue
-        colleagues.append({"entity": e, "roles": their_roles, "keys": _cast_keys(e.name)})
+        colleagues.append({"entity": e, "roles": their_roles})
 
     col_stats = {c["entity"].id: {"votes_cast": 0, "no_votes": 0, "agree": 0, "agree_n": 0}
                  for c in colleagues}
-    for vote, meeting, item in rows:
-        if meeting.body != body:
-            continue
-        for c in colleagues:
-            their = _cast_for(vote.vote_breakdown, c["keys"])
-            if their is None:
+    if col_stats:
+        for vc, vote, meeting, item in _cast_rows(session, person_ids=list(col_stats)):
+            if meeting.body != body:
                 continue
-            s = col_stats[c["entity"].id]
+            s = col_stats[vc.person_entity_id]
             s["votes_cast"] += 1
-            s["no_votes"] += their == "no"
+            s["no_votes"] += vc.cast == "no"
     for vote, meeting, item, cast in mine:
-        if cast not in ("yes", "no") or "no" not in (vote.vote_breakdown or {}).values():
+        if cast not in ("yes", "no") or not tallies[vote.id].get("no"):
             continue
         for c in colleagues:
-            their = _cast_for(vote.vote_breakdown, c["keys"])
+            their = casts_by_vote[vote.id].get(c["entity"].id)
             if their in ("yes", "no"):
                 s = col_stats[c["entity"].id]
                 s["agree_n"] += 1
@@ -550,13 +466,13 @@ def get_member(slug: str, session: Session = Depends(db_session)):
     voting_colleagues = [c for c in colleagues if col_stats[c["entity"].id]["votes_cast"] >= 0.5 * max(1, len(mine))]
     order = [entity.canonical_slug] + [r["slug"] for r in colleague_rows
                                         if r["slug"] in {c["entity"].canonical_slug for c in voting_colleagues}]
-    keys_by_slug = {entity.canonical_slug: keys, **{c["entity"].canonical_slug: c["keys"] for c in colleagues}}
+    id_by_slug = {entity.canonical_slug: entity.id,
+                  **{c["entity"].canonical_slug: c["entity"].id for c in colleagues}}
     patterns: Counter = Counter()
     for vote, meeting, item, cast in mine:
-        bd = vote.vote_breakdown or {}
-        if "no" not in bd.values():
+        if not tallies[vote.id].get("no"):
             continue
-        nos = tuple(s for s in order if _cast_for(bd, keys_by_slug[s]) == "no")
+        nos = tuple(s for s in order if casts_by_vote[vote.id].get(id_by_slug[s]) == "no")
         if nos:
             patterns[nos] += 1
     splits = [{"no": list(nos), "count": n} for nos, n in patterns.most_common(MAX_SPLIT_PATTERNS)]

@@ -97,6 +97,8 @@ def test_member_pages_link_on_full_name_only(client, db):
         EntityAlias(entity_id=brown.id, alias="Commissioner Brown"),
     ])
     db.commit()
+    from tests.test_members import memberships_from_aliases
+    memberships_from_aliases(db)
 
     e = client.get("/election/").json()
     cands = {x["ballot_name"]: x for c in e["contests"] for x in c["candidates"]}

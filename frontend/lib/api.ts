@@ -611,6 +611,7 @@ export interface MemberVote {
   estimated?: boolean; // from the meeting recording, until the official record posts
   category: string; // consent | hearing | closed | minutes | appointment | budget | ordinance | resolution | contract | other
   topics: MemberVoteTopic[];
+  casts?: Record<string, string>; // roster member slug -> cast, resolved once in vote_casts
   watch_url: string | null;
 }
 

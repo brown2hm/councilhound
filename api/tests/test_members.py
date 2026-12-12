@@ -1,5 +1,6 @@
-"""Member roster/detail: roles from title aliases, votes matched by the
-last-name keys minutes use, commentary pulled from entity profiles."""
+"""Member roster/detail: the roster from memberships, each member's votes
+from vote_casts (both rebuilt by councilhound.shared_model), commentary
+pulled from entity profiles."""
 import datetime
 
 from councilhound.db.models import (
@@ -14,9 +15,63 @@ City Council
 Billy M. Bates
 Stacy R. Hall
 """
+# an older header that still lists Amos
+OLD_HEADER = """City of Fairfax
+Mayor
+Catherine S. Read
+City Council
+Billy Amos
+Stacy R. Hall
+"""
+
+
+def _sync(db):
+    """Rebuild memberships and vote_casts the way the nightly job does."""
+    from councilhound.memberships import build_memberships
+    from councilhound.vote_casts import sync_vote_casts
+    build_memberships(db)
+    sync_vote_casts(db)
+    db.commit()
+
+
+def memberships_from_aliases(db):
+    """For fixtures that make a person a member by title alias alone
+    ("Councilmember Hall"): give each a current membership in that role,
+    then resolve vote casts, as the nightly shared-model run would from a
+    roster."""
+    from sqlalchemy import select as _select
+
+    from councilhound.bodies import REGISTRY
+    from councilhound.db.models import Membership
+    from councilhound.vote_casts import sync_vote_casts
+
+    role_keys = {(b.key, r.title): k for b in REGISTRY.bodies.values() if b.roster
+                 for k, r in b.roster.roles.items()}
+    have = {(m.person_entity_id, m.body, m.role) for m in db.scalars(_select(Membership))}
+    for entity_id, alias in db.execute(
+            _select(EntityAlias.entity_id, EntityAlias.alias)
+            .join(Entity, Entity.id == EntityAlias.entity_id)
+            .where(Entity.entity_type == "person")):
+        for prefix, title, body in REGISTRY.title_roles():
+            if alias.lower().startswith(prefix):
+                key = (entity_id, body, role_keys[(body, title)])
+                if key not in have:
+                    have.add(key)
+                    db.add(Membership(person_entity_id=entity_id, body=body, role=key[2],
+                                      current=True, source="config"))
+                break
+    db.flush()
+    sync_vote_casts(db)
+    db.commit()
 
 
 def _seed_members(db):
+    old = Meeting(granicus_clip_id="299", granicus_view_id="13", body="city_council",
+                  meeting_type="council_regular", meeting_date=datetime.date(2026, 1, 5),
+                  title="City Council Meeting", status="extracted")
+    db.add(old)
+    db.flush()
+    db.add(Document(meeting_id=old.id, doc_type="agenda", source_url="old", raw_text=OLD_HEADER))
     m = Meeting(granicus_clip_id="300", granicus_view_id="13", body="city_council",
                 meeting_type="council_regular", meeting_date=datetime.date(2026, 6, 1),
                 title="City Council Meeting", status="extracted")
@@ -60,16 +115,17 @@ def _seed_members(db):
                             "summary": "Wants a cost analysis."}],
     ))
     db.commit()
+    _sync(db)
 
 
 def test_member_list_roster_only(client, db):
     _seed_members(db)
     members = client.get("/members/").json()
-    # civilians without title aliases are not on the roster
+    # people no roster lists are not members
     assert [m["slug"] for m in members] == ["catherine-read", "stacy-hall", "billy-amos"]
     assert members[0]["roles"] == ["Mayor"]
     assert members[0]["votes_cast"] == 2
-    # the latest agenda header names Read and Hall but not Amos
+    # the latest agenda header names Read and Hall; Amos only an older one
     assert members[0]["is_current"] is True
     assert members[2]["is_current"] is False
     # the record behind the roster table: split, share with the outcome, last no
@@ -129,37 +185,26 @@ def test_member_detail_reads_the_record(client, db):
     assert read["record"]["absent_meetings"] == []
 
 
-def test_hyphenated_last_name_matches_its_tail():
-    from app.routers.members import _cast_for, _cast_keys
-    keys = _cast_keys("Stacey Hardy-Chandler")
-    assert _cast_for({"Chandler": "no"}, keys) == "no"
-    assert _cast_for({"Hardy-Chandler": "yes"}, keys) == "yes"
-    assert _cast_for({"Hardy": "yes"}, keys) is None
-
-
-def test_breakdown_name_forms_all_find_the_member():
-    """County breakdowns key members by full name with initials (recording
-    estimates, Planning Commission roll calls) or by a two-word surname
-    (Board summaries); the City's minutes by last name. All count."""
-    from app.routers.members import _cast_for, _cast_keys
-    pne = _cast_keys("Phillip Niedzielski-Eichner")
-    assert _cast_for({"Phillip A. Niedzielski-Eichner": "yes"}, pne) == "yes"
-    assert _cast_for({"Niedzielski-Eichner": "no"}, pne) == "no"
-    rsh = _cast_keys("Rachna Sizemore Heizer")
-    assert _cast_for({"Sizemore Heizer": "absent"}, rsh) == "absent"
-    assert _cast_for({"Rachna Sizemore Heizer": "yes"}, rsh) == "yes"
-    jb = _cast_keys("James Bierman Jr")
-    assert _cast_for({"James N. Bierman, Jr.": "yes"}, jb) == "yes"
-    assert _cast_for({"Bierman": "no"}, jb) == "no"
-    assert _cast_for({"Paul D. Thomas": "yes"}, _cast_keys("James Thomas")) is None
-
-
-def test_shared_surname_counts_for_neither():
-    from councilhound.people import name_keys, vote_cast_by
-    keys = name_keys("Paul D. Thomas", ambiguous={"thomas"})
-    assert "thomas" not in keys and "paul thomas" in keys
-    assert vote_cast_by({"Thomas": "no"}, "James Thomas", ambiguous={"thomas"}) is None
-    assert vote_cast_by({"James Thomas": "no"}, "James Thomas", ambiguous={"thomas"}) == "no"
+def test_name_forms_resolve_to_the_member(client, db):
+    """Breakdowns name members by last name, a hyphen's tail, or a full
+    name with initials; vote_casts resolves each once, so the member page
+    counts them all, and a name no member carries counts for no one."""
+    _seed_members(db)
+    meeting = Meeting(granicus_clip_id="302", granicus_view_id="13", body="city_council",
+                      meeting_type="council_regular", meeting_date=datetime.date(2026, 6, 15),
+                      title="City Council Meeting", status="extracted")
+    db.add(meeting)
+    db.flush()
+    db.add(Vote(meeting_id=meeting.id, description="Approve", motion_result="passed",
+                vote_breakdown={"Stacy R. Hall": "yes", "Read": "yes", "Somebody Else": "no"}))
+    db.commit()
+    _sync(db)
+    hall = client.get("/members/stacy-hall").json()
+    assert hall["record"]["votes"] == 2
+    v = next(x for x in hall["votes"] if x["date"] == "2026-06-15")
+    # the unmatched name still counts in the body's tally
+    assert v["tally"] == {"yes": 2, "no": 1} and v["contested"] is True
+    assert v["casts"] == {"stacy-hall": "yes", "catherine-read": "yes"}
 
 
 def test_estimated_votes_count_and_are_marked(client, db):
@@ -176,6 +221,7 @@ def test_estimated_votes_count_and_are_marked(client, db):
                 source="recording",
                 vote_breakdown={"Catherine S. Read": "yes", "Stacy R. Hall": "no"}))
     db.commit()
+    _sync(db)
 
     members = {m["slug"]: m for m in client.get("/members/").json()}
     read, hall = members["catherine-read"], members["stacy-hall"]

@@ -12,7 +12,7 @@ from app import ask_tools
 from app.routers import ask
 
 from tests.test_endpoints import _seed
-from tests.test_members import _seed_members
+from tests.test_members import _seed_members, memberships_from_aliases
 
 
 def _text(t):
@@ -342,6 +342,7 @@ def _seed_candidates(db):
                              "would ask the applicant to come back with a smaller building."),
     ])
     db.commit()
+    memberships_from_aliases(db)
 
 
 def test_statements_are_the_members_own_identified_words(db):

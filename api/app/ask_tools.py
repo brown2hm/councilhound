@@ -1251,12 +1251,12 @@ def compare_members(session: Session, sources: Sources, names: list[str]) -> tup
     split_keys: set[tuple] = set()
     for i, a in enumerate(people):
         for b in people[i + 1:]:
-            da, keys_b = details[a["entity"].id], members_router._cast_keys(b["entity"].name)
+            da, slug_b = details[a["entity"].id], b["entity"].canonical_slug
             if not da:
                 continue
             both = agree = c_both = c_agree = 0
             for v in da["votes"]:
-                theirs = members_router._cast_for(v["breakdown"], keys_b)
+                theirs = v["casts"].get(slug_b)
                 if v["vote"] not in ("yes", "no") or theirs not in ("yes", "no"):
                     continue
                 both += 1
