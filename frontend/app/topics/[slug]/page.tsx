@@ -76,6 +76,7 @@ function HistoryRow({ t, mention = false, note }: { t: TimelineEntry; mention?: 
             {t.agenda_item_label ? ` · item ${t.agenda_item_label}` : ""}
           </Link>
           {t.status_after && <StatusBadge status={t.status_after} />}
+          {t.via_case && <span className="text-xs text-muted">filed under {t.via_case}</span>}
         </div>
         {t.agenda_item_title && <div className="mt-0.5 text-sm font-semibold">{t.agenda_item_title}</div>}
         <p className="mt-0.5 max-w-[68ch] text-sm leading-[1.6] text-body">{stripMarkers(t.update_text)}</p>

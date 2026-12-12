@@ -59,6 +59,8 @@ export interface Jurisdiction {
   // every jurisdiction's site, this one included (current: true), for the header switcher
   siblings?: JurisdictionSite[];
   features: { impact: boolean; projects: boolean; election?: boolean; project_changes?: boolean };
+  /** set where members sit for districts (the County's supervisor districts): the map layer and lookup */
+  districts?: { label: string; source: string | null } | null;
 }
 
 export interface JurisdictionSite {
@@ -131,6 +133,11 @@ export const legislativeBody = (): JurisdictionBody | undefined => memo?.bodies[
 
 /** Bodies with a hot-topics panel, in display order. */
 export const hotBodies = (): JurisdictionBody[] => memo?.bodies.filter((b) => b.hot) ?? [];
+
+/** A jurisdiction's name as it reads after a preposition: "the City of
+ * Fairfax" takes the article, "Fairfax County" does not. */
+export const publisherName = (shortName: string): string =>
+  /^(city|town|county|village|borough) of /i.test(shortName) ? `the ${shortName}` : shortName;
 
 /** The jurisdiction's IANA timezone (meetings are dated in it). */
 export const timezone = (): string => memo?.identity.timezone ?? "America/New_York";

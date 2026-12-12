@@ -346,7 +346,7 @@ def get_project(slug: str, session: Session = Depends(db_session)):
         "project_type": row.project_type,
         "division": row.division,
         "official_status": row.official_status,
-        "council_decision": council_decision(session, row.entity_id, row.official_status),
+        "council_decision": council_decision(session, row.id),
         "description": row.description,
         "requests": row.requests,
         "address": row.address,

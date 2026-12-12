@@ -14,6 +14,7 @@ import logging
 import os
 from datetime import date, datetime, timezone
 
+import requests
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -120,6 +121,21 @@ def _ext_for(content_type: str, content: bytes = b"") -> str:
     return ".bin"
 
 
+def _is_not_found(exc: requests.HTTPError) -> bool:
+    return exc.response is not None and exc.response.status_code == 404
+
+
+def _agenda_url_is_guessed(meeting: Meeting) -> bool:
+    """True when the meeting's agenda URL was built from the body's
+    agenda_url_template rather than linked from the archive row."""
+    from councilhound.bodies import REGISTRY
+
+    body = REGISTRY.bodies.get(meeting.body)
+    template = body.agenda_url_template if body else None
+    return bool(template and meeting.meeting_date
+                and meeting.agenda_url == meeting.meeting_date.strftime(template))
+
+
 def _fetch_doc_content(session: Session, meeting: Meeting, doc: Document, filename_base: str) -> None:
     if doc.local_path and os.path.exists(doc.local_path) and os.path.getsize(doc.local_path) > 0:
         return
@@ -140,8 +156,26 @@ def fetch_documents(session: Session, meeting: Meeting) -> int:
 
     if meeting.agenda_url:
         agenda_doc = _upsert_document(session, meeting, "agenda", meeting.agenda_url, title="Agenda")
-        _fetch_doc_content(session, meeting, agenda_doc, "agenda")
-        fetched += 1
+        try:
+            _fetch_doc_content(session, meeting, agenda_doc, "agenda")
+        except requests.HTTPError as exc:
+            if not (_is_not_found(exc) and _agenda_url_is_guessed(meeting)):
+                raise
+            # The County PC's agenda URL is built from the date, not linked
+            # from the row; when the file isn't there (not posted yet, or
+            # posted under another name) the meeting is agenda-less for
+            # now, not a failed ingest. Drop the row so structuring treats
+            # it as such; agenda_url stays, so the next run looks again.
+            log.info("no agenda posted at %s for clip_id=%s",
+                     meeting.agenda_url, meeting.granicus_clip_id)
+            session.delete(agenda_doc)
+            session.flush()
+            agenda_doc = None
+        else:
+            fetched += 1
+    else:
+        agenda_doc = None
+    if agenda_doc is not None:
         # Follow MetaViewer links inside the agenda to per-item PDFs
         if agenda_doc.local_path and agenda_doc.local_path.endswith(".html"):
             with open(agenda_doc.local_path, encoding="utf-8", errors="replace") as f:

@@ -113,3 +113,70 @@ def test_standing_projects_list_active_public_projects_by_stage(db, monkeypatch)
     assert [(i["number"], i["slug"], i["stage"], i["kind"]) for i in items] == [
         (1, "fcdot-2", "Construction", "city"), (2, "fcdot-1", "Design", "city")]
     assert items[0]["change_kind"] == "standing" and items[0]["date"] == ""
+
+
+def test_companion_cases_make_one_entry(client, db):
+    """The County files one development as several cases (PCA + CDPA + FDPA,
+    or RZ + FDP with a PCA that deletes land from an older rezoning). The
+    companion rule links them to one project record (shared record model);
+    the feed shows each project once under its lead case, with every case's
+    changes in its history. A different applicant on the same case number
+    core, or a far-off filing by the same applicant, stays apart."""
+    from councilhound.case_groups import grouper
+    from councilhound.db.models import ProjectPageSnapshot
+    from councilhound.project_records import sync_project_records
+
+    today = datetime.now(timezone.utc).date()
+
+    def case(slug, applicant, lat, lng, status_date, description="A mixed-use building with homes"):
+        p = _project(db, slug, name=slug.upper(), applicant=applicant, lat=lat, lng=lng,
+                     official_status="Approved", description=description)
+        db.add(ProjectPageSnapshot(city_project_id=p.id, sections={"status_date": status_date},
+                                   content_hash=slug))
+        return p
+
+    # one bundle: same core, sister applicants
+    pca = case("pca-2011-pr-011-005", "Cityline Partners LLC and Galerie Development, LLC", 38.9227, -77.2077, "2026-12-08")
+    cdpa = case("cdpa-2011-pr-011-002", "Cityline Partners LLC and Galerie Development, LLC", 38.9227, -77.2077, "2026-12-08")
+    # same core, another applicant: a different development
+    other = case("fdpa-2011-pr-011-04-02", "Rushmark Scotts Run, LLC", 38.9230, -77.2080, "2026-12-08")
+    # a rezoning with a land-deleting PCA of an older case, nearby, same day
+    rz = case("rz-2024-sp-00011", "TPC Freedom I LC and TPC Freedom II LC", 38.85998, -77.33254, "2026-11-20",
+              "Rezoning to the PDC District to allow for mixed use")
+    land = case("pca-79-c-054", "TPC Freedom I LC", 38.86087, -77.33178, "2026-11-20", "Delete land area from RZ 79-C-054")
+    # the same applicant across the county: not a companion
+    far = case("se-2026-sp-00001", "TPC Freedom II LC", 38.95, -77.20, "2026-11-20", "Something else")
+
+    _change(db, pca, 0, "p1", event_date=today - timedelta(days=4), kind="status", headline="Approved",
+            summary="A continuing care facility")
+    _change(db, cdpa, 0, "c1", event_date=today - timedelta(days=3), kind="status", headline="Approved",
+            summary="A continuing care facility")
+    _change(db, other, 0, "o1", event_date=today - timedelta(days=2), kind="status", headline="Approved")
+    _change(db, land, 0, "l1", event_date=today - timedelta(days=5), kind="status", headline="Approved")
+    _change(db, rz, 0, "r1", event_date=today - timedelta(days=6), kind="new_project", headline="Application accepted")
+    _change(db, far, 0, "f1", event_date=today - timedelta(days=7), kind="status", headline="Approved")
+    db.commit()
+
+    # before the shared model is built, every case is its own entry
+    assert len(client.get("/development/changes?days=30").json()["changes"]) == 6
+
+    result = sync_project_records(db, grouper(db))
+    db.commit()
+    assert result["projects"] == 4 and result["grouped"] == 2
+
+    items = client.get("/development/changes?days=30").json()["changes"]
+    assert [(i["slug"], [c["slug"] for c in i["companions"]]) for i in items] == [
+        ("fdpa-2011-pr-011-04-02", []),
+        ("pca-2011-pr-011-005", ["cdpa-2011-pr-011-002"]),
+        ("rz-2024-sp-00011", ["pca-79-c-054"]),
+        ("se-2026-sp-00001", []),
+    ]
+    scotts = items[1]
+    # the newest change is on the CDPA, told by its case number
+    assert scotts["case"] == "CDPA-2011-PR-011-002" and scotts["more_changes"] == 1
+    assert [h["case"] for h in scotts["history"]] == ["PCA-2011-PR-011-005"]
+    # the cases share one description: shown once, on the newest change
+    assert scotts["history"][0]["summary"] is None
+    assert items[0]["case"] is None and items[0]["history"] == []
+    # the rezoning leads its group though the PCA moved last
+    assert items[2]["name"] == "RZ-2024-SP-00011" and items[2]["case"] == "PCA-79-C-054"

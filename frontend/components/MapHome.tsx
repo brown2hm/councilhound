@@ -1,13 +1,13 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { GeoJSONSource, LngLatBoundsLike, Map as MLMap, Marker } from "maplibre-gl";
+import type { GeoJSONSource, LngLatBoundsLike, Map as MLMap, Marker, Popup } from "maplibre-gl";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useJurisdiction } from "@/components/JurisdictionProvider";
-import type { ProjectChangeItem } from "@/lib/api";
+import type { DistrictMap, DistrictSeat, ProjectChangeItem } from "@/lib/api";
 import corridorData from "@/lib/corridors.json";
-import { bodyLabel, jurisdiction, legislativeBody, type Jurisdiction } from "@/lib/jurisdiction";
+import { bodyLabel, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
 import tokens from "@/lib/tokens.json";
 
 const C = tokens.color;
@@ -84,12 +84,13 @@ function paint(map: MLMap, theme: MapTheme) {
     if (map.getLayer(layer)) map.setPaintProperty(layer, "text-halo-color", C.canvas);
   }
 }
-// the camera's home: the jurisdiction's map center ([lat, lng] in the config),
-// a little wider than its "full" zoom so the title card leaves room
-const homeCamera = (j: Jurisdiction) => ({
-  center: [j.display.map_center[1], j.display.map_center[0]] as [number, number],
-  zoom: j.display.map_zoom.full - 0.8,
-});
+// A tilted camera over a whole county shows the horizon (Winchester,
+// Gaithersburg) more than the county; past a few miles across, look straight down.
+const WIDE_EXTENT_DEG = 0.12;
+function tilt(bounds: LngLatBoundsLike): { pitch: number; bearing: number } {
+  const [[w, s], [e, n]] = bounds as [[number, number], [number, number]];
+  return Math.max(e - w, n - s) > WIDE_EXTENT_DEG ? { pitch: 0, bearing: 0 } : { pitch: 35, bearing: -15 };
+}
 const noun = () => jurisdiction()?.identity.noun ?? "city";
 const kindName = (kind: "city" | "private") =>
   jurisdiction()?.display.map_feed?.kind_labels?.[kind] ?? (kind === "city" ? "City project" : "Private development");
@@ -182,6 +183,31 @@ function ProcessTracker({ process }: { process: ProjectChangeItem["process"] }) 
 
 const PUBLIC_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+/** The popup for a clicked district: its name and who sits for it, each
+ * linking to their member page. Built as DOM, not HTML, so names stay text. */
+function districtCard(name: string, seats: DistrictSeat[], label: string): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "text-[13px] leading-snug text-ink";
+  const head = document.createElement("p");
+  head.className = "mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted";
+  head.textContent = label;
+  const title = document.createElement("p");
+  title.className = "mb-1.5 text-[16px] font-semibold";
+  title.textContent = `${name} District`;
+  box.append(head, title);
+  for (const s of seats) {
+    const row = document.createElement("p");
+    row.textContent = `${s.title === "Supervisor" ? "" : `${s.body_label} `}${s.title}: `;
+    const who = document.createElement(s.slug ? "a" : "span");
+    who.textContent = s.name;
+    who.className = "font-semibold" + (s.slug ? " underline underline-offset-2" : "");
+    if (s.slug) (who as HTMLAnchorElement).href = `/members/${s.slug}`;
+    row.append(who);
+    box.append(row);
+  }
+  return box;
+}
+
 // what the open card fetches when a project is picked: the full City record
 // and, when the tracker knows the project, its meeting history
 interface ProjectRecord {
@@ -248,10 +274,18 @@ function DetailSection({ title, children }: { title: string; children: React.Rea
   );
 }
 
-// the applicant, short: "Glorious Child Care LLC", not the co-applicants
+// the applicant, short: "Glorious Child Care LLC", not the co-applicants or
+// the a/k/a ("T5 Properties (GA), LLC a/k/a T5 Properties, LLC" reads
+// "T5 Properties, LLC")
 const applicantOf = (c: ProjectChangeItem) => {
   const a = c.applicant;
-  return a ? a.split(/\s+and\s+|;/)[0].replace(/\s*\(.*?\)\s*/g, " ").trim() : null;
+  if (!a) return null;
+  return a
+    .split(/\s+and\s+|;|\s+a\/k\/a\s+/i)[0]
+    .replace(/\s*\(.*?\)/g, "")
+    .replace(/\s+,/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 };
 
 /** The selected project, opened up: everything the record holds about it. */
@@ -269,13 +303,17 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
         <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">
           {change.change_kind === "standing" ? "Where it stands" : <>What changed · {dateLabel(change)}</>}
         </p>
-        <p className="mt-1 text-[15px] font-semibold text-ink">{headlineOf(change.headline)}</p>
+        <p className="mt-1 text-[15px] font-semibold text-ink">
+          {headlineOf(change.headline)}
+          {change.case && change.case !== change.name && <span className="font-normal text-muted"> · {change.case}</span>}
+        </p>
         {change.summary && <p className="mt-1 text-[14px] leading-[1.5] text-body">{change.summary}</p>}
         {(change.history ?? []).length > 0 && (
           <ul className="mt-2.5 flex flex-col gap-2 border-t border-hairline pt-2.5">
             {change.history!.map((h, i) => (
               <li key={i} className="text-[13px] leading-snug text-body">
-                <span className="font-semibold text-ink">{formatDay(h.date)}</span> · {headlineOf(h.headline)}
+                <span className="font-semibold text-ink">{formatDay(h.date)}</span> · {h.case ? `${h.case}: ` : ""}
+                {headlineOf(h.headline)}
                 {h.before && h.after ? `: ${h.before} → ${h.after}` : ""}
                 {h.summary && <span className="block text-muted">{h.summary}</span>}
               </li>
@@ -309,6 +347,27 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
             the meeting
           </Link>
         </p>
+      )}
+
+      {(change.companions ?? []).length > 0 && (
+        <DetailSection title={`Filed as ${change.companions!.length + 1} cases`}>
+          <ul className="flex flex-col gap-1.5 text-[13px] leading-snug">
+            {[
+              { slug: change.slug, name: change.name, project_type: change.project_type, official_status: change.official_status },
+              ...change.companions!,
+            ].map((c) => (
+              <li key={c.slug}>
+                <Link href={`/development/${c.slug}`} className="font-semibold text-ink underline-offset-2 hover:underline">
+                  {c.name}
+                </Link>
+                <span className="text-muted">
+                  {c.project_type && <> · {c.project_type}</>}
+                  {c.official_status && <> · {c.official_status}</>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </DetailSection>
       )}
 
       {change.description && (
@@ -488,6 +547,7 @@ function ChangeCard({
           {change.title && (
             <span className="text-[12px] text-muted">
               {change.name}
+              {(change.companions ?? []).length > 0 && <> + {change.companions!.length} companion {change.companions!.length === 1 ? "case" : "cases"}</>}
               {applicantOf(change) && <> · {applicantOf(change)}</>}
             </span>
           )}
@@ -531,7 +591,14 @@ export default function MapHome({
   unavailable: boolean;
 }) {
   const j = useJurisdiction();
-  const home = useMemo(() => homeCamera(j), [j]);
+  // map_bounds is [[south, west], [north, east]] in the config
+  const homeBounds = useMemo<LngLatBoundsLike>(() => {
+    const [[south, west], [north, east]] = j.display.map_bounds;
+    return [
+      [west, south],
+      [east, north],
+    ];
+  }, [j]);
   const feedCopy = j.display.map_feed ?? {};
   const splitKinds = feedCopy.kinds ?? true;
   const [range, setRange] = useState<Range>(30);
@@ -549,6 +616,13 @@ export default function MapHome({
   const [theme, setTheme] = useState<MapTheme>(DEFAULT_THEME);
   const ui = THEMES[theme].ui;
   const [mapFailed, setMapFailed] = useState(false);
+  // supervisor districts, drawn on request: who represents each part of the map
+  const [showDistricts, setShowDistricts] = useState(false);
+  const [districtMap, setDistrictMap] = useState<DistrictMap | null>(null);
+  const [districtsFailed, setDistrictsFailed] = useState(false);
+  const districtPopup = useRef<Popup | null>(null);
+  const districtsRef = useRef<DistrictMap | null>(null);
+  districtsRef.current = districtMap;
 
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
@@ -593,10 +667,10 @@ export default function MapHome({
         map = new maplibre.Map({
           container: container.current,
           style: process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? THEMES[theme].style,
-          center: home.center,
-          zoom: home.zoom,
-          pitch: 35,
-          bearing: -15,
+          // open on the jurisdiction itself, clear of the title card
+          bounds: homeBounds,
+          fitBoundsOptions: { padding: cameraPadding() },
+          ...tilt(homeBounds),
           attributionControl: { compact: true },
           cooperativeGestures: false,
         });
@@ -629,6 +703,25 @@ export default function MapHome({
               firstSymbol,
             );
           }
+          // the jurisdiction's outline (public/boundaries/<slug>.geojson, from
+          // the Census and the City's own boundary layer), so the record's
+          // edge reads at a glance; a missing file just draws nothing
+          map.addSource("ch-boundary", { type: "geojson", data: `/boundaries/${j.slug}.geojson` });
+          map.addLayer(
+            {
+              id: "ch-boundary",
+              type: "line",
+              source: "ch-boundary",
+              layout: { "line-join": "round" },
+              paint: {
+                "line-color": light ? C.ink : C["map-city"],
+                "line-opacity": light ? 0.7 : 0.8,
+                "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2.2, 14, 3],
+                "line-dasharray": [3, 2],
+              },
+            },
+            firstSymbol,
+          );
           map.addSource("ch-corridors", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
           map.addLayer({
             id: "ch-corridor-casing",
@@ -681,6 +774,86 @@ export default function MapHome({
     if (isTheme(asked)) setTheme(asked);
   }, []);
 
+  // ---- district outlines: fetched the first time they're switched on -----
+  useEffect(() => {
+    if (!showDistricts || districtMap || !j.districts) return;
+    let cancelled = false;
+    fetch(`${PUBLIC_API}/districts/`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((d: DistrictMap) => !cancelled && setDistrictMap(d))
+      .catch(() => !cancelled && setDistrictsFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [showDistricts, districtMap, j.districts]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const maplibre = libRef.current;
+    if (!ready || !map || !maplibre) return;
+    const light = THEMES[theme].ui === "light";
+    if (!map.getSource("ch-districts")) {
+      map.addSource("ch-districts", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      // under the project corridors and pins, over the base map
+      const below = map.getLayer("ch-corridor-casing") ? "ch-corridor-casing" : undefined;
+      map.addLayer(
+        { id: "ch-district-fill", type: "fill", source: "ch-districts", paint: { "fill-color": light ? C.plum : C["map-city"], "fill-opacity": 0.04 } },
+        below,
+      );
+      map.addLayer(
+        {
+          id: "ch-district-line",
+          type: "line",
+          source: "ch-districts",
+          layout: { "line-join": "round" },
+          paint: { "line-color": light ? C.plum : C["map-city"], "line-width": 2, "line-opacity": 0.75, "line-dasharray": [3, 2] },
+        },
+        below,
+      );
+      // label with the base style's own font, so the glyphs exist
+      const font = map
+        .getStyle()
+        .layers.map((l) => (l.type === "symbol" ? (l.layout?.["text-font"] as string[] | undefined) : undefined))
+        .find((f) => Array.isArray(f));
+      if (font) {
+        map.addLayer({
+          id: "ch-district-label",
+          type: "symbol",
+          source: "ch-districts",
+          maxzoom: 13,
+          layout: { "text-field": ["get", "label"], "text-font": font, "text-size": 13, "text-letter-spacing": 0.08, "text-transform": "uppercase" },
+          paint: {
+            "text-color": light ? C.plum : C["map-city"],
+            "text-halo-color": light ? C.canvas : C["map-ground"],
+            "text-halo-width": 1.5,
+          },
+        });
+      }
+      map.on("click", "ch-district-fill", (e) => {
+        const name = e.features?.[0]?.properties?.name;
+        const feature = districtsRef.current?.features.find((f) => f.properties.name === name);
+        if (!feature) return;
+        districtPopup.current?.remove();
+        districtPopup.current = new maplibre.Popup({ closeButton: true, maxWidth: "280px", className: "ch-district-popup" })
+          .setLngLat(e.lngLat)
+          .setDOMContent(districtCard(feature.properties.name, feature.properties.seats, districtsRef.current?.label ?? "District"))
+          .addTo(map);
+      });
+    }
+    const source = map.getSource("ch-districts") as GeoJSONSource | undefined;
+    source?.setData({
+      type: "FeatureCollection",
+      features:
+        showDistricts && districtMap
+          ? districtMap.features.map((f) => ({
+              type: "Feature" as const,
+              geometry: f.geometry as GeoJSON.Geometry,
+              properties: { name: f.properties.name, label: f.properties.name },
+            }))
+          : [],
+    });
+    if (!showDistricts) districtPopup.current?.remove();
+  }, [ready, theme, showDistricts, districtMap]);
   // ---- pins and corridor lines follow the filters ------------------------
   useEffect(() => {
     const map = mapRef.current;
@@ -736,7 +909,7 @@ export default function MapHome({
       ...(corridorOf(c.slug)?.coordinates ?? []),
     ]);
     if (!pts.length) {
-      map.flyTo({ center: home.center, zoom: home.zoom, pitch: 35, bearing: -15 });
+      map.fitBounds(homeBounds, { padding: cameraPadding(), ...tilt(homeBounds) });
       return;
     }
     const lngs = pts.map((p) => p[0]);
@@ -745,8 +918,8 @@ export default function MapHome({
       [Math.min(...lngs), Math.min(...lats)],
       [Math.max(...lngs), Math.max(...lats)],
     ];
-    map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 15, pitch: 35, bearing: -15, duration: 1400 });
-  }, [visible, home]);
+    map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 15, ...tilt(bounds), duration: 1400 });
+  }, [visible, homeBounds]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -931,6 +1104,21 @@ export default function MapHome({
             >
               Whole {noun()}
             </button>
+            {j.districts && (
+              <button
+                type="button"
+                onClick={() => setShowDistricts((v) => !v)}
+                aria-pressed={showDistricts}
+                className={`min-h-[46px] rounded-2xl border px-4 text-[14px] font-semibold ${
+                  showDistricts
+                    ? "border-transparent bg-[var(--ch-tour-bg)] text-[color:var(--ch-tour-text)]"
+                    : "border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] text-[color:var(--ch-panel-strong)]"
+                }`}
+                title={districtsFailed ? "The district map didn't load" : `Show who represents each ${j.districts.label.toLowerCase()}`}
+              >
+                {districtsFailed ? "Districts unavailable" : showDistricts ? "Hide districts" : "Show districts"}
+              </button>
+            )}
           </div>
         </div>
       </section>

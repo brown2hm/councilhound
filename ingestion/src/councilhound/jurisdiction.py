@@ -142,6 +142,11 @@ class GranicusRow(BaseModel):
     clip_select: Literal["first", "last"] = "first"   # when a row has several clips
     clip_label_prefer: str | None = None              # e.g. "English" (captions language)
     external_archive: ExternalArchive | None = None
+    # [pattern, replacement] regex pairs applied in order to the row's name
+    # to make the meeting's title (the County's rows read "Dec. 9, 2026 PC"
+    # beside "Dec. 8, 2026 Board of Supervisors Meeting"); the date has its
+    # own field, so titles needn't repeat it
+    title_rewrites: list[tuple[str, str]] = Field(default_factory=list)
 
 
 class GranicusDocuments(BaseModel):
@@ -301,6 +306,15 @@ class Projects(BaseModel):
     adapter: str = "none"                  # id in councilhound.scraper.projects
     generic_name_tokens: list[str] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
+    # How councilhound.case_links files a case number the meetings name with
+    # the official project it belongs to (empty: never):
+    #   same_item  the case and exactly one official project share an agenda item
+    #   named      the official record itself prints the case number
+    #   address    the item's street address is exactly one project's address
+    #   suffix     the case is the stem of exactly one official record id
+    #              ("FDPA-2022-DR-00006" -> "FDPA-2022-DR-00006-002")
+    case_links: list[Literal["same_item", "named", "address", "suffix"]] = Field(
+        default_factory=list)
 
 
 class CaseNumbers(BaseModel):
@@ -358,6 +372,20 @@ class Features(BaseModel):
     project_changes: bool = False
 
 
+class Districts(BaseModel):
+    """Election districts members are elected or appointed from (the
+    County's nine supervisor districts). Members carry theirs in
+    bodies[].roster.static[].district; this is the map of them, so an
+    address or a community name can be matched to its members."""
+    label: str = "District"                # "Supervisor District": what one is called
+    layer_url: str                         # ArcGIS feature layer of the boundaries
+    name_field: str                        # attribute holding the district's name
+    source: str | None = None              # page residents can check it on
+    # Census TIGERweb layers searched for a community's outline ("Burke"):
+    # census-designated places, then incorporated towns
+    places_layers: list[str] = Field(default_factory=list)
+
+
 # --- the config ---------------------------------------------------------------
 
 class JurisdictionConfig(BaseModel):
@@ -392,6 +420,7 @@ class JurisdictionConfig(BaseModel):
     extraction: Extraction = Field(default_factory=Extraction)
     display: Display = Field(default_factory=Display)
     features: Features = Field(default_factory=Features)
+    districts: Districts | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "JurisdictionConfig":

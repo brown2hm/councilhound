@@ -59,6 +59,7 @@ const LINK_LABEL: Record<string, string> = {
   commentary: "Topic history",
   term: "Official term schedule",
   roster: "Official roster",
+  district: "Official district list",
   upcoming: "Open the agenda",
   candidate: "Open the outside source",
   web: "Open the web page",
@@ -70,7 +71,7 @@ const LINK_LABEL: Record<string, string> = {
 const OUTSIDE = new Set(["candidate", "web", "forum"]);
 
 // sources that are records or summaries, not words someone said or wrote
-const NOT_QUOTED = new Set(["member", "comparison", "term", "roster", "profile", "project", "impact", "vote", "timeline", "candidate", "web", "meeting", "forum"]);
+const NOT_QUOTED = new Set(["member", "comparison", "term", "roster", "district", "profile", "project", "impact", "vote", "timeline", "candidate", "web", "meeting", "forum"]);
 
 // sources shown before "Show all" on narrow screens; wide screens scroll the full list
 const SOURCES_PREVIEW = 4;

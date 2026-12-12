@@ -281,6 +281,10 @@ projects:
     base_url: https://www.fairfaxva.gov
     planner_email_domain: fairfaxva.gov
     status_labels: {0: Pre-Application, 1: Under Review, 2: Approved, 3: Under Construction}
+  # The City's project pages never print case numbers, so a case the agenda
+  # names (Z-25-00770) is filed with its project by agenda item and street
+  # address (councilhound.case_links).
+  case_links: [same_item, named, address]
 
 extraction:
   comment_period_items: [Council Comments and Committee reports out, Commission Comments]

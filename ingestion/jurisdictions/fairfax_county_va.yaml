@@ -65,6 +65,13 @@ granicus:
   row:
     clip_select: first
     clip_label_prefer: English      # rows carry an English-captions and a Spanish-captions clip
+    # rows are named "Dec. 9, 2026 PC" / "Dec. 8, 2026 Board of Supervisors
+    # Meeting": drop the date (it has its own field) and spell out "PC"
+    title_rewrites:
+      - ['^[A-Z][a-z]{2,4}\.? \d{1,2}, \d{4}\s+', '']
+      - ['^Continuation of the Meeting of ([A-Z][a-z]{2,4}\.? \d{1,2}), \d{4} PC$', 'Planning Commission: continuation of the \1 meeting']
+      - ['^PC$', 'Planning Commission Meeting']
+      - ['^PC\b', 'Planning Commission']
     external_archive:
       link_text_contains: Full Meeting Archive
       doc_type: meeting_page
@@ -92,7 +99,7 @@ granicus:
 bodies:
   - key: board_of_supervisors
     label: Board of Supervisors
-    short: Board
+    short: board
     color: 0
     hot: true
     agenda_has_outcomes: true
@@ -358,6 +365,10 @@ projects:
       regex: "-([A-Z]{2})-"
       codes: {BR: Braddock, DR: Dranesville, FR: Franconia, HM: Hunter Mill, LE: Lee, MA: Mason,
               MV: Mount Vernon, PR: Providence, SP: Springfield, SU: Sully}
+  # Every official record is a case, so a case number already names its
+  # project; only a stem without the record's "-002" suffix needs filing
+  # (councilhound.case_links).
+  case_links: [suffix]
 
 extraction:
   # PC committees post no agenda: their transcripts are the record
@@ -417,6 +428,18 @@ display:
       remove: true
     - slug: second-reading
       remove: true
+
+# the nine supervisor (magisterial) districts; each member's district is in
+# bodies[].roster.static. Verified 2026-12-12: the layer's DISTRICT values
+# (upper case) match the roster's, and a Burke street point falls in Springfield.
+districts:
+  label: Supervisor District
+  layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/ArcGIS/rest/services/Supervisor_Districts/FeatureServer/0
+  name_field: DISTRICT
+  source: https://www.fairfaxcounty.gov/boardofsupervisors/members-and-districts
+  places_layers:
+    - https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer/5
+    - https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer/4
 
 features:
   impact: false

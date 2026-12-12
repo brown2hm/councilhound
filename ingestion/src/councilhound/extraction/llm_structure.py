@@ -42,6 +42,7 @@ from councilhound.config import JURISDICTION
 from councilhound.jurisdiction import JurisdictionConfig
 from councilhound.cases import case_parent_pairs, split_case_name
 from councilhound.entities import add_alias, resolve_entity
+from councilhound.procedural import is_not_a_topic
 
 log = logging.getLogger(__name__)
 
@@ -186,7 +187,11 @@ def build_system_prompt(cfg: JurisdictionConfig) -> str:
         "- Entity names: use the documents' own naming. Ordinances/resolutions keep "
         "their numbers ('Ordinance 2026-04'). Projects keep their proper names. Do "
         "not create entities for routine procedure (roll call, adoption of agenda, "
-        "approval of prior minutes) or for members merely being present.\n"
+        "approval of prior minutes) or for members merely being present. Standing "
+        "agenda notices (the accessibility/Americans with Disabilities Act notice, "
+        "the meeting's venue) and ceremony (moment of silence, pledge) are not "
+        "entities either, and neither is a district by itself: a case 'in the "
+        "Mason District' is about the case, not the district.\n"
         "- status_after is for trackable matters (projects, ordinances, resolutions, "
         "zoning cases): what state is it in after this meeting?\n"
         f"- The {noun} itself and its own bodies ({body_list}) are the actors, never "
@@ -577,7 +582,7 @@ def apply_extraction(session: Session, meeting: Meeting, data: dict) -> None:
 
         comments_item = _is_comments_item(item.get("title"))
         for ent in item.get("entities", []):
-            if is_self_reference(ent.get("name")):
+            if is_self_reference(ent.get("name")) or is_not_a_topic(ent.get("name")):
                 skipped_self += 1
                 continue
             # extractions made before the other_discussion bucket existed
@@ -605,7 +610,7 @@ def apply_extraction(session: Session, meeting: Meeting, data: dict) -> None:
     # remarks from a period the agenda had no item for: on the meeting, no item
     for ent in data.get("other_discussion", []) or []:
         period = ent.get("period") if ent.get("period") in PERIODS else "other"
-        if is_self_reference(ent.get("name")):
+        if is_self_reference(ent.get("name")) or is_not_a_topic(ent.get("name")):
             skipped_self += 1
             continue
         for entity in resolve_named(session, ent.get("entity_type", "topic"),

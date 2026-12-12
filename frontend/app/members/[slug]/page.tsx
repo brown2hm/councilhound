@@ -4,7 +4,7 @@ import FollowButton from "@/components/FollowButton";
 import MemberLedger from "@/components/MemberLedger";
 import { AlignmentList, CategoryBars, MattersList, MeetingStrip, NoVotesByMember, SplitBar, SplitPatterns } from "@/components/MemberRecord";
 import StatusBadge from "@/components/StatusBadge";
-import { api, formatDate, type MemberDetail, type MemberVote } from "@/lib/api";
+import { api, formatDate, seatLabel, type MemberDetail, type MemberVote } from "@/lib/api";
 import { bodyLabel, bodyShort, getJurisdiction } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
 import { resultLine, subjectOf } from "@/lib/subject";
@@ -154,6 +154,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
   const eyebrow = [
     member.is_current ? null : "Former",
     member.roles.join(" · ") || "Member",
+    seatLabel(member.district),
     member.body ? bodyLabel(member.body) : null,
     r.first_vote ? `on the record since ${monthYear(r.first_vote)}` : null,
     r.meetings > 1 ? `${r.meetings} meetings` : null,
@@ -263,6 +264,14 @@ export default async function MemberPage({ params }: { params: { slug: string } 
                 {r.votes === 1 ? "vote" : "votes"} in {r.meetings} {r.meetings === 1 ? "meeting" : "meetings"}
               </span>
             </div>
+            {(r.estimated ?? 0) > 0 && (
+              <div className="mt-1 text-[12px] text-muted">
+                {r.estimated === r.votes ? "All" : `${r.estimated} of these`} estimated from the meeting recordings
+                {r.status?.official_through
+                  ? `; the official record is posted only through ${formatDate(r.status.official_through)}.`
+                  : "; no official record has been posted yet."}
+              </div>
+            )}
             {r.votes > 0 && <SplitBar stats={member.vote_stats} className="my-2.5" />}
             {r.votes > 0 && (
               <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] text-muted">

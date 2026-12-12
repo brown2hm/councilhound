@@ -110,3 +110,16 @@ def test_describe_layer_reports_fields_and_count(monkeypatch):
     assert d["count"] == 7 and d["fields"] == [("RECORDID", "esriFieldTypeString")]
     assert d["sample"] == [{"RECORDID": "A"}]
     assert json.dumps(d)
+
+
+def test_capped_description_ends_at_a_word():
+    from councilhound.scraper.arcgis_projects import _end_at_word
+
+    tail = " structure on top of the e"
+    capped = "x" * (255 - len(tail)) + tail
+    assert len(capped) == 255
+    out = _end_at_word(capped)
+    assert out.endswith("on top of the…")
+    assert _end_at_word("A short description") == "A short description"
+    whole = "y" * 254 + "."
+    assert _end_at_word(whole) == whole

@@ -741,6 +741,7 @@ def daily(days):
             click.echo("dedupe:       FAILED (see log)")
         from councilhound.geocode import geocode_pending
         click.echo(f"geocode:      {geocode_pending(session)}")
+        _shared_model(session)
         _run_stage("profile", "profile:", lambda: profile_pending(session))
         _run_stage("embed", "embed:", lambda: embed_pending(session))
         from councilhound.notify import notify_subscribers
@@ -807,6 +808,7 @@ def catchup(days):
         _record_votes(session)
         click.echo(f"index-points: {pipeline.link_index_points_pending(session)}")
         click.echo(f"seed:         {seed_people(session)}")
+        _shared_model(session)
         _run_stage("embed", "embed:", lambda: embed_pending(session))
         # the weekly briefing is due Friday 5 pm; the hourly pass sends it on time
         from councilhound.notify import notify_subscribers
@@ -865,6 +867,52 @@ def normalize_cases(apply):
         click.echo(json.dumps(normalize_case_entities(session, apply=apply), indent=2))
 
 
+@cli.command("link-cases")
+def link_cases_cmd():
+    """Report which case numbers the meetings name ("Z-25-00770") would be
+    filed with which official project, and on what evidence. The shared
+    model applies these links on every run (`shared-model`); this only
+    reads. Evidence per projects.case_links in the jurisdiction YAML."""
+    import dataclasses
+    import json
+
+    from councilhound.case_links import case_links
+    from councilhound.db.session import get_session
+
+    with get_session() as session:
+        found = case_links(session)
+        click.echo(json.dumps([dataclasses.asdict(p) for p in found], indent=2))
+
+
+@cli.command("retitle-meetings")
+@click.option("--apply", is_flag=True, help="make the changes (default: report only)")
+def retitle_meetings(apply):
+    """Apply granicus.row.title_rewrites to meetings already in the database
+    (discovery rewrites the rows it re-scans; this covers the rest). Prints
+    each change; no network or model calls."""
+    from sqlalchemy import select
+
+    from councilhound.config import JURISDICTION
+    from councilhound.db.models import Meeting
+    from councilhound.db.session import get_session
+    from councilhound.scraper.granicus import rewrite_title
+
+    rewrites = JURISDICTION.granicus.row.title_rewrites
+    changed = 0
+    with get_session() as session:
+        for m in session.scalars(select(Meeting).order_by(Meeting.meeting_date)):
+            new = rewrite_title(m.title, rewrites)
+            if new != m.title:
+                click.echo(f"{m.id} {m.meeting_date}: {m.title!r} -> {new!r}")
+                m.title = new
+                changed += 1
+        if apply:
+            session.commit()
+        else:
+            session.rollback()
+    click.echo(f"{changed} meeting titles {'rewritten' if apply else 'would change (dry run)'}")
+
+
 @cli.command("projects-discover")
 @click.argument("url", required=False)
 def projects_discover(url):
@@ -883,6 +931,43 @@ def projects_discover(url):
         raise click.UsageError("no URL given and nothing pinned under projects.params")
     for target in targets:
         click.echo(json.dumps(describe_layer(target), indent=2, default=str))
+
+
+def _shared_model(session) -> None:
+    """Rebuild the shared record model (memberships, vote casts, item
+    decisions, projects) after votes are recorded and people seeded. Never
+    costs the stages after it: a failure is logged and the run goes on."""
+    from councilhound import shared_model
+
+    def run():
+        r = shared_model.sync(session)
+        return {k: {kk: vv for kk, vv in v.items() if not isinstance(vv, list)}
+                for k, v in r.items()}
+
+    try:
+        _run_stage("shared_model", "shared model:", run)
+    except Exception:
+        session.rollback()
+        logging.getLogger(__name__).exception("shared model sync failed; continuing")
+        click.echo("shared model: FAILED (see log)")
+
+
+@cli.command("shared-model")
+@click.option("--apply", "apply_", is_flag=True,
+              help="write the rebuilt tables (default: dry run, rolled back)")
+def shared_model_cmd(apply_):
+    """Rebuild memberships, vote casts, item decisions and project records,
+    and report names that resolve to no member or to two."""
+    import json
+
+    from councilhound import shared_model
+    from councilhound.db.session import get_session
+
+    with get_session() as session:
+        result = shared_model.sync(session, apply=apply_)
+    click.echo(json.dumps(result, indent=2, default=str))
+    if not apply_:
+        click.echo("dry run: nothing written (pass --apply)")
 
 
 def _record_votes(session) -> None:

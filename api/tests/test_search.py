@@ -76,3 +76,48 @@ def test_items_filed_under_a_matching_topic_are_found(client, db, monkeypatch):
 def test_search_query_validation(client, db):
     _seed(db)
     assert client.get("/search/", params={"q": "a"}).status_code == 422
+
+
+def test_transcript_hits_name_a_confident_speaker(client, db, monkeypatch):
+    """Search showed passages with no speaker though 90% of City chunks are
+    named; only a public (high-confidence, single-person) name is shown."""
+    from councilhound.db.models import MeetingSpeaker
+    _seed(db)
+    monkeypatch.setattr("app.routers.search.embed_query", lambda q: [0.1] * 768)
+    chunk = db.query(TranscriptChunk).filter(TranscriptChunk.text.ilike("%design contract%")).first()
+    chunk.speaker_label = "SPEAKER_03"
+    db.add(MeetingSpeaker(meeting_id=chunk.meeting_id, speaker_label="SPEAKER_03",
+                          name="Catherine Read", confidence="high", mixed=False, role="member"))
+    db.commit()
+    hit = next(r for r in client.get("/search/", params={"q": "design contract"}).json()["results"]
+               if r["kind"] == "transcript")
+    assert hit["speaker"] == "Catherine Read"
+
+    db.query(MeetingSpeaker).update({"confidence": "medium"})
+    db.commit()
+    hit = next(r for r in client.get("/search/", params={"q": "design contract"}).json()["results"]
+               if r["kind"] == "transcript")
+    assert hit["speaker"] is None
+
+
+def test_official_records_match_every_word(client, db, monkeypatch):
+    """A filed County case that no meeting has heard yet is only in the
+    official records; 'data centers' must still find it."""
+    from councilhound.db.models import CityProject
+    _seed(db)
+    monkeypatch.setattr("app.routers.search.embed_query", lambda q: [0.1] * 768)
+    db.add(CityProject(external_slug="se-2026-su-00038", name="SE-2026-SU-00038",
+                       short_title="Data center off Route 50", official_status="Under Review",
+                       project_type="Special Exception",
+                       description="Special Exception to allow a 312,000 square feet data center.",
+                       detail_url="https://plus.example.gov/SE-2026-SU-00038"))
+    db.add(CityProject(external_slug="rz-1", name="RZ-2026-SU-00001",
+                       description="Rezoning for townhouses near a data hub.",
+                       detail_url="https://plus.example.gov/RZ-2026-SU-00001"))
+    db.commit()
+    for q in ("data center", "Data Centers", "SE-2026-SU-00038"):
+        records = client.get("/search/", params={"q": q}).json()["records"]
+        assert [r["slug"] for r in records] == ["se-2026-su-00038"], q
+    r = client.get("/search/", params={"q": "data center"}).json()["records"][0]
+    assert r["name"] == "Data center off Route 50" and r["case_name"] == "SE-2026-SU-00038"
+    assert client.get("/search/", params={"q": "design contract"}).json()["records"] == []
