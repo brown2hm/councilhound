@@ -268,3 +268,60 @@ def test_fetch_media_city_still_downloads_mp3(db_session, monkeypatch, tmp_path)
     db_session.commit()
     path = pipeline.fetch_media(db_session, m)
     assert path.endswith("audio.mp3") and downloads == [m.audio_url]
+
+
+def _http_error(status):
+    import requests
+
+    resp = requests.Response()
+    resp.status_code = status
+    return requests.HTTPError(f"{status} Client Error", response=resp)
+
+
+def _registry_with_template(monkeypatch, template):
+    import types
+
+    from councilhound import bodies
+
+    body = types.SimpleNamespace(agenda_url_template=template)
+    monkeypatch.setattr(bodies, "REGISTRY", types.SimpleNamespace(bodies={"city_council": body}))
+
+
+def test_missing_guessed_agenda_is_not_an_error(db_session, monkeypatch, tmp_path):
+    """The County PC's agenda URL is built from the date; a 404 there means
+    the agenda isn't posted (Dec 3, 2026 PC), not a failed ingest."""
+    from councilhound.db.models import Document
+
+    s = db_session
+    template = "https://example.gov/calendar/%Y/%-m.%-d.%y.pdf"
+    _registry_with_template(monkeypatch, template)
+    m = _discovered(s, day=3)
+    m.agenda_url = m.meeting_date.strftime(template)
+    s.flush()
+    monkeypatch.setattr(pipeline, "RAW_DATA_DIR", str(tmp_path))
+
+    def not_found(url, **kw):
+        raise _http_error(404)
+
+    monkeypatch.setattr(pipeline.http, "get", not_found)
+    assert pipeline.fetch_documents(s, m) == 0
+    assert s.query(Document).filter_by(meeting_id=m.id).count() == 0
+    assert m.agenda_url  # kept, so the next run looks again
+
+
+def test_missing_linked_agenda_still_fails(db_session, monkeypatch, tmp_path):
+    import pytest
+
+    s = db_session
+    _registry_with_template(monkeypatch, None)
+    m = _discovered(s, day=3)
+    m.agenda_url = "https://example.granicus.com/AgendaViewer.php?clip_id=900"
+    s.flush()
+    monkeypatch.setattr(pipeline, "RAW_DATA_DIR", str(tmp_path))
+
+    def not_found(url, **kw):
+        raise _http_error(404)
+
+    monkeypatch.setattr(pipeline.http, "get", not_found)
+    with pytest.raises(Exception):
+        pipeline.fetch_documents(s, m)
