@@ -330,12 +330,21 @@ export interface UpcomingAgendaTopic {
   agenda_context: string | null;
   // named inside a public-hearing section of the agenda (API ≥ Sep 2026)
   hearing?: boolean;
+  /** an earlier meeting deferred this matter to this one (API ≥ Dec 2026) */
+  deferred_from?: {
+    meeting_id: number;
+    date: string;
+    item_label: string | null;
+    item_title: string | null;
+    outcome: string | null;
+  } | null;
   latest_update: { date: string; text: string } | null;
   evaluation_slug: string | null;
 }
 
 export interface UpcomingDetail extends UpcomingEvent {
   has_agenda_text: boolean;
+  deferred_count?: number;
   topics: UpcomingAgendaTopic[];
 }
 
@@ -801,6 +810,8 @@ export interface MapLocation {
 
 export interface SearchResult {
   kind: "transcript" | "agenda_item";
+  /** who said a transcript passage, when the speaker was named with confidence */
+  speaker?: string | null;
   /** "topic": an agenda item filed under a tracked topic whose name matches,
    * whether or not the item's own text contains the words */
   match: "keyword" | "semantic" | "topic";
@@ -824,9 +835,24 @@ export interface SearchEntityHit {
   last_seen: string | null;
 }
 
+/** an official project or case record whose text holds every query word */
+export interface SearchRecordHit {
+  slug: string;
+  name: string;
+  case_name: string | null;
+  official_status: string | null;
+  project_type: string | null;
+  address: string | null;
+  description: string | null;
+  detail_url: string;
+  topic_slug: string | null;
+}
+
 export interface SearchResponse {
   query: string;
   entities: SearchEntityHit[];
+  /** absent from APIs older than Dec 2026 */
+  records?: SearchRecordHit[];
   results: SearchResult[];
 }
 
