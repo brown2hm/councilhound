@@ -23,12 +23,13 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from councilhound.bodies import REGISTRY
-from councilhound.config import LOCAL_TZ
+from councilhound.config import JURISDICTION, LOCAL_TZ
 from councilhound.db.models import (
     AgendaItem, CityProject, Document, Entity, EntityAlias, EntityMention, EntityProfile,
     EntityUpdate, Meeting, MeetingSpeaker, ProjectDocumentChunk, ProjectEvaluation,
     TranscriptChunk, UpcomingMeeting, Vote, WikiPage,
 )
+from councilhound.districts import member_district, seat_label
 from councilhound.embeddings.embed import embed_query
 from councilhound.extraction.speaker_names import public_speaker_join
 
@@ -991,6 +992,7 @@ def _member_summary_text(person: dict, d: dict) -> str:
     vs = d["vote_stats"]
     lines = [
         f"{d['name']}: {', '.join(d['roles']) or 'member'} of the {_body_label(d['body'])}"
+        + (f", {seat_label(d['district'])}" if d.get("district") else "")
         + ("" if d["is_current"] else " (former member)") + ".",
         f"Roll calls in the indexed record: {r['votes']} across {r['meetings']} meetings "
         f"({r['first_vote']} to {r['last_vote']}); yes {vs.get('yes', 0)}, no {vs.get('no', 0)}, "
@@ -1332,6 +1334,9 @@ def list_members(session: Session, sources: Sources, body: str | None = None) ->
         for p in seated:
             t = terms.term_for(key, p["entity"].name, _today())
             bits = [", ".join(p["roles"])]
+            district = seat_label(member_district(key, p["entity"].name))
+            if district:
+                bits.append(district)
             if t and t["term_ends"]:
                 bits.append(f"term ends {t['term_ends']}")
             if t and t["on_ballot"] is not None:
@@ -1351,6 +1356,68 @@ def list_members(session: Session, sources: Sources, body: str | None = None) ->
                                text="\n".join(lines), date=sched["verified"] if sched else None,
                                link=sched["source"] if sched else "/members"))
     return out
+
+
+def _seat_text(seats: list[dict]) -> str:
+    if not seats:
+        return "no member on file for it"
+    return "; ".join(f"{s['body_label']}: {s['title']} {s['name']}" for s in seats)
+
+
+def find_district(session: Session, sources: Sources, location: str) -> tuple[list[int], str]:
+    """Which district a street address or community is in, and who sits for
+    it on each body. One source per answer, citing the County's district map."""
+    from app import districts as districts_api
+
+    location = (location or "").strip()
+    if len(location) < 3:
+        return [], "Give a street address or a community name."
+    try:
+        hit = districts_api.lookup(session, location)
+    except Exception:
+        log.exception("district lookup failed for %r", location)
+        return [], "The district lookup is unavailable right now."
+    label = district_cfg_label()
+    if hit is None:
+        return [], (f"No street address or community matched {location!r}. A house number and "
+                    "street works best.")
+    today = _today().isoformat()
+    link = hit.get("source")
+    if hit["kind"] == "point":
+        where = hit.get("matched_address") or location
+        if not hit["district"]:
+            text = (f"{where} is not inside any of {_SHORT}'s {label}s "
+                    "(it may be in an independent city, or beyond the boundary).")
+        else:
+            text = (f"{where} is in the {hit['district']} {label}. Representing it: "
+                    f"{_seat_text(hit['seats'])}.")
+        n = sources.add(("district", "point", where), kind="district", title=f"{label} for {where}",
+                        text=text, date=today, link=link)
+        return [n], ""
+    place = hit["place"]
+    if not hit["districts"]:
+        text = (f"{place} lies outside {_SHORT}'s {label}s (an independent city, or a "
+                "place beyond the boundary). A mailing address that names it can still be "
+                f"inside {_SHORT}; a street address settles it.")
+    else:
+        parts = [f"{d['district']} ({round(100 * d['share'])}% of its area): {_seat_text(d['seats'])}"
+                 for d in hit["districts"]]
+        text = (f"{place} (Census outline) is in " + (
+            f"the {hit['districts'][0]['district']} {label}" if len(parts) == 1
+            else f"{len(parts)} {label}s, so who represents a resident depends on the street address")
+            + ". " + " | ".join(parts) + ".")
+        if hit.get("outside_share", 0) >= 0.05:
+            text += f" About {round(100 * hit['outside_share'])}% of its outline lies outside {_SHORT}'s {label}s."
+    n = sources.add(("district", "place", place), kind="district", title=f"{label}s in {place}",
+                    text=text, date=today, link=link)
+    return [n], ""
+
+
+_SHORT = JURISDICTION.identity.short_name or JURISDICTION.name
+
+
+def district_cfg_label() -> str:
+    return JURISDICTION.districts.label if JURISDICTION.districts else "district"
 
 
 def get_upcoming(session: Session, sources: Sources, body: str | None = None, limit: int = 4) -> list[int]:

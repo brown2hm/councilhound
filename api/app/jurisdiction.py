@@ -74,4 +74,7 @@ def public_payload(cfg: JurisdictionConfig = JURISDICTION) -> dict:
         "features": {"impact": cfg.features.impact, "projects": cfg.features.projects,
                      "election": cfg.features.election,
                      "project_changes": cfg.features.project_changes},
+        # the district map and lookup (/districts) exist when set
+        "districts": ({"label": cfg.districts.label, "source": cfg.districts.source}
+                      if cfg.districts else None),
     }

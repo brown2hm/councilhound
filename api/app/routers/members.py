@@ -25,6 +25,7 @@ from councilhound.db.models import (
 )
 from councilhound.bodies import REGISTRY
 from councilhound.config import LOCAL_TZ
+from councilhound.districts import member_district
 from councilhound.people import last_name  # noqa: F401 (ask_tools)
 
 from app.db import db_session
@@ -176,6 +177,7 @@ def list_members(session: Session = Depends(db_session)):
                                  if decided.get(pid) else None),
             "last_no": last_no.get(pid),
             "term": term_for(_body_for(roles, Counter()), e.name),
+            "district": member_district(_body_for(roles, Counter()), e.name),
         })
     out.sort(key=lambda r: (not r["is_current"],
                             _ROLE_ORDER.get(r["roles"][0], 9) if r["roles"] else 9,
@@ -535,4 +537,5 @@ def get_member(slug: str, session: Session = Depends(db_session)):
         "commentary": commentary,
         "upcoming": _upcoming_for_body(session, body),
         "term": term_for(body, entity.name),
+        "district": member_district(body, entity.name),
     }
