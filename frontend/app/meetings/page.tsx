@@ -152,8 +152,15 @@ function MeetingRow({ m }: { m: MeetingSummary }) {
   const moreItems = votes.length ? 0 : Math.max(0, m.agenda_item_count - discussed.length);
   const passed = m.votes_passed ?? 0;
   const failed = m.votes_failed ?? 0;
+  // "0 passed" reads as a meeting that rejected everything; when nothing was
+  // passed or failed (only deferrals, or votes with no recorded result) say so
+  const deferred = votes.filter((d) => d.result === "deferred").length;
   const lead = votes.length
-    ? `${passed} passed${failed ? `, ${failed} failed` : ""}`
+    ? passed || failed
+      ? `${passed} passed${failed ? `, ${failed} failed` : ""}`
+      : deferred === votes.length
+        ? `${deferred} deferred`
+        : `${votes.length} ${votes.length === 1 ? "vote" : "votes"}, result not recorded`
     : m.duration_seconds
       ? "No votes"
       : "No recording";
@@ -274,7 +281,7 @@ export default async function MeetingsPage({
               <FollowButton
                 key={b.key}
                 target={{ kind: "body", body: b.key }}
-                label={b.short}
+                label={titleCase(b.short)}
                 size="sm"
               />
             ))}

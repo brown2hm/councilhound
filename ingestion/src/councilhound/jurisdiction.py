@@ -142,6 +142,11 @@ class GranicusRow(BaseModel):
     clip_select: Literal["first", "last"] = "first"   # when a row has several clips
     clip_label_prefer: str | None = None              # e.g. "English" (captions language)
     external_archive: ExternalArchive | None = None
+    # [pattern, replacement] regex pairs applied in order to the row's name
+    # to make the meeting's title (the County's rows read "Dec. 9, 2026 PC"
+    # beside "Dec. 8, 2026 Board of Supervisors Meeting"); the date has its
+    # own field, so titles needn't repeat it
+    title_rewrites: list[tuple[str, str]] = Field(default_factory=list)
 
 
 class GranicusDocuments(BaseModel):
