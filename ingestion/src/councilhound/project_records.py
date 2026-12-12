@@ -15,9 +15,11 @@ supplies it through shared_model.GROUPERS.
 
 Links. Each record's own entity (role 'case' for a case-number entity,
 else 'topic'); every case number written in the record's name, requests or
-description (the City's Gallery at City Center lists Z-25-00770, which the
-Dec 8 denial was filed under); and the address and applicant when an entity
-of exactly that name exists.
+description; each case number the meetings name that councilhound.case_links
+files with the record by agenda item, street address or record-id stem (the
+City's Gallery at City Center page never prints Z-25-00770, which the Dec 8
+denial was filed under; the item's address names it); and the address and
+applicant when an entity of exactly that name exists.
 
 Status. Two sources, each dated:
   official  the lead record's status, dated by the last status change the
@@ -126,6 +128,10 @@ def sync_project_records(session: Session, groups: Mapping[int, int] | None = No
         .group_by(ProjectChange.city_project_id)).all())
 
     deciding_bodies = [k for k, b in REGISTRY.bodies.items() if not b.recommends]
+    from councilhound.case_links import case_links
+    named_by_meetings: dict[int, list[int]] = defaultdict(list)
+    for link in case_links(session):
+        named_by_meetings[link.city_project_id].append(link.case_entity_id)
     existing = {p.slug: p for p in session.scalars(select(Project))}
     session.execute(delete(ProjectLink))
     keep: set[int] = set()
@@ -153,6 +159,8 @@ def sync_project_records(session: Session, groups: Mapping[int, int] | None = No
                 e = _entity(session, number, ("case_number", "project", "topic"))
                 if e is not None:
                     entity_roles.setdefault(e.id, "case")
+            for entity_id in named_by_meetings.get(cp.id, ()):
+                entity_roles.setdefault(entity_id, "case")
             e = _entity(session, cp.address, ("location",))
             if e is not None:
                 entity_roles.setdefault(e.id, "address")
