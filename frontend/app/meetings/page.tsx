@@ -80,6 +80,7 @@ function Dot({ body }: { body: string | null }) {
 }
 
 const MARK: Record<string, { glyph: string; className: string }> = {
+  approved: { glyph: "✓", className: "bg-tint-sage text-tint-sage-text" },
   passed: { glyph: "✓", className: "bg-tint-sage text-tint-sage-text" },
   failed: { glyph: "✕", className: "bg-tint-rust text-tint-rust-text" },
   denied: { glyph: "✕", className: "bg-tint-rust text-tint-rust-text" },

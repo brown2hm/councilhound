@@ -20,7 +20,8 @@ from app.db import db_session
 from app.discussion import topic_context, transcript_discussion
 from app.dissent import dissent_quotes
 from app.links import clip_link
-from app.motions import decision, primary_index
+from app.item_decisions import VOTE_ORDER, direction_of, item_decisions
+from councilhound.item_decisions import motion_direction, outcome_of
 
 router = APIRouter()
 
@@ -72,57 +73,50 @@ _PROCEDURAL = re.compile(
 _NO_DECISIONS = {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0, "votes_denied": 0}
 
 
+def _tally(d: dict, outcome: str) -> None:
+    if outcome in ("approved", "deferred", "withdrawn"):
+        d["votes_passed"] += 1
+    elif outcome == "denied":
+        d["votes_denied"] += 1
+    elif outcome == "failed":
+        d["votes_failed"] += 1
+
+
 def _decisions(meeting_ids: list[int], session: Session) -> dict[int, dict]:
-    """Per meeting: every substantive vote (label, title, result) in agenda
-    order, the items discussed without a vote, and the pass/fail tally."""
+    """Per meeting: every substantive decision (label, title, outcome) in
+    agenda order, the items discussed without a vote, and the tally. The
+    outcome is the item's decision (approved|denied|deferred|failed|
+    withdrawn), not its first motion's result."""
     if not meeting_ids:
         return {}
     items = session.execute(
         select(AgendaItem.id, AgendaItem.meeting_id, AgendaItem.label, AgendaItem.title)
         .where(AgendaItem.meeting_id.in_(meeting_ids))
         .order_by(AgendaItem.meeting_id, AgendaItem.id)).all()
-    votes = session.execute(
-        select(Vote.meeting_id, Vote.agenda_item_id, Vote.motion_result, Vote.description)
-        .where(Vote.meeting_id.in_(meeting_ids))
-        .order_by(Vote.id)).all()
-    item_votes: dict[int, list] = {}
-    loose: dict[int, list] = {}
-    for mid, item_id, result, desc in votes:
-        if item_id is not None:
-            item_votes.setdefault(item_id, []).append((result, desc))
-        else:
-            loose.setdefault(mid, []).append((result, desc))
+    decided = item_decisions(session, [i[0] for i in items])
+    loose = session.execute(
+        select(Vote.meeting_id, Vote.motion_result, Vote.description)
+        .where(Vote.meeting_id.in_(meeting_ids), Vote.agenda_item_id.is_(None))
+        .order_by(*VOTE_ORDER)).all()
     out: dict[int, dict] = {}
     for item_id, mid, label, title in items:
-        d = out.setdefault(mid, {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0, "votes_denied": 0})
+        d = out.setdefault(mid, dict(_NO_DECISIONS, decisions=[], discussed=[]))
         if _PROCEDURAL.search(title or ""):
             continue
-        if item_id in item_votes:
-            motions = item_votes[item_id]
-            result, desc = motions[primary_index(motions)]
-            result = decision(result, desc)
-            d["decisions"].append({"label": label, "title": title or desc or "", "result": result})
-            if result in ("passed", "deferred"):
-                d["votes_passed"] += 1
-            elif result == "denied":
-                d["votes_denied"] += 1
-            elif result == "failed":
-                d["votes_failed"] += 1
+        dec = decided.get(item_id)
+        if dec and dec["motions"]:
+            d["decisions"].append({"label": label, "title": title or "", "result": dec["outcome"],
+                                   "kind": dec["kind"]})
+            _tally(d, dec["outcome"])
         elif title:
             d["discussed"].append(title)
-    for mid, rows in loose.items():
-        d = out.setdefault(mid, {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0, "votes_denied": 0})
-        for result, desc in rows:
-            if not desc or _PROCEDURAL.search(desc):
-                continue
-            result = decision(result, desc)
-            d["decisions"].append({"label": None, "title": desc, "result": result})
-            if result in ("passed", "deferred"):
-                d["votes_passed"] += 1
-            elif result == "denied":
-                d["votes_denied"] += 1
-            elif result == "failed":
-                d["votes_failed"] += 1
+    for mid, result, desc in loose:
+        d = out.setdefault(mid, dict(_NO_DECISIONS, decisions=[], discussed=[]))
+        if not desc or _PROCEDURAL.search(desc):
+            continue
+        outcome = outcome_of(result, motion_direction(desc))
+        d["decisions"].append({"label": None, "title": desc, "result": outcome, "kind": None})
+        _tally(d, outcome)
     return out
 
 
@@ -394,9 +388,12 @@ def get_meeting(meeting_id: int, session: Session = Depends(db_session)):
         select(AgendaItem).where(AgendaItem.meeting_id == meeting.id).order_by(AgendaItem.id)
     ).all()
     votes_by_item: dict[int, list] = {}
-    for vote in session.scalars(select(Vote).where(Vote.meeting_id == meeting.id).order_by(Vote.id)):
+    for vote in session.scalars(select(Vote).where(Vote.meeting_id == meeting.id).order_by(*VOTE_ORDER)):
         votes_by_item.setdefault(vote.agenda_item_id, []).append({
+            "id": vote.id,
             "description": vote.description,
+            # approve|deny|defer|withdraw|amend|side|procedural|other
+            "direction": direction_of(vote),
             "motion_result": vote.motion_result,
             "vote_breakdown": vote.vote_breakdown,
             # estimated from the recording until the official record posts
@@ -404,6 +401,7 @@ def get_meeting(meeting_id: int, session: Session = Depends(db_session)):
             "evidence": vote.evidence,
             "video_url": link(vote.start_seconds) if vote.source == "recording" else None,
         })
+    decisions = item_decisions(session, [it.id for it in items])
     documents = session.scalars(
         select(Document).where(Document.meeting_id == meeting.id).order_by(Document.id)
     ).all()
@@ -536,6 +534,9 @@ def get_meeting(meeting_id: int, session: Session = Depends(db_session)):
                 "start_seconds": it.start_seconds,
                 "watch_url": link(it.start_seconds),
                 "votes": votes_by_item.get(it.id, []),
+                # what the item decided (item_decisions): outcome, the
+                # deciding motion, and its kind (ceremonial items sort last)
+                "decision": decisions.get(it.id),
                 "entities": entities_by_item.get(it.id, []),
                 "documents": docs_by_item.get(it.id, []),
                 # null when the item has no index point or the meeting no transcript

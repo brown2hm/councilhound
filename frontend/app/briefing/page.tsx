@@ -17,7 +17,7 @@ import {
   type VoteInfo,
 } from "@/lib/api";
 import { voteShape } from "@/lib/briefing";
-import { decisionOf, dissentLabel } from "@/lib/motions";
+import { dissentLabel, motionOutcome } from "@/lib/motions";
 import { askSuggestions, dayOf, daysBetween, docketEntry, localDay, type DocketEntry } from "@/lib/docket";
 import { bodyLabel, bodyRecommends, getJurisdiction, hotBodies, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
 import { electionAhead, electionInNews } from "@/lib/election";
@@ -78,12 +78,13 @@ function deriveDecisions(details: MeetingDetail[]): Decision[] {
       const text = item.outcome ?? vote?.description ?? "";
       if (vote) {
         const shape = voteShape(vote, item.outcome);
-        // a carried motion to deny is a denial, not a pass
-        const outcome = decisionOf(vote);
+        // the item's decision, not the closest motion's result: a carried
+        // motion to deny is a denial, a failed amendment leaves it approved
+        const outcome = item.decision?.outcome ?? motionOutcome(vote);
         const badge =
-          outcome === "denied" ? "DENIED" : outcome === "passed" ? "PASSED" : outcome === "failed" ? "FAILED" : "CONTINUED";
+          outcome === "denied" ? "DENIED" : outcome === "approved" ? "PASSED" : outcome === "failed" ? "FAILED" : "CONTINUED";
         const tint =
-          outcome === "passed"
+          outcome === "approved"
             ? shape.split
               ? TINTS.split
               : TINTS.approved

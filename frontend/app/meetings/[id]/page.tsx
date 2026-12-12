@@ -15,7 +15,7 @@ import {
   type VoteInfo,
 } from "@/lib/api";
 import { chapterTints, UNCHAPTERED_TINT } from "@/lib/chapters";
-import { decisionOf, decisionWord, isCeremonial, primaryVote } from "@/lib/motions";
+import { decidingVote, motionOutcome, outcomeTone, outcomeWord, type Outcome } from "@/lib/motions";
 import { requireRecord } from "@/lib/not-found";
 
 export const revalidate = 300;
@@ -71,13 +71,14 @@ function clip(text: string, max = 200): string {
  * text; the row already names its item. */
 const stripMarkers = (t: string) => t.replace(/\s*\[[\w/-]+\]\s*/g, " ").replace(/\s{2,}/g, " ").trim();
 
-/** The result line for a vote: "Passed, unanimous", "Failed 3–4", … derived
- * from the breakdown when the minutes recorded one, else from the outcome. */
-function resultLine(vote: VoteInfo, outcome: string | null): string {
+/** The result line for a vote: "Approved, unanimous", "Denied 4–2", …: the
+ * decision's word, with the count from the breakdown when the minutes
+ * recorded one, else from the outcome text. */
+function resultLine(vote: VoteInfo, outcome: string | null, decided: Outcome): string {
   const casts = Object.values(vote.vote_breakdown ?? {});
   const yes = casts.filter((c) => c === "yes").length;
   const no = casts.filter((c) => c === "no").length;
-  const result = decisionWord(decisionOf(vote));
+  const result = outcomeWord(decided);
   if (yes + no > 0) return no === 0 ? `${result}, unanimous` : `${result} ${yes}–${no}`;
   if (/\bunanimous/i.test(outcome ?? "")) return `${result}, unanimous`;
   return result;
@@ -183,9 +184,9 @@ function Discussion({ item, meetingId }: { item: AgendaItemInfo; meetingId: stri
   );
 }
 
-function Mark({ result }: { result: string | null }) {
-  const passed = result === "passed";
-  const failed = result === "failed" || result === "denied";
+function Mark({ result }: { result: Outcome }) {
+  const passed = outcomeTone(result) === "good";
+  const failed = outcomeTone(result) === "bad";
   return (
     <span
       aria-hidden
@@ -227,6 +228,17 @@ function ItemLabel({ label, inline }: { label: string | null; inline: boolean })
   return short || !label ? null : <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">{label}</div>;
 }
 
+const TONE = {
+  good: { cls: "text-tint-sage-text", glyph: "✓" },
+  bad: { cls: "text-tint-rust-text", glyph: "✕" },
+  neutral: { cls: "text-muted", glyph: "·" },
+};
+
+/** The item's decision, from the API; a payload without one (an older API)
+ * reads its first motion's own effect. */
+const itemOutcome = (it: AgendaItemInfo): Outcome => it.decision?.outcome ?? motionOutcome(decidingVote(it));
+const isCeremonial = (it: AgendaItemInfo) => it.decision?.kind === "ceremonial" || /^\s*presentations?\b/i.test(it.label ?? "");
+
 /** Every motion on an item with more than one: what each asked for and how
  * it went, so "Matters Presented by Board Members" says what the Board did. */
 function Motions({ votes }: { votes: VoteInfo[] }) {
@@ -235,12 +247,12 @@ function Motions({ votes }: { votes: VoteInfo[] }) {
     <ul className="mt-1.5 flex max-w-[62ch] flex-col gap-1">
       {votes.map((v, i) => (
         <li key={i} className="grid grid-cols-[14px_minmax(0,1fr)] gap-1.5 text-[13px] leading-[1.45] text-body">
-          <span aria-hidden className={`mt-[3px] text-[11px] font-bold ${decisionOf(v) === "passed" ? "text-tint-sage-text" : decisionOf(v) === "failed" || decisionOf(v) === "denied" ? "text-tint-rust-text" : "text-muted"}`}>
-            {decisionOf(v) === "passed" ? "✓" : decisionOf(v) === "failed" || decisionOf(v) === "denied" ? "✕" : "·"}
+          <span aria-hidden className={`mt-[3px] text-[11px] font-bold ${TONE[outcomeTone(motionOutcome(v))].cls}`}>
+            {TONE[outcomeTone(motionOutcome(v))].glyph}
           </span>
           <span>
             <Jargon>{v.description ?? "Motion"}</Jargon>
-            <span className="text-muted"> · {resultLine(v, null)}</span>
+            <span className="text-muted"> · {resultLine(v, null, motionOutcome(v))}</span>
           </span>
         </li>
       ))}
@@ -249,10 +261,11 @@ function Motions({ votes }: { votes: VoteInfo[] }) {
 }
 
 function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: string }) {
-  const vote = primaryVote(item.votes);
+  const vote = decidingVote(item);
+  const decided = itemOutcome(item);
   return (
     <li id={`item-${item.label}`} className="grid scroll-mt-24 grid-cols-[18px_36px_minmax(0,1fr)] items-baseline gap-2.5 border-t border-hairline py-3 sm:grid-cols-[18px_36px_minmax(0,1fr)_auto]">
-      <Mark result={decisionOf(vote)} />
+      <Mark result={decided} />
       <ItemLabel label={item.label} inline />
       <div className="min-w-0">
         <ItemLabel label={item.label} inline={false} />
@@ -268,7 +281,7 @@ function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: str
           </p>
         )}
         <div className="mt-1 text-[12px] text-muted">
-          {resultLine(vote, item.outcome)}
+          {resultLine(vote, item.outcome, decided)}
           {item.votes.length > 1 && ` · ${item.votes.length} motions on this item`}
           {vote.estimated && <EstimatedNote vote={vote} />}
         </div>
@@ -409,9 +422,9 @@ export default async function MeetingPage({ params }: { params: { id: string } }
   const items = meeting.agenda_items;
   // decisions first, ceremony (proclamations, recognitions) after them
   const voted = items.filter((it) => it.votes.length > 0);
-  const decided = [...voted.filter((it) => !isCeremonial(it.label, it.title)), ...voted.filter((it) => isCeremonial(it.label, it.title))];
+  const decided = [...voted.filter((it) => !isCeremonial(it)), ...voted.filter(isCeremonial)];
   const presented = items.filter((it) => it.votes.length === 0);
-  const unanimous = decided.length > 0 && decided.every((it) => /unanimous/i.test(resultLine(primaryVote(it.votes), it.outcome)));
+  const unanimous = decided.length > 0 && decided.every((it) => /unanimous/i.test(resultLine(decidingVote(it), it.outcome, itemOutcome(it))));
   const chapters = items
     .filter((it) => it.start_seconds !== null && it.watch_url)
     .sort((a, b) => (a.start_seconds ?? 0) - (b.start_seconds ?? 0));
