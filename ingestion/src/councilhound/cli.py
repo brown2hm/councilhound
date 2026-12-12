@@ -741,6 +741,7 @@ def daily(days):
             click.echo("dedupe:       FAILED (see log)")
         from councilhound.geocode import geocode_pending
         click.echo(f"geocode:      {geocode_pending(session)}")
+        _shared_model(session)
         _run_stage("profile", "profile:", lambda: profile_pending(session))
         _run_stage("embed", "embed:", lambda: embed_pending(session))
         from councilhound.notify import notify_subscribers
@@ -807,6 +808,7 @@ def catchup(days):
         _record_votes(session)
         click.echo(f"index-points: {pipeline.link_index_points_pending(session)}")
         click.echo(f"seed:         {seed_people(session)}")
+        _shared_model(session)
         _run_stage("embed", "embed:", lambda: embed_pending(session))
         # the weekly briefing is due Friday 5 pm; the hourly pass sends it on time
         from councilhound.notify import notify_subscribers
@@ -883,6 +885,43 @@ def projects_discover(url):
         raise click.UsageError("no URL given and nothing pinned under projects.params")
     for target in targets:
         click.echo(json.dumps(describe_layer(target), indent=2, default=str))
+
+
+def _shared_model(session) -> None:
+    """Rebuild the shared record model (memberships, vote casts, item
+    decisions, projects) after votes are recorded and people seeded. Never
+    costs the stages after it: a failure is logged and the run goes on."""
+    from councilhound import shared_model
+
+    def run():
+        r = shared_model.sync(session)
+        return {k: {kk: vv for kk, vv in v.items() if not isinstance(vv, list)}
+                for k, v in r.items()}
+
+    try:
+        _run_stage("shared_model", "shared model:", run)
+    except Exception:
+        session.rollback()
+        logging.getLogger(__name__).exception("shared model sync failed; continuing")
+        click.echo("shared model: FAILED (see log)")
+
+
+@cli.command("shared-model")
+@click.option("--apply", "apply_", is_flag=True,
+              help="write the rebuilt tables (default: dry run, rolled back)")
+def shared_model_cmd(apply_):
+    """Rebuild memberships, vote casts, item decisions and project records,
+    and report names that resolve to no member or to two."""
+    import json
+
+    from councilhound import shared_model
+    from councilhound.db.session import get_session
+
+    with get_session() as session:
+        result = shared_model.sync(session, apply=apply_)
+    click.echo(json.dumps(result, indent=2, default=str))
+    if not apply_:
+        click.echo("dry run: nothing written (pass --apply)")
 
 
 def _record_votes(session) -> None:
