@@ -10,14 +10,25 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlparse
 
-from bs4 import BeautifulSoup
 
 from councilhound import http
 from councilhound.config import FAIRFAX_PROJECTS_ARCGIS_URL, FAIRFAX_PROJECTS_URL
 
+if TYPE_CHECKING:
+    from bs4 import BeautifulSoup
+
 log = logging.getLogger(__name__)
+
+
+def _soup(html: str):
+    # bs4 is imported here, not at module level: the API imports this module
+    # (via arcgis_projects) for DiscoveredProject only and does not ship bs4
+    from bs4 import BeautifulSoup
+
+    return BeautifulSoup(html, "lxml")
 
 BASE = "https://www.fairfaxva.gov"
 FAIRFAX_HEADERS = {
@@ -89,7 +100,7 @@ def _fairfax_post(url: str, **kwargs):
 
 
 def parse_project_list(html: str) -> list[DiscoveredProject]:
-    soup = BeautifulSoup(html, "lxml")
+    soup = _soup(html)
     projects: list[DiscoveredProject] = []
     for item in soup.select(".list-item-container article a[href*='/Development/Projects/']"):
         href = _absolute(item.get("href"))
@@ -113,7 +124,7 @@ def parse_project_list(html: str) -> list[DiscoveredProject]:
 
 
 def _pagination_form(html: str) -> tuple[dict[str, str], str | None, str | None, int]:
-    soup = BeautifulSoup(html, "lxml")
+    soup = _soup(html)
     form = soup.find("form")
     if not form:
         return {}, None, None, 1
@@ -182,7 +193,7 @@ def _section_links(sections: dict[str, list], label: str) -> list[dict]:
 
 
 def parse_project_detail(html: str, fallback: DiscoveredProject) -> DiscoveredProject:
-    soup = BeautifulSoup(html, "lxml")
+    soup = _soup(html)
     project = DiscoveredProject(**fallback.__dict__)
 
     facts = [_text(li) for li in soup.select("main li, .content-main li")]
