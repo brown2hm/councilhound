@@ -1,9 +1,38 @@
 """The API's view of the jurisdiction config: what the front end needs to
 render one jurisdiction (name, bodies, map defaults, features) without any
 of it baked into the web image."""
+import functools
+import os
+
 from councilhound.bodies import REGISTRY
 from councilhound.config import JURISDICTION
-from councilhound.jurisdiction import JurisdictionConfig
+from councilhound.jurisdiction import JurisdictionConfig, available
+
+
+def _site_overrides() -> dict[str, str]:
+    """JURISDICTION_SITES="fairfax_city_va=http://localhost:3000,..." points
+    the switcher at local dev servers instead of the production hosts."""
+    out = {}
+    for pair in os.environ.get("JURISDICTION_SITES", "").split(","):
+        slug, _, url = pair.partition("=")
+        if slug.strip() and url.strip():
+            out[slug.strip()] = url.strip().rstrip("/")
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def siblings() -> list[dict]:
+    """Every jurisdiction CouncilHound serves, one site each, for the
+    header's switcher: this one plus the others checked in beside it."""
+    overrides = _site_overrides()
+    out = []
+    for slug in available():
+        cfg = JURISDICTION if slug == JURISDICTION.slug else JurisdictionConfig.load(slug)
+        out.append({"slug": slug, "short_name": cfg.identity.short_name,
+                    "state_abbr": cfg.identity.state_abbr,
+                    "site_base_url": overrides.get(slug, cfg.site.site_base_url.rstrip("/")),
+                    "current": slug == JURISDICTION.slug})
+    return out
 
 
 def public_payload(cfg: JurisdictionConfig = JURISDICTION) -> dict:
@@ -35,9 +64,14 @@ def public_payload(cfg: JurisdictionConfig = JURISDICTION) -> dict:
             "map_bounds": disp.map_bounds, "nearby_radii_m": disp.nearby_radii_m,
             "example_address": disp.example_address,
             "address_strip_regex": disp.address_strip_regex,
-            "ask_suggestions": disp.ask_suggestions, "ask_placeholder": disp.ask_placeholder,
+            "ask_suggestions": disp.ask_suggestions,
+            "ask_suggestion_labels": disp.ask_suggestion_labels, "ask_placeholder": disp.ask_placeholder,
+            "map_feed": disp.map_feed,
             "boilerplate_terms": disp.boilerplate_terms,
             "glossary_overrides": disp.glossary_overrides,
         },
-        "features": {"impact": cfg.features.impact, "projects": cfg.features.projects},
+        "siblings": siblings() if cfg is JURISDICTION else [],
+        "features": {"impact": cfg.features.impact, "projects": cfg.features.projects,
+                     "election": cfg.features.election,
+                     "project_changes": cfg.features.project_changes},
     }

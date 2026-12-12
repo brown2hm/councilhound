@@ -101,7 +101,19 @@ bodies:
       - {contains: public hearing, type: bos_public_hearing}
       - {contains: special, type: bos_special}
     default_meeting_type: bos_meeting
-    upcoming: {contains: [board of supervisors], default_for_view: "7"}
+    upcoming:
+      contains: [board of supervisors]
+      default_for_view: "7"
+      # Granicus lists a meeting a week or two out; the Board's yearly
+      # schedule page has every date (a DRAFT for next year)
+      schedule_url: https://www.fairfaxcounty.gov/boardofsupervisors/%Y-board-meetings
+      schedule_title: Board of Supervisors Meeting
+    # the Clerk's "Final Summary" of each meeting: motions, movers, tallies
+    # and who was absent or voted no. Posted months late (newest on
+    # 2026-12-12: July 14); it replaces votes estimated from the recording.
+    minutes_index:
+      url: https://www.fairfaxcounty.gov/boardofsupervisors/board-meeting-summaries
+      link: 'meeting-materials/\d{4}/(?P<m>\d{2})-(?P<d>\d{2})-(?P<y>\d{2})[^/]*summary[^/]*\.pdf$'
     roster:
       parser: bos_supervisor_lines
       # https://www.fairfaxcounty.gov/boardofsupervisors/members-and-districts (2024-2027 term)
@@ -145,7 +157,12 @@ bodies:
     # meeting agendas are date-named PDFs on the county site (verified
     # 2026-09-20 for 2025-10-08, 2026-07-22, 2026-09-09, 2026-09-16)
     agenda_url_template: https://www.fairfaxcounty.gov/planningcommission/sites/planningcommission/files/Assets/calendar/%Y/%-m.%-d.%y.pdf
-    upcoming: {contains: [planning commission], default_for_view: "10"}
+    upcoming:
+      contains: [planning commission]
+      default_for_view: "10"
+      # agendas are posted about a month ahead (Jan 6, 7 and 13 2027 were up
+      # on 2026-12-12) at agenda_url_template, long before Granicus lists them
+      posted_agenda_days: 45
     roster:
       # PC agendas carry no roster block and the members page renders empty,
       # so the roster is pinned from the Commission's own minutes (the
@@ -240,15 +257,119 @@ projects:
       BOS Action: Before the Board
       Board Approved: Approved
       Waiting for Resubmission: Awaiting Resubmission
+    # each case's picture: the County's newest aerial photo, cut to the case's
+    # parcels (padded, at least 160 m across). Bump the year when a new
+    # flight is published (the service lists them by year).
+    aerial:
+      image_server: https://www.fairfaxcounty.gov/gisimagery/rest/services/AerialPhotography/2026AerialPhotography3inch/ImageServer
+      padding: 1.6
+      min_width_m: 160
+      size: [480, 360]
+    # plain-English titles over the case numbers (councilhound.case_titles)
+    titles: true
+    # public projects beside the zoning cases, each layer read the same way
+    # (councilhound.scraper.arcgis_projects.layers). They carry no status
+    # dates, so `dated: false`: the first read is a silent baseline and each
+    # later stage move is dated the day it is seen. Verified 2026-12-11:
+    # FCDOT 212 spot + 319 linear projects (County- and VDOT-led), County
+    # capital projects 141; both refreshed by the County on 2026-12-01.
+    extra_layers:
+      - &fcdot
+        layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/DOT_Capital_Improvement_Spot_Projects/FeatureServer/0
+        slug_prefix: fcdot
+        kind: public
+        dated: false
+        centroid: false
+        where: "STATUS <> 'Inactive'"
+        id_fields: [ID, DPWES, PROJECT]   # ID is 0 for ~200 projects
+        fields: {name: PROJECT, project_type: PROJECT_TYPE,
+                 official_status: STATUS, description: SCOPE, detail_url: HTML}
+        type_labels:
+          Bicycle/Pedestrian: Sidewalk and trail project
+          Primary Road: Road project
+          Secondary Road: Road project
+          Interstate: Road project
+          Transit: Transit project
+          Other: Transportation project
+        status_labels:
+          Project Initiation: Getting started
+          ROW: Buying right-of-way
+          Utilities: Moving utilities
+          Bid Advertisement: Out for bids
+          Design-Build: Design-build
+          On Hold: On hold
+        notes:
+          - "Lead agency: {IMPAGENCY}."
+          - "Estimated cost: ${ESTCSTMIL:,.1f} million."
+          - "Funding: {FUNDING_TYPE}."
+        process:
+          steps: [Planning, Design, Right-of-way, Construction, Complete]
+          stages:
+            Study: 0
+            Getting started: 0
+            On hold: 0
+            Design: 1
+            Buying right-of-way: 2
+            Moving utilities: 2
+            Out for bids: 3
+            Design-build: 3
+            Construction: 3
+            Complete: 4
+            Cancelled: 0
+          outcomes: {Complete: approved, Cancelled: withdrawn}
+        # the map's stage view shows active projects only
+        standing_skip: [Complete, Cancelled, On hold]
+      - <<: *fcdot
+        layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/DOT_Capital_Improvement_Linear_Projects/FeatureServer/0
+      - layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/Capital_Improvement_Projects/FeatureServer/0
+        slug_prefix: cip
+        kind: public
+        dated: false
+        centroid: false
+        where: "1=1"
+        fields: {external_slug: GLOBALID, name: PROJECT, project_type: CATEGORY,
+                 official_status: STATUS, address: ADDRESS}
+        type_template: "County building: {label}"
+        notes:
+          - "Funded in the County's FY{FISCALYEAR} capital program."
+        process:
+          # named apart from the road stages on the map's stage chips
+          steps: ["Buildings: proposed", "Buildings: under way"]
+          stages: {Proposed: 0, In progress: 1}
+    # the map home page's process tracker: four steps, and which step each
+    # (labelled) status sits at; outcome statuses replace the last step
+    process:
+      # the last step is "Decision": the Board decides rezonings and special
+      # exceptions, the Planning Commission final development plans
+      steps: [Filed, Staff review, Planning Commission, Decision]
+      stages:
+        Accepted: 0
+        Under Review: 1
+        Staff Report Complete: 1
+        Awaiting Resubmission: 1
+        Active: 1
+        Before the Planning Commission: 2
+        Before the Board: 3
+        Approved: 3
+        Denied: 3
+        Withdrawn: 1
+      outcomes: {Approved: approved, Denied: denied, Withdrawn: withdrawn}
     division_from_id:
       regex: "-([A-Z]{2})-"
       codes: {BR: Braddock, DR: Dranesville, FR: Franconia, HM: Hunter Mill, LE: Lee, MA: Mason,
               MV: Mount Vernon, PR: Providence, SP: Springfield, SU: Sully}
 
 extraction:
+  # PC committees post no agenda: their transcripts are the record
+  structure_from_transcript: true
+  # both bodies vote by voice; per-member votes post months later (Board
+  # summaries) or only in scanned minutes (Commission), so estimate them from
+  # the recording meanwhile, labelled as estimates on the site
+  votes_from_recordings: true
   comment_period_items: [Matters Presented by Board Members, Board Matters, Commission Matters]
   vote_notes:
     - The Board's annotated agenda records an outcome per item ('Approved', 'Done', 'Deferred', 'Held'); a roll call is rarely printed, so record the outcome and leave vote_breakdown empty unless members' votes are listed by name.
+    - 'The Board''s meeting summary (given as the minutes) lists the members present at the top and records each motion as "carried by a vote of nine, Supervisor X being absent" or "... Supervisors Y and Z voting NAY" or "... Supervisor W abstaining". Those are roll calls by exception - fill vote_breakdown for every Board member: named absent members absent, named NAY votes no, named abstentions abstain, every other member present yes. Use members'' full names as the summary''s attendance list gives them.'
   max_doc_chars: 160000
   max_output_tokens: 32000
   # agendas print cases in compounds ("RZ-2017-HM-020 (RZPA-2025-HM-00031)",
@@ -268,8 +389,23 @@ display:
     - What has the Board of Supervisors decided about data centers this year?
     - What did the Planning Commission recommend on recent rezonings in Tysons?
     - Which items got the most discussion time at the last Board meeting?
+  ask_suggestion_labels: [Data center decisions this year, Recent Tysons rezonings, Most-discussed at the last Board meeting]
   ask_placeholder: What has the Board decided about affordable housing?
   boilerplate_terms: [government center, board auditorium]
+  map_feed:
+    intro: >-
+      Zoning cases and County road, trail, transit and building projects:
+      filings, decisions and stage changes, pinned to the site. Pick a change to fly there.
+    source_note: >-
+      Read daily from the County's zoning case records (PLUS), which date each
+      filing and decision, and from its transportation and capital project
+      lists, whose stage changes are dated the day CouncilHound sees them.
+      Numbers match the pins on the map.
+    kinds: true
+    kind_labels: {city: County project, private: Zoning case}
+    kind_chips: {city: County projects, private: Zoning cases}
+    no_photo: ""   # the case layer has no pictures: no placeholder
+    record_link: Open the case in PLUS
   glossary_overrides:
     # the County's Zoning Ordinance has no "special use permit"; its
     # case-by-case uses are special exceptions (Board) and special permits (BZA)
@@ -285,3 +421,4 @@ display:
 features:
   impact: false
   projects: true
+  project_changes: true

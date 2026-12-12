@@ -18,6 +18,7 @@ from councilhound.hot_topics import MIN_VARIANT_LEN
 
 from app.db import db_session
 from app.discussion import topic_context, transcript_discussion
+from app.dissent import dissent_quotes
 from app.links import clip_link
 
 router = APIRouter()
@@ -390,6 +391,10 @@ def get_meeting(meeting_id: int, session: Session = Depends(db_session)):
             "description": vote.description,
             "motion_result": vote.motion_result,
             "vote_breakdown": vote.vote_breakdown,
+            # estimated from the recording until the official record posts
+            "estimated": vote.source == "recording",
+            "evidence": vote.evidence,
+            "video_url": link(vote.start_seconds) if vote.source == "recording" else None,
         })
     documents = session.scalars(
         select(Document).where(Document.meeting_id == meeting.id).order_by(Document.id)
@@ -497,6 +502,10 @@ def get_meeting(meeting_id: int, session: Session = Depends(db_session)):
             row["has_wiki"] = ctx["has_wiki"]
             row["official_slug"] = ctx["official_slug"]
 
+    # where someone voted no: one sentence of their objection, verbatim
+    quotes = dissent_quotes(session, meeting, items, votes_by_item, linked_by_item, link) \
+        if transcribed else {}
+
     return {
         "id": meeting.id,
         "date": meeting.meeting_date.isoformat(),
@@ -523,6 +532,9 @@ def get_meeting(meeting_id: int, session: Session = Depends(db_session)):
                 "documents": docs_by_item.get(it.id, []),
                 # null when the item has no index point or the meeting no transcript
                 "discussion": discussion_by_item.get(it.id),
+                # a dissenter's own sentence from the discussion, with the
+                # moment it was said; null without a no vote or a clear objection
+                "dissent_quote": quotes.get(it.id),
             }
             for it in items
         ],

@@ -60,7 +60,7 @@ export default function WikiTrustBadges({ trust }: { trust: WikiTrust | null | u
           </span>
         ) : (
           <span
-            className={`${PILL} bg-tint-mint text-tint-mint-text`}
+            className={`${PILL} bg-tint-sage text-tint-sage-text`}
             title={`Confirmed against the record by ${trust.verified_by}.`}
           >
             ✓ Reviewed {fmtInstant(trust.verified_at!)}

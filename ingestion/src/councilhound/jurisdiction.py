@@ -198,6 +198,13 @@ class UpcomingRule(BaseModel):
     starts_with: list[str] = Field(default_factory=list)
     contains: list[str] = Field(default_factory=list)
     default_for_view: str | None = None   # rows on this view default to the body
+    # Bodies that post ahead of Granicus (which lists a meeting only a week or
+    # two out): probe bodies[].agenda_url_template for each of the next N
+    # days, and/or read a yearly schedule page (strftime template with %Y)
+    # for lines containing schedule_title. See councilhound.posted_meetings.
+    posted_agenda_days: int = 0
+    schedule_url: str | None = None
+    schedule_title: str | None = None
 
 
 class RosterRole(BaseModel):
@@ -227,7 +234,7 @@ class TermSeat(BaseModel):
     appointed seats), keyed by the member's name as the roster has it."""
     name: str
     term_ends: date | None = None
-    on_ballot: bool | None = None          # running at Terms.next_election
+    on_ballot: bool | None = None          # on the ballot dated Terms.ballot_date
     note: str | None = None
 
 
@@ -249,11 +256,23 @@ class Terms(BaseModel):
     term_ends: date | None = None          # when every seat's term ends together
     next_election: date | None = None
     seats_up: str | None = None            # "Mayor and all six council seats"
-    candidates: list[Contest] = Field(default_factory=list)  # official ballot for next_election
+    # the most recent official ballot and its date: next_election's ballot
+    # until that election is held, then the one just decided until the
+    # next is out
+    ballot_date: date | None = None
+    candidates: list[Contest] = Field(default_factory=list)
     members: list[TermSeat] = Field(default_factory=list)
     note: str | None = None
     source: str                            # URL the schedule was read from
     verified: date                         # when it was last checked
+
+
+class MinutesIndex(BaseModel):
+    """A page listing a body's official meeting records (the Fairfax County
+    Board's "meeting summaries") whose PDF links carry the meeting date."""
+    url: str
+    # a regex over href values; named groups y (2 or 4 digits), m, d
+    link: str
 
 
 class BodyConfig(BaseModel):
@@ -273,6 +292,7 @@ class BodyConfig(BaseModel):
     meeting_types: list[MeetingTypeRule] = Field(default_factory=list)
     default_meeting_type: str | None = None
     upcoming: UpcomingRule = Field(default_factory=UpcomingRule)
+    minutes_index: MinutesIndex | None = None
     roster: Roster | None = None
     terms: Terms | None = None
 
@@ -297,6 +317,12 @@ class Extraction(BaseModel):
     # output budget for the structuring call; a 40-item annotated agenda with
     # entities per item runs well past 8k tokens
     max_output_tokens: int = 8192
+    # structure a meeting that posts no documents at all from its transcript
+    # (the County Planning Commission's committee work sessions)
+    structure_from_transcript: bool = False
+    # estimate votes from meeting transcripts for meetings with no official
+    # vote record yet (councilhound.extraction.recording_votes)
+    votes_from_recordings: bool = False
     # None: entity names are resolved verbatim (the City)
     case_numbers: CaseNumbers | None = None
 
@@ -310,7 +336,13 @@ class Display(BaseModel):
     example_address: str = ""
     address_strip_regex: str = ""
     ask_suggestions: list[str] = Field(default_factory=list)
+    # a short chip label for each suggestion, in order (the map home's band)
+    ask_suggestion_labels: list[str] = Field(default_factory=list)
     ask_placeholder: str = ""
+    # the map home page's copy where it differs from the City's (whose
+    # project pages it was written for): intro under the title, the note on
+    # where the changes come from, and whether projects split City/private
+    map_feed: dict[str, Any] = Field(default_factory=dict)
     boilerplate_terms: list[str] = Field(default_factory=list)
     glossary_overrides: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -318,6 +350,12 @@ class Display(BaseModel):
 class Features(BaseModel):
     impact: bool = True
     projects: bool = True
+    # /election, the ballot candidates and the candidate forums in /ask:
+    # pinned for the City's November 2026 ballot only
+    election: bool = False
+    # the map home page's feed of changes read off the official project
+    # pages (councilhound.project_changes): the City's OpenCities pages only
+    project_changes: bool = False
 
 
 # --- the config ---------------------------------------------------------------

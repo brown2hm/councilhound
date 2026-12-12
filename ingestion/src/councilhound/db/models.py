@@ -209,11 +209,57 @@ class CityProject(Base):
     planner_email = Column(Text)
     detail_url = Column(Text, nullable=False)
     image_url = Column(Text)
+    # a case layer names projects by case number ("SE-2026-PR-00039"), which
+    # topic links need; short_title is the plain-English name the map feed
+    # shows over it, written by councilhound.case_titles
+    short_title = Column(Text)
+    short_title_key = Column(String)
+    # a line project's route, [[lng, lat], ...] (the County's road and trail
+    # projects), drawn on the map home page
+    path = Column(JSON)
     documents = Column(JSON, default=list)
     official_timeline = Column(JSON, default=list)
     lat = Column(Numeric)
     lng = Column(Numeric)
     synced_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectPageSnapshot(Base):
+    """The last text we read from a city project page, one row per project,
+    split by section heading. The city pages carry no last-updated date, so
+    the project-changes crawl diffs each fresh read against this to find
+    what changed (councilhound.project_changes)."""
+    __tablename__ = "project_page_snapshots"
+
+    id = Column(Integer, primary_key=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             nullable=False, unique=True)
+    sections = Column(JSON, nullable=False)  # {heading: normalized text}
+    content_hash = Column(String, nullable=False)
+    fetched_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectChange(Base):
+    """One thing that changed on a city project: a status move, a new or
+    rewritten page section, a project newly listed. `event_date` is the date
+    the change itself names ("Starting Dec. 14"), when it names one;
+    `observed_at` is when the crawl first saw it."""
+    __tablename__ = "project_changes"
+    __table_args__ = (UniqueConstraint("city_project_id", "fingerprint"),)
+
+    id = Column(Integer, primary_key=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             nullable=False, index=True)
+    kind = Column(String, nullable=False)  # new_project | status | section_added | section_changed | dated
+    section = Column(Text)
+    headline = Column(Text, nullable=False)
+    summary = Column(Text)
+    before = Column(Text)
+    after = Column(Text)
+    event_date = Column(Date)
+    observed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # stable key so re-running the crawl never records the same change twice
+    fingerprint = Column(String, nullable=False)
 
 
 class ProjectEvaluation(Base):
@@ -244,6 +290,29 @@ class ProjectEvaluation(Base):
     synthesized_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ProjectDocumentChunk(Base):
+    """One passage of a document the City lists on a development project's
+    page (narratives, staff reports, transportation studies), for /ask's
+    project-document search. Written by the LOCAL `project-docs-index` CLI
+    (fairfaxva.gov blocks cloud IPs, and the PDFs are already cached there
+    for the impact pipeline); drawing sets and appendices are skipped. Page
+    numbers are kept so a citation can open the PDF at the right page."""
+    __tablename__ = "project_document_chunks"
+    __table_args__ = (UniqueConstraint("doc_url", "ordinal"),)
+
+    id = Column(Integer, primary_key=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             nullable=False, index=True)
+    doc_url = Column(Text, nullable=False)
+    doc_label = Column(Text, nullable=False)  # as listed on the project page
+    doc_date = Column(Date)  # parsed from the label ("July 3, 2023 Narrative")
+    page = Column(Integer, nullable=False)  # 1-based page the passage starts on
+    ordinal = Column(Integer, nullable=False)  # passage order within the document
+    text = Column(Text, nullable=False)
+    embedding = Column(Vector(768))  # bge-base-en-v1.5, like transcript_chunks
+    indexed_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class WikiPage(Base):
@@ -374,6 +443,11 @@ class Vote(Base):
     description = Column(Text)
     motion_result = Column(String)  # 'passed','failed','deferred'
     vote_breakdown = Column(JSON)  # {member: 'yes'|'no'|'abstain'|'absent'}
+    # NULL: the official record; 'recording': estimated from the transcript
+    # (councilhound.extraction.recording_votes) until the record is posted
+    source = Column(String)
+    start_seconds = Column(Numeric)
+    evidence = Column(Text)
 
 
 class Extraction(Base):

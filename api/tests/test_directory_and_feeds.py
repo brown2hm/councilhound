@@ -8,7 +8,7 @@ from sqlalchemy import select
 from councilhound.db.models import (
     EntityProfile,
     AgendaItem, CityProject, Document, Entity, EntityAlias, EntityGeocode, EntityMention,
-    EntityUpdate, Meeting,
+    EntityUpdate, Meeting, Vote,
 )
 
 
@@ -232,3 +232,87 @@ def test_meeting_items_carry_topics_and_documents(client, db):
     assert [d["title"] for d in item["documents"]] == ["Staff report 7a"]
     assert [d["doc_type"] for d in detail["documents"] if d["agenda_item_id"] is None] == [
         "actions_report"]
+
+
+def test_procedural_topics_stay_out_of_feeds_and_rankings(client, db):
+    """Personnel matters and the remote-attendance motion recur at every
+    meeting; they keep their pages and stay searchable, but neither the
+    change feed nor the default directory lists them. An update that says
+    no action was taken is never a status change."""
+    seeded = _seed(db)
+    old, recent = seeded["old"], seeded["recent"]
+    personnel = Entity(entity_type="topic", name="Personnel Matters",
+                       canonical_slug="personnel-matters")
+    remote = Entity(entity_type="topic", name="Remote Participation Policy",
+                    canonical_slug="remote-participation-policy", current_status="approved")
+    housing = Entity(entity_type="topic", name="Affordable housing on tax-exempt properties",
+                     canonical_slug="affordable-housing-on-tax-exempt-properties",
+                     current_status="approved")
+    db.add_all([personnel, remote, housing])
+    db.flush()
+    db.add_all([
+        EntityUpdate(entity_id=personnel.id, meeting_id=old.id, update_text="Closed session."),
+        EntityUpdate(entity_id=personnel.id, meeting_id=recent.id, update_text="Closed session."),
+        EntityUpdate(entity_id=remote.id, meeting_id=old.id, update_text="Requested.",
+                     status_after="in_progress"),
+        EntityUpdate(entity_id=remote.id, meeting_id=recent.id,
+                     update_text="Remote participation approved.", status_after="approved"),
+        EntityUpdate(entity_id=housing.id, meeting_id=old.id, update_text="Introduced.",
+                     status_after="in_progress"),
+        EntityUpdate(entity_id=housing.id, meeting_id=recent.id,
+                     update_text="[6] No action specific to this topic at the consent stage.",
+                     status_after="approved"),
+    ])
+    db.commit()
+
+    changed = {c["slug"] for c in client.get("/entities/changes", params={"days": 7}).json()["changes"]}
+    assert "remote-participation-policy" not in changed
+    assert "affordable-housing-on-tax-exempt-properties" not in changed
+    assert "george-snyder-trail" in changed  # real moves still report
+
+    listed = {e["slug"] for e in client.get("/entities/", params={"sort": "active"}).json()}
+    assert "personnel-matters" not in listed and "remote-participation-policy" not in listed
+    assert "george-snyder-trail" in listed
+    # still reachable: by search, or by asking for them
+    found = {e["slug"] for e in client.get("/entities/", params={"q": "personnel"}).json()}
+    assert found == {"personnel-matters"}
+    everything = {e["slug"] for e in client.get("/entities/", params={"include_procedural": True}).json()}
+    assert "personnel-matters" in everything
+    assert client.get("/entities/personnel-matters").status_code == 200
+
+
+def test_council_decision_shows_when_the_city_page_is_behind(client, db):
+    seeded = _seed(db)
+    # the record says approved, but without a recorded vote that is only a
+    # summary's wording: the city's "Under Review" stands alone
+    assert client.get("/development/willard-way").json()["council_decision"] is None
+
+    db.add(Vote(meeting_id=seeded["recent"].id, agenda_item_id=seeded["item"].id,
+                description="Approve the rezoning", motion_result="passed",
+                vote_breakdown={"Read": "yes"}))
+    db.commit()
+    decision = client.get("/development/willard-way").json()["council_decision"]
+    assert decision == {"status": "approved", "date": seeded["recent"].meeting_date.isoformat(),
+                        "meeting_id": seeded["recent"].id, "item_label": seeded["item"].label}
+    # the topic page's official-record block carries the same decision
+    assert client.get("/entities/willard-way-townhomes").json()["official"]["council_decision"] == decision
+
+    # once the city's page catches up there is nothing to add
+    project = db.scalar(select(CityProject).where(CityProject.external_slug == "willard-way"))
+    project.official_status = "Approved"
+    db.commit()
+    assert client.get("/development/willard-way").json()["council_decision"] is None
+
+    # a later status (a new application, say) retires the old decision
+    project.official_status = "Under Review"
+    homes = db.scalar(select(Entity).where(Entity.canonical_slug == "willard-way-townhomes"))
+    later = Meeting(granicus_clip_id="950", granicus_view_id="13", body="planning_commission",
+                    meeting_type="planning_commission", title="Planning Commission Meeting",
+                    meeting_date=seeded["recent"].meeting_date + datetime.timedelta(days=30),
+                    status="extracted")
+    db.add(later)
+    db.flush()
+    db.add(EntityUpdate(entity_id=homes.id, meeting_id=later.id,
+                        update_text="Revised application filed.", status_after="in_progress"))
+    db.commit()
+    assert client.get("/development/willard-way").json()["council_decision"] is None

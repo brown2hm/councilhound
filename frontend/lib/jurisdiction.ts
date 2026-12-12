@@ -42,11 +42,31 @@ export interface Jurisdiction {
     example_address: string;
     address_strip_regex: string;
     ask_suggestions: string[];
+    ask_suggestion_labels?: string[];
     ask_placeholder: string;
+    map_feed?: {
+      intro?: string;
+      source_note?: string;
+      kinds?: boolean;
+      kind_labels?: { city: string; private: string };
+      kind_chips?: { city: string; private: string };
+      no_photo?: string;
+      record_link?: string;
+    };
     boilerplate_terms: string[];
     glossary_overrides: GlossaryOverride[];
   };
-  features: { impact: boolean; projects: boolean };
+  // every jurisdiction's site, this one included (current: true), for the header switcher
+  siblings?: JurisdictionSite[];
+  features: { impact: boolean; projects: boolean; election?: boolean; project_changes?: boolean };
+}
+
+export interface JurisdictionSite {
+  slug: string;
+  short_name: string;
+  state_abbr: string;
+  site_base_url: string;
+  current: boolean;
 }
 
 export interface GlossaryOverride {
@@ -60,7 +80,7 @@ export interface GlossaryOverride {
 // Body identity colors, by the body's palette index: the first body is deep
 // teal, then ochre, plum, moss, sky. Literal class names so Tailwind keeps
 // them. Dots (not filled badges) so they never read as status badges.
-export const BODY_PALETTE = ["bg-teal", "bg-ochre", "bg-plum", "bg-moss", "bg-sky"];
+export const BODY_PALETTE = ["bg-forest", "bg-ochre", "bg-plum", "bg-moss", "bg-sky"];
 export const BODY_BAR_PALETTE = BODY_PALETTE;
 
 let memo: Jurisdiction | null = null;
@@ -95,11 +115,18 @@ export const bodyDot = (key: string | null | undefined): string => {
   return b ? BODY_PALETTE[b.color % BODY_PALETTE.length] : "bg-muted-soft";
 };
 
+/** A body's palette index, or null for an untracked body. */
+export const bodyColor = (key: string | null | undefined): number | null => body(key)?.color ?? null;
+
 /** Is this an advisory body whose outcomes are recommendations? */
 export const bodyRecommends = (key: string | null | undefined): boolean => body(key)?.recommends ?? false;
 
 /** The legislative body: the first configured body (City Council, Board of
  * Supervisors), whose members' votes are the record's spine. */
+/** Whether this deployment has the November 2026 election pages (the City
+ * only). False until the jurisdiction has loaded. */
+export const hasElection = (): boolean => memo?.features.election === true;
+
 export const legislativeBody = (): JurisdictionBody | undefined => memo?.bodies[0];
 
 /** Bodies with a hot-topics panel, in display order. */

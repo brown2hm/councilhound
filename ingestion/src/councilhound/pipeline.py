@@ -308,6 +308,11 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
         return {"skipped": "no projects adapter"}
     discovered, html_complete = source.list_projects(fetch_details=fetch_details)
     old = {p.external_slug: p for p in session.scalars(select(CityProject))}
+    # one project per topic: two projects of the same name (a County road
+    # project listed as a spot and a line) link to it only once
+    holder = {p.entity_id: p.external_slug for p in old.values() if p.entity_id}
+    first_sync = not old  # an empty table: every project is "new", none is news
+    news: list[tuple[CityProject, dict]] = []
 
     created = updated = linked = geocoded = 0
     now = datetime.now(timezone.utc)
@@ -322,9 +327,26 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
             row = CityProject(external_slug=d.external_slug)
             session.add(row)
             created += 1
+            if not first_sync:
+                news.append((row, {
+                    "kind": "new_project", "section": None,
+                    "headline": f"Added to the {JURISDICTION.identity.noun}'s project list",
+                    "summary": d.description, "event_date": None,
+                }))
         else:
             updated += 1
+            if (row.official_status and d.official_status
+                    and row.official_status.strip().lower() != d.official_status.strip().lower()):
+                news.append((row, {
+                    "kind": "status", "section": "Status",
+                    "headline": f"Status: {row.official_status} → {d.official_status}",
+                    "summary": None, "before": row.official_status,
+                    "after": d.official_status, "event_date": None,
+                }))
+        if entity and holder.get(entity.id, d.external_slug) != d.external_slug:
+            entity = None
         if entity:
+            holder[entity.id] = d.external_slug
             row.entity_id = entity.id
             linked += 1
         fields = {
@@ -335,7 +357,7 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
             "planner_phone": d.planner_phone, "planner_email": d.planner_email,
             "detail_url": d.detail_url, "image_url": d.image_url,
             "documents": d.documents, "official_timeline": d.official_timeline,
-            "lat": d.lat, "lng": d.lng,
+            "lat": d.lat, "lng": d.lng, "path": getattr(d, "path", None),
         }
         for key, value in fields.items():
             # A partial (ArcGIS-only) sync must not blank out the richer HTML
@@ -347,6 +369,15 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
             _upsert_project_geocode(session, entity.id, d.lat, d.lng, d.address)
             if d.lat is not None and d.lng is not None:
                 geocoded += 1
+
+    # a case layer dates its own filings and status moves; case_changes reads
+    # those (with their real dates) instead of the day this sync noticed them
+    if news and JURISDICTION.projects.adapter != "arcgis_feature_layer":
+        from councilhound.project_changes import add_change
+
+        session.flush()  # new rows need ids before their changes
+        for row, change in news:
+            add_change(session, row, change)
 
     # Only an authoritative full-HTML sync prunes; a partial ArcGIS-only run
     # leaves HTML-only projects alone (and never wipes everything on a miss).

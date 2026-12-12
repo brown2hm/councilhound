@@ -39,9 +39,9 @@ function SplitBar({ m }: { m: MemberSummary }) {
         role="img"
         aria-label={`${yes} yes, ${no} no, ${away} absent or abstained`}
       >
-        <span className="bg-teal" style={{ width: pct(yes) }} />
+        <span className="bg-forest" style={{ width: pct(yes) }} />
         <span className="bg-hound" style={{ width: pct(no) }} />
-        <span className="bg-[#d9d3c2]" style={{ width: pct(away) }} />
+        <span className="bg-strong" style={{ width: pct(away) }} />
       </div>
       <div className="mt-1 text-[12px] tabular-nums text-muted">
         {yes} yes · {no} no · {away} absent
@@ -52,9 +52,9 @@ function SplitBar({ m }: { m: MemberSummary }) {
 
 function Legend() {
   const items = [
-    ["bg-teal", "yes"],
+    ["bg-forest", "yes"],
     ["bg-hound", "no"],
-    ["bg-[#d9d3c2]", "absent or abstained"],
+    ["bg-strong", "absent or abstained"],
   ];
   return (
     <span className="flex flex-wrap gap-3.5 text-[12px] text-muted">

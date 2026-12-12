@@ -5,8 +5,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import "katex/dist/katex.min.css";
 import "./globals.css";
+import Analytics from "@/components/Analytics";
+import HeaderFrame from "@/components/HeaderFrame";
 import NavLinks from "@/components/NavLinks";
 import JurisdictionProvider from "@/components/JurisdictionProvider";
+import JurisdictionSwitcher from "@/components/JurisdictionSwitcher";
 import RecordFreshness from "@/components/RecordFreshness";
 import { PUBLIC_API_URL } from "@/lib/api";
 import { getJurisdiction } from "@/lib/jurisdiction";
@@ -57,13 +60,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to content
         </a>
         <header className="sticky top-0 z-10 border-b border-hairline-soft bg-canvas">
-          <div className="relative mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-4 px-4 sm:px-8">
-            <Link href="/" className="flex shrink-0 items-center gap-2.5">
-              <Image src="/brand/hound.png" alt="" width={41} height={36} className="h-9 w-auto" priority />
-              <span className="text-lg font-semibold tracking-[-0.4px]">CouncilHound</span>
-            </Link>
+          <HeaderFrame>
+            <div className="flex min-w-0 items-center gap-3">
+              <Link href="/" className="flex shrink-0 items-center gap-2.5">
+                <Image src="/brand/hound.png" alt="" width={41} height={36} className="h-9 w-auto" priority />
+                <span className="hidden text-lg font-semibold tracking-[-0.4px] min-[400px]:inline">CouncilHound</span>
+              </Link>
+              <JurisdictionSwitcher />
+            </div>
             <NavLinks />
-          </div>
+          </HeaderFrame>
         </header>
         <main id="main" className="w-full flex-1">
           {children}
@@ -104,6 +110,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   Meeting calendar
                 </a>
               </p>
+              <p className="text-[12px] text-muted">
+                How it works:{" "}
+                <a href="/councilhound-white-paper.pdf" className="font-semibold underline underline-offset-2 hover:text-ink">
+                  White paper (PDF)
+                </a>
+                {" · "}
+                <a href="/impact-methodology.pdf" className="font-semibold underline underline-offset-2 hover:text-ink">
+                  Impact methodology (PDF)
+                </a>
+              </p>
             </div>
             <Image
               src="/brand/fox.png"
@@ -114,6 +130,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             />
           </div>
         </footer>
+        <Analytics />
         </JurisdictionProvider>
       </body>
     </html>

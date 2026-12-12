@@ -25,17 +25,16 @@ export default function ProjectTabs({
     ...(hasDocuments ? [{ href: `${base}/documents`, label: "Documents", exact: false }] : []),
   ];
   return (
-    <nav className="mb-8 flex flex-wrap items-center gap-2 border-b border-hairline pb-3">
+    <nav className="mb-8 flex flex-wrap items-end gap-x-6 gap-y-2 border-b-2 border-ink">
       {tabs.map((t) => {
         const active = t.exact ? pathname === t.href : pathname.startsWith(t.href);
         return (
           <Link
             key={t.href}
             href={t.href}
-            className={`rounded-full px-4 py-2 text-sm font-medium ${
-              active
-                ? "bg-ink text-canvas"
-                : "border border-hairline bg-canvas text-muted hover:text-ink"
+            aria-current={active ? "page" : undefined}
+            className={`-mb-px border-b-2 pb-2.5 pt-1 text-[14px] font-semibold ${
+              active ? "border-forest text-ink" : "border-transparent text-muted hover:border-hairline hover:text-ink"
             }`}
           >
             {t.label}
@@ -43,7 +42,7 @@ export default function ProjectTabs({
         );
       })}
       {!hasAnalysis && noAnalysisReason && (
-        <span className="ml-1 text-[11px] font-medium leading-snug text-muted-soft">
+        <span className="pb-2.5 text-[12px] leading-snug text-muted-soft">
           no impact analysis — {noAnalysisReason}
         </span>
       )}

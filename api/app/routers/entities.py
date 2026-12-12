@@ -7,7 +7,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import String, case, exists, func, or_, select
+from sqlalchemy import String, case, exists, func, not_, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
 
@@ -19,11 +19,13 @@ from councilhound.hot_topics import MIN_VARIANT_LEN
 from councilhound.hot_topics import entity_discussion_series, hot_topics
 from councilhound.changes import recent_changes as compute_recent_changes, status_words
 from councilhound.config import JURISDICTION
+from councilhound.procedural import PROCEDURAL_TOPIC_PATTERN
 from councilhound.notify import SITE_BASE_URL
 
 _ID = JURISDICTION.identity
 
 from app.db import db_session
+from app.decisions import council_decision
 from app.links import clip_link
 from app.ratelimit import check_geocode_rate
 from app.wiki import entity_has_wiki, wiki_payload
@@ -125,6 +127,7 @@ def list_entities(
     official: bool | None = Query(None, description="true: only official city project records; false: only meeting-derived"),
     exclude_type: str | None = Query(None, description="drop one entity_type from the list (the directory hides people by default)"),
     q: str | None = Query(None, description="substring match on name or alias"),
+    include_procedural: bool = Query(False, description="keep agenda furniture (personnel matters, remote participation, minutes) in the list; a search (q) always keeps it"),
     sort: str = Query("recent", description="recent | active | name"),
     limit: int = Query(50, le=200),
     offset: int = 0,
@@ -179,6 +182,9 @@ def list_entities(
         query = query.where(CityProject.id.isnot(None))
     elif official is False:
         query = query.where(CityProject.id.is_(None))
+    if not q and not include_procedural:
+        query = query.where(or_(Entity.entity_type == "person",
+                                not_(Entity.name.op("~*")(PROCEDURAL_TOPIC_PATTERN))))
     if q:
         needle = f"%{q}%"
         query = query.where(or_(
@@ -528,6 +534,7 @@ def _city_record(session: Session, entity: Entity) -> dict | None:
         "project_type": row.project_type,
         "division": row.division,
         "official_status": row.official_status,
+        "council_decision": council_decision(session, entity.id, row.official_status),
         "description": row.description,
         "requests": row.requests,
         "address": row.address,
@@ -578,6 +585,7 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
                 "description": v.description,
                 "motion_result": v.motion_result,
                 "vote_breakdown": v.vote_breakdown,
+                "estimated": v.source == "recording",
             })
 
     profile = session.scalar(
