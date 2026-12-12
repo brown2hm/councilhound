@@ -20,6 +20,7 @@ from app.db import db_session
 from app.discussion import topic_context, transcript_discussion
 from app.dissent import dissent_quotes
 from app.links import clip_link
+from app.motions import decision, primary_index
 
 router = APIRouter()
 
@@ -68,7 +69,7 @@ def list_meetings(
 _PROCEDURAL = re.compile(
     r"\b(minutes|remote participation|adoption of (the )?agenda|adjourn|roll call)\b|call .*to order",
     re.I)
-_NO_DECISIONS = {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0}
+_NO_DECISIONS = {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0, "votes_denied": 0}
 
 
 def _decisions(meeting_ids: list[int], session: Session) -> dict[int, dict]:
@@ -84,35 +85,42 @@ def _decisions(meeting_ids: list[int], session: Session) -> dict[int, dict]:
         select(Vote.meeting_id, Vote.agenda_item_id, Vote.motion_result, Vote.description)
         .where(Vote.meeting_id.in_(meeting_ids))
         .order_by(Vote.id)).all()
-    first_vote: dict[int, tuple] = {}
+    item_votes: dict[int, list] = {}
     loose: dict[int, list] = {}
     for mid, item_id, result, desc in votes:
         if item_id is not None:
-            first_vote.setdefault(item_id, (result, desc))
+            item_votes.setdefault(item_id, []).append((result, desc))
         else:
             loose.setdefault(mid, []).append((result, desc))
     out: dict[int, dict] = {}
     for item_id, mid, label, title in items:
-        d = out.setdefault(mid, {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0})
+        d = out.setdefault(mid, {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0, "votes_denied": 0})
         if _PROCEDURAL.search(title or ""):
             continue
-        if item_id in first_vote:
-            result, desc = first_vote[item_id]
+        if item_id in item_votes:
+            motions = item_votes[item_id]
+            result, desc = motions[primary_index(motions)]
+            result = decision(result, desc)
             d["decisions"].append({"label": label, "title": title or desc or "", "result": result})
-            if result == "passed":
+            if result in ("passed", "deferred"):
                 d["votes_passed"] += 1
+            elif result == "denied":
+                d["votes_denied"] += 1
             elif result == "failed":
                 d["votes_failed"] += 1
         elif title:
             d["discussed"].append(title)
     for mid, rows in loose.items():
-        d = out.setdefault(mid, {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0})
+        d = out.setdefault(mid, {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0, "votes_denied": 0})
         for result, desc in rows:
             if not desc or _PROCEDURAL.search(desc):
                 continue
+            result = decision(result, desc)
             d["decisions"].append({"label": None, "title": desc, "result": result})
-            if result == "passed":
+            if result in ("passed", "deferred"):
                 d["votes_passed"] += 1
+            elif result == "denied":
+                d["votes_denied"] += 1
             elif result == "failed":
                 d["votes_failed"] += 1
     return out
@@ -386,7 +394,7 @@ def get_meeting(meeting_id: int, session: Session = Depends(db_session)):
         select(AgendaItem).where(AgendaItem.meeting_id == meeting.id).order_by(AgendaItem.id)
     ).all()
     votes_by_item: dict[int, list] = {}
-    for vote in session.scalars(select(Vote).where(Vote.meeting_id == meeting.id)):
+    for vote in session.scalars(select(Vote).where(Vote.meeting_id == meeting.id).order_by(Vote.id)):
         votes_by_item.setdefault(vote.agenda_item_id, []).append({
             "description": vote.description,
             "motion_result": vote.motion_result,

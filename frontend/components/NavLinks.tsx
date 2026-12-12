@@ -10,6 +10,7 @@ import { jurisdiction } from "@/lib/jurisdiction";
 // the map of recent project changes is the home page; the briefing has its own page
 const NAV = [
   { href: "/", label: "Map" },
+  { href: "/nearby", label: "Near me" },
   { href: "/topics", label: "Projects" },
   { href: "/meetings", label: "Meetings" },
   { href: "/briefing", label: "Briefing" },
@@ -31,7 +32,7 @@ const nav = () => {
 
 // the project pages live under /development; they belong to the directory
 function isActive(href: string, pathname: string) {
-  if (href === "/") return pathname === "/" || pathname.startsWith("/map") || pathname.startsWith("/nearby");
+  if (href === "/") return pathname === "/" || pathname.startsWith("/map");
   if (href === "/topics")
     return (
       pathname.startsWith("/topics") ||
@@ -44,7 +45,7 @@ function isActive(href: string, pathname: string) {
 function linkClasses(href: string, pathname: string, mobile = false) {
   const active = isActive(href, pathname);
   const isAsk = href === "/ask";
-  const shape = mobile ? "block rounded-xl px-4 py-3 text-[15px]" : "rounded-full px-4 py-2 text-sm";
+  const shape = mobile ? "block rounded-xl px-4 py-3 text-[15px]" : "whitespace-nowrap rounded-full px-3.5 py-2 text-sm";
   if (isAsk) return `${shape} font-semibold text-hound ${active ? "bg-card" : "hover:bg-soft"}`;
   if (active) return `${shape} bg-card font-medium text-ink`;
   return `${shape} font-medium text-muted hover:text-ink`;

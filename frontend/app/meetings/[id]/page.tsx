@@ -15,6 +15,7 @@ import {
   type VoteInfo,
 } from "@/lib/api";
 import { chapterTints, UNCHAPTERED_TINT } from "@/lib/chapters";
+import { decisionOf, decisionWord, isCeremonial, primaryVote } from "@/lib/motions";
 import { requireRecord } from "@/lib/not-found";
 
 export const revalidate = 300;
@@ -76,7 +77,7 @@ function resultLine(vote: VoteInfo, outcome: string | null): string {
   const casts = Object.values(vote.vote_breakdown ?? {});
   const yes = casts.filter((c) => c === "yes").length;
   const no = casts.filter((c) => c === "no").length;
-  const result = vote.motion_result === "passed" ? "Passed" : vote.motion_result === "failed" ? "Failed" : vote.motion_result ? vote.motion_result.charAt(0).toUpperCase() + vote.motion_result.slice(1) : "Vote recorded";
+  const result = decisionWord(decisionOf(vote));
   if (yes + no > 0) return no === 0 ? `${result}, unanimous` : `${result} ${yes}–${no}`;
   if (/\bunanimous/i.test(outcome ?? "")) return `${result}, unanimous`;
   return result;
@@ -184,7 +185,7 @@ function Discussion({ item, meetingId }: { item: AgendaItemInfo; meetingId: stri
 
 function Mark({ result }: { result: string | null }) {
   const passed = result === "passed";
-  const failed = result === "failed";
+  const failed = result === "failed" || result === "denied";
   return (
     <span
       aria-hidden
@@ -216,13 +217,45 @@ function EstimatedNote({ vote }: { vote: VoteInfo }) {
   );
 }
 
+/** Labels like "7c" sit in their own column; long ones ("Presentations-1",
+ * "PH-SE-2026-PR-00022") would spill over the title, so they go above it. */
+const SHORT_LABEL = 5;
+
+function ItemLabel({ label, inline }: { label: string | null; inline: boolean }) {
+  const short = (label ?? "").length <= SHORT_LABEL;
+  if (inline) return short ? <span className="text-[12px] tabular-nums text-muted">{label}</span> : <span aria-hidden />;
+  return short || !label ? null : <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">{label}</div>;
+}
+
+/** Every motion on an item with more than one: what each asked for and how
+ * it went, so "Matters Presented by Board Members" says what the Board did. */
+function Motions({ votes }: { votes: VoteInfo[] }) {
+  if (votes.length < 2) return null;
+  return (
+    <ul className="mt-1.5 flex max-w-[62ch] flex-col gap-1">
+      {votes.map((v, i) => (
+        <li key={i} className="grid grid-cols-[14px_minmax(0,1fr)] gap-1.5 text-[13px] leading-[1.45] text-body">
+          <span aria-hidden className={`mt-[3px] text-[11px] font-bold ${decisionOf(v) === "passed" ? "text-tint-sage-text" : decisionOf(v) === "failed" || decisionOf(v) === "denied" ? "text-tint-rust-text" : "text-muted"}`}>
+            {decisionOf(v) === "passed" ? "✓" : decisionOf(v) === "failed" || decisionOf(v) === "denied" ? "✕" : "·"}
+          </span>
+          <span>
+            <Jargon>{v.description ?? "Motion"}</Jargon>
+            <span className="text-muted"> · {resultLine(v, null)}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: string }) {
-  const vote = item.votes[0];
+  const vote = primaryVote(item.votes);
   return (
     <li id={`item-${item.label}`} className="grid scroll-mt-24 grid-cols-[18px_36px_minmax(0,1fr)] items-baseline gap-2.5 border-t border-hairline py-3 sm:grid-cols-[18px_36px_minmax(0,1fr)_auto]">
-      <Mark result={vote.motion_result} />
-      <span className="text-[12px] tabular-nums text-muted">{item.label}</span>
+      <Mark result={decisionOf(vote)} />
+      <ItemLabel label={item.label} inline />
       <div className="min-w-0">
+        <ItemLabel label={item.label} inline={false} />
         <div className="text-base font-semibold leading-[1.3]">
           <Jargon>{item.title ?? ""}</Jargon>
         </div>
@@ -239,6 +272,7 @@ function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: str
           {item.votes.length > 1 && ` · ${item.votes.length} motions on this item`}
           {vote.estimated && <EstimatedNote vote={vote} />}
         </div>
+        <Motions votes={item.votes} />
         <Discussion item={item} meetingId={meetingId} />
         <Topics item={item} />
       </div>
@@ -265,8 +299,9 @@ function PresentedRow({ item, meetingId, tint }: { item: AgendaItemInfo; meeting
           negative margin closes the row padding so neighbours meet and the
           column reads as one vertical bar divided by topic */}
       <span aria-hidden className={`-my-2.5 mx-[7px] w-1 self-stretch rounded-sm ${tint} opacity-70`} />
-      <span className="text-[12px] tabular-nums text-muted">{item.label}</span>
+      <ItemLabel label={item.label} inline />
       <div className="min-w-0">
+        <ItemLabel label={item.label} inline={false} />
         <span className="font-semibold">
           <Jargon>{title}</Jargon>
         </span>
@@ -372,9 +407,11 @@ function TopicCard({ t }: { t: MeetingTopic }) {
 export default async function MeetingPage({ params }: { params: { id: string } }) {
   const meeting = await requireRecord(getMeeting(params.id));
   const items = meeting.agenda_items;
-  const decided = items.filter((it) => it.votes.length > 0);
+  // decisions first, ceremony (proclamations, recognitions) after them
+  const voted = items.filter((it) => it.votes.length > 0);
+  const decided = [...voted.filter((it) => !isCeremonial(it.label, it.title)), ...voted.filter((it) => isCeremonial(it.label, it.title))];
   const presented = items.filter((it) => it.votes.length === 0);
-  const unanimous = decided.length > 0 && decided.every((it) => /unanimous/i.test(resultLine(it.votes[0], it.outcome)));
+  const unanimous = decided.length > 0 && decided.every((it) => /unanimous/i.test(resultLine(primaryVote(it.votes), it.outcome)));
   const chapters = items
     .filter((it) => it.start_seconds !== null && it.watch_url)
     .sort((a, b) => (a.start_seconds ?? 0) - (b.start_seconds ?? 0));
