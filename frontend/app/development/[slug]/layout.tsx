@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { getJurisdiction } from "@/lib/jurisdiction";
+import CouncilDecisionBadge from "@/components/CouncilDecisionBadge";
 import ProjectTabs from "@/components/ProjectTabs";
+import { getJurisdiction } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
 import { getProject } from "./project";
 
@@ -21,10 +22,9 @@ export default async function DevelopmentProjectLayout({
   children: React.ReactNode;
   params: { slug: string };
 }) {
-  const j = await getJurisdiction();
-  const project = await requireRecord(getProject(params.slug));
+  const [project, j] = await Promise.all([requireRecord(getProject(params.slug)), getJurisdiction()]);
 
-  const meta = [project.project_type, project.division, project.address]
+  const meta = [project.division, project.address]
     .filter(Boolean)
     .join(" · ");
 
@@ -33,59 +33,63 @@ export default async function DevelopmentProjectLayout({
       <Link href="/topics?official=true" className="text-sm font-semibold text-muted hover:text-ink">
         ← Projects & topics
       </Link>
-      <div className="mb-1 mt-4 text-xs font-semibold uppercase tracking-[1.5px] text-muted">
-        Development project
-      </div>
-      <div className="flex flex-wrap items-start gap-5">
+      <div className="mt-5 flex flex-col-reverse gap-6 pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[1.5px] text-hound">
+            {project.project_type ?? "Development project"}
+          </div>
+          <div className="mb-2 flex flex-wrap items-center gap-3">
+            <h1 className="font-display text-[34px] font-medium leading-[1.1] tracking-[-0.4px] sm:text-[42px]">{project.name}</h1>
+            {project.council_decision ? (
+              <CouncilDecisionBadge decision={project.council_decision} cityStatus={project.official_status} />
+            ) : (
+              project.official_status && (
+                <span className="rounded-full border border-hairline px-3 py-1 text-xs font-semibold text-body">
+                  {project.official_status}
+                </span>
+              )
+            )}
+          </div>
+          <p className="text-[13px] text-muted">
+            {meta}
+            {meta && " · "}
+            {project.entity_slug && (
+              <>
+                <Link
+                  href={`/topics/${project.entity_slug}`}
+                  className="font-semibold underline underline-offset-2 hover:text-ink"
+                >
+                  topic history
+                </Link>
+                {" · "}
+              </>
+            )}
+            <a
+              href={project.detail_url}
+              target="_blank"
+              className="font-semibold underline underline-offset-2 hover:text-ink"
+            >
+              {j.identity.noun} record ↗
+            </a>
+            {project.lat !== null && project.entity_slug && (
+              <>
+                {" · "}
+                <Link href={`/map?focus=${project.entity_slug}`} className="font-semibold underline underline-offset-2 hover:text-ink">
+                  on the map
+                </Link>
+              </>
+            )}
+          </p>
+        </div>
         {project.image_url && (
           // the city's own project rendering/photo; plain <img> since the host is external
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={project.image_url}
             alt={`${project.name}, as pictured in the ${j.identity.noun}'s project record`}
-            className="order-last h-auto w-full max-w-[280px] rounded-2xl border border-hairline object-cover sm:order-none sm:w-[200px]"
+            className="aspect-[16/10] w-full rounded-md object-cover sm:w-[320px] sm:shrink-0"
           />
         )}
-        <div className="min-w-0 flex-1">
-      <div className="mb-1 flex flex-wrap items-center gap-3">
-        <h1 className="text-[32px] font-medium tracking-[-0.5px]">{project.name}</h1>
-        {project.official_status && (
-          <span className="rounded-full bg-strong px-3 py-1 text-xs font-semibold text-body">
-            {project.official_status}
-          </span>
-        )}
-      </div>
-      <p className="mb-5 text-[13px] text-muted">
-        {meta}
-        {meta && " · "}
-        {project.entity_slug && (
-          <>
-            <Link
-              href={`/topics/${project.entity_slug}`}
-              className="font-semibold underline underline-offset-2 hover:text-ink"
-            >
-              topic history
-            </Link>
-            {" · "}
-          </>
-        )}
-        <a
-          href={project.detail_url}
-          target="_blank"
-          className="font-semibold underline underline-offset-2 hover:text-ink"
-        >
-          {j.identity.noun} record ↗
-        </a>
-        {project.lat !== null && project.entity_slug && (
-          <>
-            {" · "}
-            <Link href={`/map?focus=${project.entity_slug}`} className="font-semibold underline underline-offset-2 hover:text-ink">
-              on the map
-            </Link>
-          </>
-        )}
-      </p>
-        </div>
       </div>
 
       <ProjectTabs

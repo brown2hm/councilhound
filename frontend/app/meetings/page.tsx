@@ -80,8 +80,10 @@ function Dot({ body }: { body: string | null }) {
 }
 
 const MARK: Record<string, { glyph: string; className: string }> = {
-  passed: { glyph: "✓", className: "bg-tint-mint text-tint-mint-text" },
-  failed: { glyph: "✕", className: "bg-tint-coral text-tint-coral-text" },
+  approved: { glyph: "✓", className: "bg-tint-sage text-tint-sage-text" },
+  passed: { glyph: "✓", className: "bg-tint-sage text-tint-sage-text" },
+  failed: { glyph: "✕", className: "bg-tint-rust text-tint-rust-text" },
+  denied: { glyph: "✕", className: "bg-tint-rust text-tint-rust-text" },
   other: { glyph: "·", className: "bg-strong text-muted" },
 };
 
@@ -109,7 +111,7 @@ function NextUp({ events }: { events: UpcomingEvent[] }) {
       {shown.map((e) => (
         <div key={e.event_id} className="border-t border-hairline-soft px-0 py-3.5 md:border-l md:border-t-0 md:border-hairline md:px-4">
           <div className="text-[13px] font-semibold tabular-nums text-muted">
-            {e.in_progress ? <span className="text-tint-coral-text">● Live now</span> : e.starts_at ? whenUpcoming(e.starts_at) : ""}
+            {e.in_progress ? <span className="text-tint-rust-text">● Live now</span> : e.starts_at ? whenUpcoming(e.starts_at) : ""}
           </div>
           <Link
             href={`/meetings/upcoming/${encodeURIComponent(e.event_id)}`}
@@ -152,8 +154,17 @@ function MeetingRow({ m }: { m: MeetingSummary }) {
   const moreItems = votes.length ? 0 : Math.max(0, m.agenda_item_count - discussed.length);
   const passed = m.votes_passed ?? 0;
   const failed = m.votes_failed ?? 0;
+  const denied = m.votes_denied ?? 0;
+  // "0 passed" reads as a meeting that rejected everything; when nothing was
+  // passed, denied or failed (only deferrals, or votes with no recorded
+  // result) say so
+  const deferred = votes.filter((d) => d.result === "deferred").length;
   const lead = votes.length
-    ? `${passed} passed${failed ? `, ${failed} failed` : ""}`
+    ? passed || failed || denied
+      ? `${passed} passed${denied ? `, ${denied} denied` : ""}${failed ? `, ${failed} failed` : ""}`
+      : deferred === votes.length
+        ? `${deferred} deferred`
+        : `${votes.length} ${votes.length === 1 ? "vote" : "votes"}, result not recorded`
     : m.duration_seconds
       ? "No votes"
       : "No recording";
@@ -274,7 +285,7 @@ export default async function MeetingsPage({
               <FollowButton
                 key={b.key}
                 target={{ kind: "body", body: b.key }}
-                label={b.short}
+                label={titleCase(b.short)}
                 size="sm"
               />
             ))}

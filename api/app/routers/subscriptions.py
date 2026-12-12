@@ -17,7 +17,7 @@ from councilhound.config import JURISDICTION
 
 _ACTIVITY = JURISDICTION.identity.activity_noun
 from councilhound.db.models import Entity, EntityAlias, EntityUpdate, TopicSubscription, Vote
-from councilhound.mail import send_email
+from councilhound.mail import mail_allowed, send_email
 from councilhound.notify import API_BASE_URL, SITE_BASE_URL, describe
 
 from app.db import db_session
@@ -109,6 +109,10 @@ def subscribe(req: SubscribeRequest, request: Request,
     if not _EMAIL_RE.match(email):
         raise HTTPException(422, "that doesn't look like an email address")
     key = _validate(req, session)
+    if not mail_allowed(email):
+        # soft launch: follows are open to the allowlist only, and nothing
+        # is stored for anyone else
+        return {"status": "testing"}
 
     sub = _find_existing(session, email, req.kind, key)
     if sub is not None and sub.confirmed:

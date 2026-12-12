@@ -88,3 +88,76 @@ def test_hearing_sections_follow_the_numbered_outline(db, client):
     assert _is_hearing(text, text.find("silver king court"), spans)
     assert not _is_hearing(text, text.find("appointments"), spans)
     assert not _is_hearing(text, text.find("public comment"), spans)
+
+
+def test_brief_lists_hearings_deferred_to_it_before_the_agenda_posts(db, client):
+    """The County Board deferred two hearings to Jan 12 at its Dec 8 meeting;
+    the Jan 12 brief had said only that the agenda wasn't posted."""
+    from councilhound.db.models import AgendaItem
+    case = Entity(entity_type="project", name="SE-2025-DR-00047",
+                  canonical_slug="se-2025-dr-00047", current_status="deferred")
+    moved = Entity(entity_type="project", name="SE-2025-MV-00001",
+                   canonical_slug="se-2025-mv-00001", current_status="deferred")
+    db.add_all([case, moved])
+    db.flush()
+    dec8 = Meeting(granicus_view_id="7", granicus_clip_id="d8", body="city_council",
+                   meeting_type="council_meeting", title="Dec 8 meeting",
+                   meeting_date=datetime.date(2026, 12, 8))
+    dec15 = Meeting(granicus_view_id="7", granicus_clip_id="d15", body="city_council",
+                    meeting_type="council_meeting", title="Dec 15 meeting",
+                    meeting_date=datetime.date(2026, 12, 15))
+    db.add_all([dec8, dec15])
+    db.flush()
+    item = AgendaItem(meeting_id=dec8.id, label="PH-1",
+                      title="Public Hearing on SE-2025-DR-00047 – Intent to Defer to 01/12/2027 at 3:30 p.m.",
+                      outcome="Deferred to January 12, 2027 at 3:30 p.m. per annotated agenda.")
+    other = AgendaItem(meeting_id=dec8.id, label="PH-2",
+                       title="Public Hearing on SE-2025-MV-00001",
+                       outcome="Deferred to January 12, 2027.")
+    db.add_all([item, other])
+    db.flush()
+    db.add(EntityUpdate(entity_id=case.id, meeting_id=dec8.id, agenda_item_id=item.id,
+                        update_text="Deferred to January 12, 2027 at 3:30 p.m."))
+    db.add(EntityUpdate(entity_id=moved.id, meeting_id=dec8.id, agenda_item_id=other.id,
+                        update_text="Deferred to January 12, 2027."))
+    # deferred again a week later: the Dec 8 word is out of date
+    db.add(EntityUpdate(entity_id=moved.id, meeting_id=dec15.id,
+                        update_text="Deferred again to February 3, 2027."))
+    db.add(UpcomingMeeting(granicus_event_id="posted-x-20270112", granicus_view_id="posted",
+                           title="Council Meeting", body="city_council",
+                           starts_at=datetime.datetime(2027, 1, 12, 9, 30)))
+    db.add(UpcomingMeeting(granicus_event_id="posted-x-20270113", granicus_view_id="posted",
+                           title="Council Meeting", body="city_council",
+                           starts_at=datetime.datetime(2027, 1, 13, 9, 30)))
+    db.commit()
+
+    data = client.get("/meetings/upcoming/posted-x-20270112").json()
+    assert data["has_agenda_text"] is False
+    assert [t["slug"] for t in data["topics"]] == ["se-2025-dr-00047"]
+    t = data["topics"][0]
+    assert t["hearing"] is True
+    assert t["deferred_from"]["date"] == "2026-12-08"
+    assert t["deferred_from"]["item_label"] == "PH-1"
+    assert data["deferred_count"] == 1
+    # another date gets nothing
+    assert client.get("/meetings/upcoming/posted-x-20270113").json()["topics"] == []
+
+
+def test_brief_skips_agenda_furniture(db, client):
+    """'City Hall' in the agenda header and the accessibility notice are named
+    on every agenda; neither is what the meeting is about."""
+    _seed(db)
+    hall = Entity(entity_type="location", name="City Hall", canonical_slug="city-hall")
+    ada = Entity(entity_type="topic", name="Americans with Disabilities Act",
+                 canonical_slug="americans-with-disabilities-act")
+    db.add_all([hall, ada])
+    db.flush()
+    m = db.query(Meeting).first()
+    for e in (hall, ada):
+        db.add(EntityUpdate(entity_id=e.id, meeting_id=m.id, update_text="Named in the agenda."))
+    u = db.query(UpcomingMeeting).filter_by(granicus_event_id="ev-42").one()
+    u.agenda_text = ("Council Chambers, City Hall. Reasonable accommodations under the "
+                     "Americans with Disabilities Act are available.\n" + u.agenda_text)
+    db.commit()
+    slugs = {t["slug"] for t in client.get("/meetings/upcoming/ev-42").json()["topics"]}
+    assert slugs == {"george-snyder-trail", "davies-property"}

@@ -36,7 +36,7 @@ export default function HeadlineMetrics({
             onClick={() => setSelected(m)}
             aria-haspopup="dialog"
             aria-expanded={selected?.name === m.name}
-            className="group rounded-2xl border border-hairline bg-canvas p-4 text-left transition hover:border-muted-soft hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-teal"
+            className="group rounded-2xl border border-hairline bg-canvas p-4 text-left transition hover:border-muted-soft hover:bg-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-forest"
           >
             <div className="text-[22px] font-semibold tracking-[-0.3px]">
               {fmtScalar(m.value, m.unit)}

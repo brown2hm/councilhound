@@ -41,7 +41,7 @@ export default function FollowButton({
 }) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "already" | "error">("idle");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "already" | "testing" | "error">("idle");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -57,6 +57,7 @@ export default function FollowButton({
       const data = await resp.json();
       if (data.status === "already-following") setState("already");
       else if (data.status === "confirmation-sent") setState("sent");
+      else if (data.status === "testing") setState("testing");
       else throw new Error(); // email-unavailable and anything unexpected
     } catch {
       setState("error");
@@ -69,6 +70,12 @@ export default function FollowButton({
     return (
       <p className={`text-sm text-muted ${className}`}>
         Check your inbox — click the confirmation link to start following.
+      </p>
+    );
+  if (state === "testing")
+    return (
+      <p className={`text-sm text-muted ${className}`}>
+        Email updates are still being tested and aren&apos;t open yet. Check back soon.
       </p>
     );
   if (state === "already")
@@ -102,7 +109,7 @@ export default function FollowButton({
       >
         {state === "sending" ? "…" : "Follow"}
       </button>
-      {state === "error" && <span className="text-xs text-tint-coral-text">Try again</span>}
+      {state === "error" && <span className="text-xs text-tint-rust-text">Try again</span>}
     </form>
   );
 }

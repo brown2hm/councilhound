@@ -7,7 +7,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import String, case, exists, func, or_, select
+from sqlalchemy import String, case, exists, func, not_, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
 
@@ -19,11 +19,14 @@ from councilhound.hot_topics import MIN_VARIANT_LEN
 from councilhound.hot_topics import entity_discussion_series, hot_topics
 from councilhound.changes import recent_changes as compute_recent_changes, status_words
 from councilhound.config import JURISDICTION
+from councilhound.procedural import PROCEDURAL_TOPIC_PATTERN
 from councilhound.notify import SITE_BASE_URL
 
 _ID = JURISDICTION.identity
 
 from app.db import db_session
+from app.decisions import council_decision, filed_cases, project_for_entity
+from app.item_decisions import direction_of
 from app.links import clip_link
 from app.ratelimit import check_geocode_rate
 from app.wiki import entity_has_wiki, wiki_payload
@@ -125,6 +128,7 @@ def list_entities(
     official: bool | None = Query(None, description="true: only official city project records; false: only meeting-derived"),
     exclude_type: str | None = Query(None, description="drop one entity_type from the list (the directory hides people by default)"),
     q: str | None = Query(None, description="substring match on name or alias"),
+    include_procedural: bool = Query(False, description="keep agenda furniture (personnel matters, remote participation, minutes) in the list; a search (q) always keeps it"),
     sort: str = Query("recent", description="recent | active | name"),
     limit: int = Query(50, le=200),
     offset: int = 0,
@@ -179,6 +183,9 @@ def list_entities(
         query = query.where(CityProject.id.isnot(None))
     elif official is False:
         query = query.where(CityProject.id.is_(None))
+    if not q and not include_procedural:
+        query = query.where(or_(Entity.entity_type == "person",
+                                not_(Entity.name.op("~*")(PROCEDURAL_TOPIC_PATTERN))))
     if q:
         needle = f"%{q}%"
         query = query.where(or_(
@@ -528,6 +535,7 @@ def _city_record(session: Session, entity: Entity) -> dict | None:
         "project_type": row.project_type,
         "division": row.division,
         "official_status": row.official_status,
+        "council_decision": council_decision(session, row.id),
         "description": row.description,
         "requests": row.requests,
         "address": row.address,
@@ -561,13 +569,30 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
     if entity is None:
         raise HTTPException(404, "entity not found")
 
-    timeline = session.execute(
+    # a project's page also carries the history the meetings filed under its
+    # case numbers (the project record owns them; app.decisions)
+    project = project_for_entity(session, entity.id)
+    cases = filed_cases(session, project, entity.id)
+    rows = session.execute(
         select(EntityUpdate, Meeting, AgendaItem)
         .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
         .outerjoin(AgendaItem, EntityUpdate.agenda_item_id == AgendaItem.id)
-        .where(EntityUpdate.entity_id == entity.id)
-        .order_by(Meeting.meeting_date)
+        .where(EntityUpdate.entity_id.in_([entity.id, *cases]))
+        .order_by(Meeting.meeting_date, EntityUpdate.id)
     ).all()
+    # one row per agenda item (or meeting, when no item): the page's own
+    # row, unless only a case's row says what was decided
+    chosen: dict[tuple, tuple] = {}
+    for u, m, item in rows:
+        key = (m.id, item.id if item else None)
+        have = chosen.get(key)
+        if (have is None
+                or (have[0].entity_id != entity.id and u.entity_id == entity.id
+                    and (u.status_after or not have[0].status_after))
+                or (have[0].entity_id == entity.id and not have[0].status_after
+                    and u.status_after)):
+            chosen[key] = (u, m, item)
+    timeline = sorted(chosen.values(), key=lambda r: (r[1].meeting_date, r[0].id))
 
     # votes for every agenda item on the timeline, one query
     item_ids = [item.id for _, _, item in timeline if item is not None]
@@ -576,8 +601,10 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
         for v in session.scalars(select(Vote).where(Vote.agenda_item_id.in_(item_ids))):
             votes_by_item.setdefault(v.agenda_item_id, []).append({
                 "description": v.description,
+                "direction": direction_of(v),
                 "motion_result": v.motion_result,
                 "vote_breakdown": v.vote_breakdown,
+                "estimated": v.source == "recording",
             })
 
     profile = session.scalar(
@@ -598,6 +625,8 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
             "watch_url": clip_link(m.granicus_view_id, m.granicus_clip_id, item.start_seconds)
             if item and item.start_seconds is not None else None,
             "votes": votes_by_item.get(item.id, []) if item else [],
+            # filed under a case number this project owns
+            "via_case": cases.get(u.entity_id),
         }
         for u, m, item in timeline
     ]
@@ -610,7 +639,10 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
         "slug": entity.canonical_slug,
         "name": entity.name,
         "entity_type": entity.entity_type,
-        "current_status": entity.current_status,
+        # a deciding body's vote newer than everything else wins (the
+        # project record's status rule)
+        "current_status": (project.status if project is not None
+                           and project.status_source == "decision" else entity.current_status),
         "status_source": {
             "date": status_source["date"],
             "meeting_id": status_source["meeting_id"],

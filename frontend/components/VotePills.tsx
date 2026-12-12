@@ -1,16 +1,19 @@
 import type { VoteInfo } from "@/lib/api";
+import { motionOutcome, outcomeWord } from "@/lib/motions";
 
 // Glyph + tint per vote so the outcome survives color-blindness and grayscale.
 const PILL: Record<string, { cls: string; glyph: string }> = {
-  yes: { cls: "bg-tint-mint text-tint-mint-text", glyph: "✓" },
-  no: { cls: "bg-tint-coral text-tint-coral-text", glyph: "✕" },
+  yes: { cls: "bg-tint-sage text-tint-sage-text", glyph: "✓" },
+  no: { cls: "bg-tint-rust text-tint-rust-text", glyph: "✕" },
   abstain: { cls: "bg-tint-ochre text-tint-ochre-text", glyph: "–" },
   absent: { cls: "bg-card text-muted-soft", glyph: "·" },
 };
 
 const RESULT_CLS: Record<string, string> = {
-  passed: "text-tint-mint-text",
-  failed: "text-tint-coral-text",
+  passed: "text-tint-sage-text",
+  approved: "text-tint-sage-text",
+  failed: "text-tint-rust-text",
+  denied: "text-tint-rust-text",
 };
 
 export function VotePills({ breakdown }: { breakdown: Record<string, string> }) {
@@ -35,12 +38,13 @@ export function VotePills({ breakdown }: { breakdown: Record<string, string> }) 
 }
 
 export default function VoteBlock({ vote }: { vote: VoteInfo }) {
+  const result = motionOutcome(vote);
   return (
     <div className="mt-2 rounded-xl bg-soft p-3 px-3.5 text-sm">
       <span
-        className={`mr-2 font-semibold ${RESULT_CLS[vote.motion_result ?? ""] ?? "text-tint-ochre-text"}`}
+        className={`mr-2 font-semibold ${RESULT_CLS[result ?? ""] ?? "text-tint-ochre-text"}`}
       >
-        {vote.motion_result}
+        {outcomeWord(result).toLowerCase()}
       </span>
       {vote.description}
       <VotePills breakdown={vote.vote_breakdown} />

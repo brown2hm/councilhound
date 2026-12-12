@@ -326,6 +326,18 @@ def parse_roster(raw_text: str, body: Body) -> dict[str, list[str]]:
     return {k: v for k, v in parsed.items() if v}
 
 
+def seed_former_members(session: Session, body: Body) -> int:
+    """Members who have left (bodies[].roster.former) keep a person entity
+    and their title aliases, so records that post after they leave still
+    name them. No district alias: that follows the seat's current holder."""
+    if not body.roster or not body.roster.former:
+        return 0
+    taken = {f.lower() for m in body.roster.static for f in surname_forms(m.name)}
+    for m in body.roster.former:
+        _seed_person(session, m.name, body.seed_titles(m.role), None, skip_surnames=taken)
+    return len(body.roster.former)
+
+
 def district_alias(district: str | None, noun: str | None) -> str | None:
     """"Sully District Supervisor" for a district seat — the record says
     "Supervisor Smith, Sully District" and "the Sully District Supervisor"
@@ -361,6 +373,7 @@ def seed_people(session: Session) -> dict:
                              skip_surnames=shared)
                 seen_names.add(name)
     for body in REGISTRY.bodies.values():
+        seed_former_members(session, body)
         drop_ambiguous_surname_aliases(session, body)
         move_district_aliases(session, body)
     session.commit()

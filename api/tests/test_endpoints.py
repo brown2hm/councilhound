@@ -63,7 +63,8 @@ def test_meetings_list_can_include_decisions(client, db):
     plain = client.get("/meetings/").json()
     assert "decisions" not in plain[0]
     rows = {m["id"]: m for m in client.get("/meetings/", params={"include_decisions": "true"}).json()}
-    assert rows[m1.id]["decisions"] == [{"label": "7a", "title": "Trail design contract", "result": "passed"}]
+    assert rows[m1.id]["decisions"] == [
+        {"label": "7a", "title": "Trail design contract", "result": "approved", "kind": "contract"}]
     assert rows[m1.id]["discussed"] == ["Work session on parking"]  # the minutes are housekeeping
     assert rows[m1.id]["votes_passed"] == 1 and rows[m1.id]["votes_failed"] == 0
     assert rows[m2.id]["decisions"] == [] and rows[m2.id]["discussed"] == []
@@ -81,6 +82,28 @@ def test_meeting_detail(client, db):
     assert item["watch_url"].endswith(
         "MediaPlayer.php?view_id=13&clip_id=100&starttime=439&entrytime=439")
     assert client.get("/meetings/999999").status_code == 404
+
+
+def test_carried_motion_to_deny_reads_denied(client, db):
+    """The Dec 8 2026 Gallery at City Center item read "Passed 4-2" with a
+    green check: the motion that carried was a motion to deny."""
+    m1, _ = _seed(db)
+    item = AgendaItem(meeting_id=m1.id, label="7c", title="Rezoning Z-25-00770")
+    db.add(item)
+    db.flush()
+    db.add_all([
+        Vote(meeting_id=m1.id, agenda_item_id=item.id, motion_result="failed",
+             description="Amendment to add a condition"),
+        Vote(meeting_id=m1.id, agenda_item_id=item.id, motion_result="passed",
+             description="Deny the request for a special use permit"),
+    ])
+    db.commit()
+    got = next(i for i in client.get(f"/meetings/{m1.id}").json()["agenda_items"] if i["label"] == "7c")
+    assert got["decision"]["outcome"] == "denied"
+    assert got["decision"]["deciding_vote_id"] == got["votes"][1]["id"]
+    assert [v["direction"] for v in got["votes"]] == ["amend", "deny"]
+    rows = {m["id"]: m for m in client.get("/meetings/", params={"include_decisions": "true"}).json()}
+    assert rows[m1.id]["votes_denied"] == 1
 
 
 def test_timeline_watch_url(client, db):

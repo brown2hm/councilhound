@@ -4,7 +4,7 @@ import FollowButton from "@/components/FollowButton";
 import MemberLedger from "@/components/MemberLedger";
 import { AlignmentList, CategoryBars, MattersList, MeetingStrip, NoVotesByMember, SplitBar, SplitPatterns } from "@/components/MemberRecord";
 import StatusBadge from "@/components/StatusBadge";
-import { api, formatDate, type MemberDetail, type MemberVote } from "@/lib/api";
+import { api, formatDate, seatLabel, type MemberDetail, type MemberVote } from "@/lib/api";
 import { bodyLabel, bodyShort, getJurisdiction } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
 import { resultLine, subjectOf } from "@/lib/subject";
@@ -120,7 +120,7 @@ function NoVotesByMatter({ member }: { member: MemberDetail }) {
                   {v.item_label && <span className="text-muted"> · item {v.item_label}</span>}
                 </span>
                 <span className="col-start-2 tabular-nums sm:col-start-3 sm:text-right">
-                  <span className={`font-semibold ${v.motion_result === "failed" ? "text-tint-coral-text" : v.motion_result === "passed" ? "text-tint-mint-text" : "text-tint-ochre-text"}`}>
+                  <span className={`font-semibold ${v.motion_result === "failed" ? "text-tint-rust-text" : v.motion_result === "passed" ? "text-tint-sage-text" : "text-tint-ochre-text"}`}>
                     {resultLine(v.tally, v.motion_result)}
                   </span>
                   <span className="block text-[12px] text-muted">{others.length ? `with ${others.join(", ")}` : "the only no vote"}</span>
@@ -154,6 +154,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
   const eyebrow = [
     member.is_current ? null : "Former",
     member.roles.join(" · ") || "Member",
+    seatLabel(member.district),
     member.body ? bodyLabel(member.body) : null,
     r.first_vote ? `on the record since ${monthYear(r.first_vote)}` : null,
     r.meetings > 1 ? `${r.meetings} meetings` : null,
@@ -183,7 +184,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[22px] font-semibold tracking-[-0.3px]">Where the no votes fall</h2>
         <span className="text-[11px] text-muted">
-          <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-[3px] bg-teal opacity-20" />
+          <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-[3px] bg-forest opacity-20" />
           votes cast
           <span aria-hidden className="ml-2.5 mr-1 inline-block h-2.5 w-2.5 rounded-[3px] bg-hound" />
           no votes
@@ -263,6 +264,14 @@ export default async function MemberPage({ params }: { params: { slug: string } 
                 {r.votes === 1 ? "vote" : "votes"} in {r.meetings} {r.meetings === 1 ? "meeting" : "meetings"}
               </span>
             </div>
+            {(r.estimated ?? 0) > 0 && (
+              <div className="mt-1 text-[12px] text-muted">
+                {r.estimated === r.votes ? "All" : `${r.estimated} of these`} estimated from the meeting recordings
+                {r.status?.official_through
+                  ? `; the official record is posted only through ${formatDate(r.status.official_through)}.`
+                  : "; no official record has been posted yet."}
+              </div>
+            )}
             {r.votes > 0 && <SplitBar stats={member.vote_stats} className="my-2.5" />}
             {r.votes > 0 && (
               <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] text-muted">
@@ -319,7 +328,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
               <div className="mb-1 flex items-baseline justify-between">
                 <span className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">How the {member.body ? bodyShort(member.body) : "body"} splits</span>
                 <span className="text-[11px] text-muted">
-                  <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full bg-teal" />
+                  <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full bg-forest" />
                   yes
                   <span aria-hidden className="ml-2 mr-1 inline-block h-2 w-2 rounded-full bg-hound" />
                   no

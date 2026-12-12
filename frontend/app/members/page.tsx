@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { bodyDot, getJurisdiction, legislativeBody } from "@/lib/jurisdiction";
-import { api, formatDate, type MemberSummary } from "@/lib/api";
+import { bodyDot, getJurisdiction, hasElection, legislativeBody } from "@/lib/jurisdiction";
+import { api, formatDate, seatLabel, type MemberRecordStatus, type MemberSummary } from "@/lib/api";
 import { subjectOf } from "@/lib/subject";
 
 export async function generateMetadata() {
@@ -39,9 +39,9 @@ function SplitBar({ m }: { m: MemberSummary }) {
         role="img"
         aria-label={`${yes} yes, ${no} no, ${away} absent or abstained`}
       >
-        <span className="bg-teal" style={{ width: pct(yes) }} />
+        <span className="bg-forest" style={{ width: pct(yes) }} />
         <span className="bg-hound" style={{ width: pct(no) }} />
-        <span className="bg-[#d9d3c2]" style={{ width: pct(away) }} />
+        <span className="bg-strong" style={{ width: pct(away) }} />
       </div>
       <div className="mt-1 text-[12px] tabular-nums text-muted">
         {yes} yes · {no} no · {away} absent
@@ -52,9 +52,9 @@ function SplitBar({ m }: { m: MemberSummary }) {
 
 function Legend() {
   const items = [
-    ["bg-teal", "yes"],
+    ["bg-forest", "yes"],
     ["bg-hound", "no"],
-    ["bg-[#d9d3c2]", "absent or abstained"],
+    ["bg-strong", "absent or abstained"],
   ];
   return (
     <span className="flex flex-wrap gap-3.5 text-[12px] text-muted">
@@ -68,6 +68,39 @@ function Legend() {
   );
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** How current a body's vote record is: where the official record stops,
+ * how many later meetings count only estimates from the recording, and
+ * how many have no votes on record at all. Nothing when it is complete. */
+function RecordNote({ status }: { status?: MemberRecordStatus }) {
+  if (!status || (status.estimated_meetings === 0 && status.unrecorded_meetings === 0)) return null;
+  const parts: string[] = [];
+  if (status.estimated_meetings > 0) {
+    parts.push(
+      status.official_through
+        ? `The official record of ${status.label} votes is posted only through ${formatDate(status.official_through)}.`
+        : `No official record of ${status.label} votes has been posted yet.`,
+    );
+    const n = status.estimated_meetings;
+    const which = status.official_through
+      ? n === 1 ? "the meeting since" : `the ${n} meetings since`
+      : plural(n, "meeting", "meetings");
+    const through = status.estimated_through ? `, through ${formatDate(status.estimated_through)},` : "";
+    parts.push(
+      `Votes from ${which}${through} are estimated from the meeting recordings; they count here and are replaced when the official record is posted.`,
+    );
+  }
+  if (status.unrecorded_meetings > 0 && status.unrecorded_latest) {
+    parts.push(
+      `${plural(status.unrecorded_meetings, "later meeting", "later meetings")}, the latest on ${formatDate(
+        status.unrecorded_latest,
+      )}, ${status.unrecorded_meetings === 1 ? "has" : "have"} no votes on record yet.`,
+    );
+  }
+  return <p className="mb-3 max-w-[76ch] text-[13px] text-muted">{parts.join(" ")}</p>;
+}
+
 function Th({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
     <th
@@ -75,6 +108,45 @@ function Th({ children, className = "" }: { children: React.ReactNode; className
     >
       {children}
     </th>
+  );
+}
+
+const dayAfter = (iso: string) => {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/** The seat's own note once its election is decided ("Elected Mayor on
+ * November 3 2026; takes office January 1 2027"), so the roster doesn't read
+ * as if nothing happened. */
+function electionNote(m: MemberSummary): string | null {
+  const t = m.term;
+  if (!t?.seat_note || !t.ballot_date) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  return t.ballot_date < today && /elect|reelect|did not seek|leaves office/i.test(t.seat_note) ? t.seat_note : null;
+}
+
+/** Between an election and the day the new terms start, say so above the
+ * roster: the people listed still serve, and who takes over is elsewhere. */
+function TransitionNote({ list, election }: { list: MemberSummary[]; election: boolean }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const t = list.map((m) => m.term).find((x) => x?.ballot_date && x.term_ends && x.selection === "elected");
+  if (!t?.ballot_date || !t.term_ends || !(t.ballot_date < today && today <= t.term_ends)) return null;
+  return (
+    <p className="mb-3 max-w-[76ch] border-l-2 border-ochre pl-3 text-[13px] leading-snug text-body">
+      {t.seats_up ?? "These seats"} were on the {formatDate(t.ballot_date)} ballot. The members below serve through{" "}
+      {formatDate(t.term_ends)}; those elected take office {formatDate(dayAfter(t.term_ends))}.
+      {election && (
+        <>
+          {" "}
+          <Link href="/election" className="font-semibold underline underline-offset-2 hover:text-ink">
+            See who was elected
+          </Link>
+          .
+        </>
+      )}
+    </p>
   );
 }
 
@@ -101,11 +173,19 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
                   {m.name}
                 </Link>
                 <div className="text-[12px] text-muted">
-                  {m.roles.join(" · ")}
+                  {[...m.roles, seatLabel(m.district)].filter(Boolean).join(" · ")}
                   {isMayor(m) && <span className="text-muted-soft"> · votes only to break a tie</span>}
                 </div>
+                {electionNote(m) && <div className="mt-0.5 max-w-[42ch] text-[12px] leading-snug text-body">{electionNote(m)}</div>}
               </td>
-              <td className="px-3 py-3 text-right text-[15px] tabular-nums">{m.votes_cast}</td>
+              <td className="px-3 py-3 text-right text-[15px] tabular-nums">
+                {m.votes_cast}
+                {(m.votes_estimated ?? 0) > 0 && (
+                  <div className="whitespace-nowrap text-[11px] text-muted">
+                    {m.votes_estimated === m.votes_cast ? "all" : m.votes_estimated} estimated
+                  </div>
+                )}
+              </td>
               <td className="hidden px-3 py-3 md:table-cell">
                 <SplitBar m={m} />
               </td>
@@ -118,6 +198,7 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
                     <span className="tabular-nums text-muted">{formatDate(m.last_no.date)}</span>
                     {" · "}
                     {subjectOf(m.last_no.subject)}
+                    {m.last_no.estimated && <span className="text-muted"> (estimated)</span>}
                   </Link>
                 ) : (
                   <span className="text-muted-soft">none on record</span>
@@ -125,6 +206,7 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
               </td>
               <td className="hidden whitespace-nowrap py-3 pl-3 text-right text-[13px] tabular-nums text-muted md:table-cell">
                 {m.last_vote ? formatDate(m.last_vote) : "—"}
+                {m.last_vote && m.last_vote_estimated && <div className="text-[11px]">estimated</div>}
               </td>
             </tr>
           ))}
@@ -135,7 +217,13 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
 }
 
 export default async function MembersPage() {
-  const [j, members] = await Promise.all([getJurisdiction(), api.members()]);
+  const [j, members, statuses] = await Promise.all([
+    getJurisdiction(),
+    api.members(),
+    // an API without the endpoint yet just shows no notes
+    api.memberRecordStatus().catch(() => [] as MemberRecordStatus[]),
+  ]);
+  const statusOf = (key?: string) => statuses.find((s) => s.body === key);
   const legislative = j.bodies[0];
   const others = j.bodies.slice(1).filter((b) => (b.roles ?? []).length && !b.roles.some((r) => r.startsWith("School Board")));
   const othersTitle = others.length ? `${others[0].label}${others.length > 1 || j.bodies.length > 2 ? " & boards" : ""}` : "Commissions & boards";
@@ -149,8 +237,18 @@ export default async function MembersPage() {
     <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-8">
       <h1 className="mb-1 text-[32px] font-medium tracking-[-0.5px]">Members</h1>
       <p className="mb-7 max-w-[76ch] text-sm text-muted">
-        Voting records and recorded positions, parsed from meeting minutes and rosters. &ldquo;With the outcome&rdquo; is the
-        share of a member&apos;s yes and no votes cast on the side that won.
+        Voting records and recorded positions, parsed from meeting minutes and rosters. Where the official record
+        isn&apos;t posted yet, votes are estimated from the meeting recording and marked &ldquo;estimated&rdquo;.
+        &ldquo;With the outcome&rdquo; is the share of a member&apos;s yes and no votes cast on the side that won.
+        {j.districts && (
+          <>
+            {" "}
+            <Link href="/nearby" className="font-semibold text-ink underline underline-offset-2">
+              Find your {j.districts.label.toLowerCase()}
+            </Link>{" "}
+            from an address.
+          </>
+        )}
       </p>
 
       <section className="mb-10">
@@ -160,6 +258,8 @@ export default async function MembersPage() {
           </h2>
           <Legend />
         </div>
+        <RecordNote status={statusOf(legislative?.key)} />
+        <TransitionNote list={council} election={hasElection()} />
         <RecordTable list={council} dot={bodyDot(legislative?.key)} />
       </section>
 
@@ -167,6 +267,9 @@ export default async function MembersPage() {
         <h2 className="mb-2.5 flex items-center gap-2 text-[22px] font-semibold tracking-[-0.3px]">
           <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${bodyDot(others[0]?.key)}`} /> {othersTitle}
         </h2>
+        {others.map((b) => (
+          <RecordNote key={b.key} status={statusOf(b.key)} />
+        ))}
         <RecordTable list={commission} dot={bodyDot(others[0]?.key)} />
       </section>
 

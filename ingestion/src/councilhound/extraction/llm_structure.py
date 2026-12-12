@@ -42,6 +42,7 @@ from councilhound.config import JURISDICTION
 from councilhound.jurisdiction import JurisdictionConfig
 from councilhound.cases import case_parent_pairs, split_case_name
 from councilhound.entities import add_alias, resolve_entity
+from councilhound.procedural import is_not_a_topic
 
 log = logging.getLogger(__name__)
 
@@ -186,7 +187,11 @@ def build_system_prompt(cfg: JurisdictionConfig) -> str:
         "- Entity names: use the documents' own naming. Ordinances/resolutions keep "
         "their numbers ('Ordinance 2026-04'). Projects keep their proper names. Do "
         "not create entities for routine procedure (roll call, adoption of agenda, "
-        "approval of prior minutes) or for members merely being present.\n"
+        "approval of prior minutes) or for members merely being present. Standing "
+        "agenda notices (the accessibility/Americans with Disabilities Act notice, "
+        "the meeting's venue) and ceremony (moment of silence, pledge) are not "
+        "entities either, and neither is a district by itself: a case 'in the "
+        "Mason District' is about the case, not the district.\n"
         "- status_after is for trackable matters (projects, ordinances, resolutions, "
         "zoning cases): what state is it in after this meeting?\n"
         f"- The {noun} itself and its own bodies ({body_list}) are the actors, never "
@@ -259,6 +264,29 @@ def _gather_texts(session: Session, meeting: Meeting) -> dict[str, str]:
     return texts
 
 
+def _transcript_text(session: Session, meeting: Meeting) -> str | None:
+    """The meeting's transcript as plain text, one line per passage with its
+    time and speaker, capped at MAX_DOC_CHARS: the only record of a meeting
+    that posts no agenda (the County Planning Commission's committees)."""
+    from councilhound.db.models import Entity, TranscriptChunk
+
+    rows = session.execute(
+        select(TranscriptChunk.start_seconds, TranscriptChunk.speaker_label, Entity.name,
+               TranscriptChunk.text)
+        .outerjoin(Entity, TranscriptChunk.speaker_entity_id == Entity.id)
+        .where(TranscriptChunk.meeting_id == meeting.id)
+        .order_by(TranscriptChunk.start_seconds)
+    ).all()
+    if not rows:
+        return None
+    lines = []
+    for start, label, name, text in rows:
+        t = int(start or 0)
+        who = name or label or "Speaker"
+        lines.append(f"[{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}] {who}: {text.strip()}")
+    return "\n".join(lines)[:MAX_DOC_CHARS]
+
+
 def _known_entities(session: Session, texts: dict[str, str], top: int = 60) -> list[str]:
     """Canonical names of already-tracked non-person entities that this
     meeting's documents mention — handed to the model so recurring threads
@@ -313,6 +341,22 @@ def _build_prompt(meeting: Meeting, texts: dict[str, str],
             "'Redevelopment', or an acronym):",
             *(f"- {name}" for name in known_entities),
         ]
+    if "agenda" not in texts and "transcript" in texts:
+        # no agenda was posted (a committee work session): the transcript is
+        # the record, so the items are the topics taken up, in order
+        parts += [
+            "",
+            "Note: no agenda was posted for this meeting. Build the agenda items "
+            "from the transcript below: one item per distinct topic the members "
+            "took up, in the order discussed, titled the way the discussion names "
+            "it (a case number, plan, project or policy when one is named). Record "
+            "a vote or outcome only when the transcript states it plainly; a work "
+            "session usually takes no votes.",
+            "",
+            "=== TRANSCRIPT ===",
+            texts["transcript"],
+        ]
+        return "\n".join(parts)
     parts += [
         "",
         "=== AGENDA ===",
@@ -346,7 +390,11 @@ def structure_meeting(session: Session, meeting: Meeting, force: bool = False,
         data = extraction.raw_json
     else:
         texts = _gather_texts(session, meeting)
-        if "agenda" not in texts:
+        if (JURISDICTION.extraction.structure_from_transcript and not texts):
+            transcript = _transcript_text(session, meeting)
+            if transcript:
+                texts["transcript"] = transcript
+        if "agenda" not in texts and "transcript" not in texts:
             raise ValueError(f"meeting {meeting.id} has no agenda text — run extract-text first")
         data = _call_claude(_build_prompt(meeting, texts, _known_entities(session, texts)))
         if extraction is None:
@@ -534,7 +582,7 @@ def apply_extraction(session: Session, meeting: Meeting, data: dict) -> None:
 
         comments_item = _is_comments_item(item.get("title"))
         for ent in item.get("entities", []):
-            if is_self_reference(ent.get("name")):
+            if is_self_reference(ent.get("name")) or is_not_a_topic(ent.get("name")):
                 skipped_self += 1
                 continue
             # extractions made before the other_discussion bucket existed
@@ -562,7 +610,7 @@ def apply_extraction(session: Session, meeting: Meeting, data: dict) -> None:
     # remarks from a period the agenda had no item for: on the meeting, no item
     for ent in data.get("other_discussion", []) or []:
         period = ent.get("period") if ent.get("period") in PERIODS else "other"
-        if is_self_reference(ent.get("name")):
+        if is_self_reference(ent.get("name")) or is_not_a_topic(ent.get("name")):
             skipped_self += 1
             continue
         for entity in resolve_named(session, ent.get("entity_type", "topic"),
@@ -654,10 +702,18 @@ def structure_pending(session: Session, limit: int | None = None) -> dict:
     # every hourly run, so it is not a candidate until text exists.
     has_agenda_text = select(Document.meeting_id).where(
         Document.doc_type == "agenda", Document.raw_text.isnot(None))
+    # ...or, for a meeting that posts no agenda at all (the County Planning
+    # Commission's committees), a transcript to build the items from
+    from councilhound.db.models import TranscriptChunk
+    any_document = select(Document.meeting_id)
+    transcript_only = select(TranscriptChunk.meeting_id).where(
+        TranscriptChunk.meeting_id.not_in(any_document))
     q = (
         select(Meeting)
         .where(Meeting.status.in_(["fetched", "extracted"]), Meeting.id.not_in(sub),
-               Meeting.id.in_(has_agenda_text),
+               (Meeting.id.in_(has_agenda_text) | Meeting.id.in_(transcript_only))
+               if JURISDICTION.extraction.structure_from_transcript
+               else Meeting.id.in_(has_agenda_text),
                ~Meeting.title.ilike("%cancel%"))
         .order_by(Meeting.meeting_date.asc())
     )

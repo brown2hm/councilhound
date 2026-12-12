@@ -19,7 +19,7 @@
 .map-pin-dot--project {
   width: 14px;
   height: 14px;
-  border: 2px solid #fffaf0;
+  border: 2px solid theme("colors.canvas");
   box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
 }
 
@@ -27,7 +27,7 @@
   width: 16px;
   height: 16px;
   transform: rotate(45deg);
-  border: 2px solid #fffaf0;
+  border: 2px solid theme("colors.canvas");
   border-radius: 3px;
   box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
 }
@@ -35,7 +35,7 @@
 .map-pin-dot--mention {
   width: 11px;
   height: 11px;
-  border: 1.5px solid #fffaf0;
+  border: 1.5px solid theme("colors.canvas");
   box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
   opacity: 0.9;
 }
@@ -43,7 +43,7 @@
 /* the clicked pin: a ring + full opacity so the selection reads at a glance */
 .map-pin-dot--selected {
   opacity: 1;
-  box-shadow: 0 0 0 2px #fffaf0, 0 0 0 4px #1a3a3a;
+  box-shadow: 0 0 0 2px theme("colors.canvas"), 0 0 0 4px theme("colors.forest");
 }
 
 /* hover affordance: a compact name label only — the full record lives in the
@@ -52,9 +52,9 @@
   padding: 3px 8px;
   border: 1px solid rgb(10 10 10 / 14%);
   border-radius: 9999px;
-  background: rgb(255 250 240 / 96%);
+  background: theme("colors.canvas / 96%");
   box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
-  color: #1a1a1a;
+  color: theme("colors.body-strong");
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
@@ -64,4 +64,115 @@
 
 .leaflet-tooltip-top.map-marker-label::before {
   border-top-color: rgb(10 10 10 / 14%);
+}
+
+/* impact maps: mute the street map so the data layers carry the colour */
+.leaflet-layer.basemap-muted {
+  filter: grayscale(1) brightness(1.1) contrast(0.8);
+  opacity: 0.65;
+}
+
+/* ---- map home: two UI palettes, set by the map theme (MapHome data-map-ui) ---- */
+[data-map-ui="dark"] {
+  --ch-ground: theme("colors.map-ground");
+  --ch-panel-bg: rgb(11 22 34 / 0.9);
+  --ch-panel-border: rgb(255 255 255 / 0.12);
+  --ch-panel-text: theme("colors.map-line");
+  --ch-panel-strong: theme("colors.canvas");
+  --ch-tour-bg: theme("colors.canvas");
+  --ch-tour-text: theme("colors.ink");
+  --ch-city: theme("colors.map-city");
+  --ch-private: theme("colors.map-private");
+  --ch-pin-text: theme("colors.map-ground");
+  --ch-ring: theme("colors.map-ground");
+  --ch-ring-selected: theme("colors.canvas");
+}
+[data-map-ui="light"] {
+  --ch-ground: theme("colors.canvas");
+  --ch-panel-bg: rgb(247 246 240 / 0.94);
+  --ch-panel-border: theme("colors.hairline");
+  --ch-panel-text: theme("colors.body");
+  --ch-panel-strong: theme("colors.ink");
+  --ch-tour-bg: theme("colors.ink");
+  --ch-tour-text: theme("colors.canvas");
+  --ch-city: theme("colors.sky");
+  --ch-private: theme("colors.hound");
+  --ch-pin-text: theme("colors.canvas");
+  --ch-ring: theme("colors.canvas");
+  --ch-ring-selected: theme("colors.ink");
+}
+
+/* ---- map home: numbered pins (diamonds = city projects, circles = private
+   development), pulsing when the change is under 30 days old ---- */
+.ch-pin {
+  position: relative;
+  display: flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+.ch-pin__shape {
+  display: flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px var(--ch-ring);
+  transition: transform 200ms ease;
+}
+.ch-pin--city .ch-pin__shape { background: var(--ch-city); border-radius: 5px; transform: rotate(45deg); }
+.ch-pin--private .ch-pin__shape { background: var(--ch-private); border-radius: 50%; }
+.ch-pin__num { font-size: 13px; font-weight: 700; color: var(--ch-pin-text); line-height: 1; }
+.ch-pin--city .ch-pin__num { transform: rotate(-45deg); }
+.ch-pin--fresh::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  animation: ch-ping 2.2s ease-out infinite;
+}
+.ch-pin--city { color: var(--ch-city); }
+.ch-pin--private { color: var(--ch-private); }
+.ch-pin--selected .ch-pin__shape { box-shadow: 0 0 0 3px var(--ch-ring), 0 0 0 6px var(--ch-ring-selected); }
+.ch-pin--city.ch-pin--selected .ch-pin__shape { transform: rotate(45deg) scale(1.15); }
+.ch-pin--private.ch-pin--selected .ch-pin__shape { transform: scale(1.15); }
+.ch-pin__label {
+  display: none;
+  position: absolute;
+  bottom: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 6px;
+  background: var(--ch-ring-selected);
+  color: var(--ch-ring);
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ch-pin--selected .ch-pin__label,
+.ch-pin:hover .ch-pin__label,
+.ch-pin:focus-visible .ch-pin__label { display: block; }
+.ch-pin:focus-visible { outline: 3px solid var(--ch-ring-selected); outline-offset: 2px; border-radius: 50%; }
+@keyframes ch-ping {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+
+/* the same shapes, small, inside feed cards */
+.ch-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ch-badge span { font-size: 11px; font-weight: 700; color: var(--ch-pin-text); line-height: 1; }
+.ch-badge--city { background: var(--ch-city); border-radius: 4px; transform: rotate(45deg) scale(0.86); }
+.ch-badge--city span { transform: rotate(-45deg); }
+.ch-badge--private { background: var(--ch-private); border-radius: 50%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-pin--fresh::before { animation: none; transform: scale(1.3); opacity: 0.7; }
+  .ch-pin__shape { transition: none; }
 }

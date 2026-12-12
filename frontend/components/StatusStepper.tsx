@@ -17,9 +17,9 @@ const STAGE_OF: Record<string, number> = {
 };
 
 const DECIDED_TINT: Record<string, string> = {
-  approved: "bg-tint-mint text-tint-mint-text",
-  completed: "bg-tint-mint text-tint-mint-text",
-  denied: "bg-tint-coral text-tint-coral-text",
+  approved: "bg-tint-sage text-tint-sage-text",
+  completed: "bg-tint-sage text-tint-sage-text",
+  denied: "bg-tint-rust text-tint-rust-text",
   withdrawn: "bg-strong text-body",
 };
 
@@ -64,17 +64,17 @@ export default function StatusStepper({
         const dotCls = !done
           ? "border-2 border-hairline bg-canvas"
           : i === 2
-            ? (DECIDED_TINT[currentStatus] ?? "bg-teal text-white") + " border-2 border-transparent"
-            : "border-2 border-teal bg-teal";
+            ? (DECIDED_TINT[currentStatus] ?? "bg-forest text-white") + " border-2 border-transparent"
+            : "border-2 border-forest bg-forest";
         return (
           <li key={i} className="flex flex-1 flex-col items-center text-center">
             <div className="flex w-full items-center">
               <div
-                className={`h-0.5 flex-1 ${i === 0 ? "invisible" : i <= currentStage ? "bg-teal" : "bg-hairline"}`}
+                className={`h-0.5 flex-1 ${i === 0 ? "invisible" : i <= currentStage ? "bg-forest" : "bg-hairline"}`}
               />
               <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${dotCls}`} />
               <div
-                className={`h-0.5 flex-1 ${i === steps.length - 1 ? "invisible" : i < currentStage ? "bg-teal" : "bg-hairline"}`}
+                className={`h-0.5 flex-1 ${i === steps.length - 1 ? "invisible" : i < currentStage ? "bg-forest" : "bg-hairline"}`}
               />
             </div>
             <div

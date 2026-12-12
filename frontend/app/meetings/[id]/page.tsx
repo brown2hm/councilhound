@@ -15,6 +15,7 @@ import {
   type VoteInfo,
 } from "@/lib/api";
 import { chapterTints, UNCHAPTERED_TINT } from "@/lib/chapters";
+import { decidingVote, motionOutcome, outcomeTone, outcomeWord, type Outcome } from "@/lib/motions";
 import { requireRecord } from "@/lib/not-found";
 
 export const revalidate = 300;
@@ -70,13 +71,14 @@ function clip(text: string, max = 200): string {
  * text; the row already names its item. */
 const stripMarkers = (t: string) => t.replace(/\s*\[[\w/-]+\]\s*/g, " ").replace(/\s{2,}/g, " ").trim();
 
-/** The result line for a vote: "Passed, unanimous", "Failed 3–4", … derived
- * from the breakdown when the minutes recorded one, else from the outcome. */
-function resultLine(vote: VoteInfo, outcome: string | null): string {
+/** The result line for a vote: "Approved, unanimous", "Denied 4–2", …: the
+ * decision's word, with the count from the breakdown when the minutes
+ * recorded one, else from the outcome text. */
+function resultLine(vote: VoteInfo, outcome: string | null, decided: Outcome): string {
   const casts = Object.values(vote.vote_breakdown ?? {});
   const yes = casts.filter((c) => c === "yes").length;
   const no = casts.filter((c) => c === "no").length;
-  const result = vote.motion_result === "passed" ? "Passed" : vote.motion_result === "failed" ? "Failed" : vote.motion_result ? vote.motion_result.charAt(0).toUpperCase() + vote.motion_result.slice(1) : "Vote recorded";
+  const result = outcomeWord(decided);
   if (yes + no > 0) return no === 0 ? `${result}, unanimous` : `${result} ${yes}–${no}`;
   if (/\bunanimous/i.test(outcome ?? "")) return `${result}, unanimous`;
   return result;
@@ -116,7 +118,7 @@ function Topics({ item }: { item: AgendaItemInfo }) {
         <ul className="mt-2 flex flex-col gap-1.5">
           {told.map((e) => (
             <li key={e.slug} className="grid grid-cols-[8px_minmax(0,1fr)] gap-2 text-[13px] leading-[1.5]">
-              <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full bg-teal" />
+              <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full bg-forest" />
               <div className="min-w-0 max-w-[62ch]">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Link href={`/topics/${e.slug}`} className="font-semibold underline-offset-2 hover:underline">
@@ -162,14 +164,14 @@ function Discussion({ item, meetingId }: { item: AgendaItemInfo; meetingId: stri
       {timed && <>Discussed for {duration(d.seconds)}</>}
       {d.named.length > 0 && (
         <>
-          {timed ? " · also names " : d.exact ? "Names " : "Until the next chapter, names "}
+          {timed ? " · also names " : d.exact ? "Names " : "From here to the next timestamped item, the recording names "}
           {d.named.map((n, i) => (
             <span key={n.slug}>
               {i > 0 && ", "}
               <Link href={`/topics/${n.slug}`} className="font-semibold text-body underline-offset-2 hover:underline">
                 {n.name}
               </Link>
-              {n.count > 1 && <span className="tabular-nums"> ×{n.count}</span>}
+              {n.count > 1 && <span className="tabular-nums"> ({n.count} mentions)</span>}
             </span>
           ))}
         </>
@@ -182,14 +184,14 @@ function Discussion({ item, meetingId }: { item: AgendaItemInfo; meetingId: stri
   );
 }
 
-function Mark({ result }: { result: string | null }) {
-  const passed = result === "passed";
-  const failed = result === "failed";
+function Mark({ result }: { result: Outcome }) {
+  const passed = outcomeTone(result) === "good";
+  const failed = outcomeTone(result) === "bad";
   return (
     <span
       aria-hidden
       className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${
-        passed ? "bg-tint-mint text-tint-mint-text" : failed ? "bg-tint-coral text-tint-coral-text" : "bg-strong text-muted"
+        passed ? "bg-tint-sage text-tint-sage-text" : failed ? "bg-tint-rust text-tint-rust-text" : "bg-strong text-muted"
       }`}
     >
       {passed ? "✓" : failed ? "✕" : "·"}
@@ -197,13 +199,76 @@ function Mark({ result }: { result: string | null }) {
   );
 }
 
+/** Votes read from the recording: say so, and link the moment. */
+function EstimatedNote({ vote }: { vote: VoteInfo }) {
+  return (
+    <span title={vote.evidence ?? undefined}>
+      {" · "}
+      <span className="font-semibold text-tint-ochre-text">Estimated from the recording</span>
+      {", until the official record is posted"}
+      {vote.video_url && (
+        <>
+          {" · "}
+          <a href={vote.video_url} target="_blank" className="underline underline-offset-2 hover:text-ink">
+            hear the vote
+          </a>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** Labels like "7c" sit in their own column; long ones ("Presentations-1",
+ * "PH-SE-2026-PR-00022") would spill over the title, so they go above it. */
+const SHORT_LABEL = 5;
+
+function ItemLabel({ label, inline }: { label: string | null; inline: boolean }) {
+  const short = (label ?? "").length <= SHORT_LABEL;
+  if (inline) return short ? <span className="text-[12px] tabular-nums text-muted">{label}</span> : <span aria-hidden />;
+  return short || !label ? null : <div className="mb-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">{label}</div>;
+}
+
+const TONE = {
+  good: { cls: "text-tint-sage-text", glyph: "✓" },
+  bad: { cls: "text-tint-rust-text", glyph: "✕" },
+  neutral: { cls: "text-muted", glyph: "·" },
+};
+
+/** The item's decision, from the API; a payload without one (an older API)
+ * reads its first motion's own effect. */
+const itemOutcome = (it: AgendaItemInfo): Outcome => it.decision?.outcome ?? motionOutcome(decidingVote(it));
+const isCeremonial = (it: AgendaItemInfo) => it.decision?.kind === "ceremonial" || /^\s*presentations?\b/i.test(it.label ?? "");
+
+/** Every motion on an item with more than one: what each asked for and how
+ * it went, so "Matters Presented by Board Members" says what the Board did. */
+function Motions({ votes }: { votes: VoteInfo[] }) {
+  if (votes.length < 2) return null;
+  return (
+    <ul className="mt-1.5 flex max-w-[62ch] flex-col gap-1">
+      {votes.map((v, i) => (
+        <li key={i} className="grid grid-cols-[14px_minmax(0,1fr)] gap-1.5 text-[13px] leading-[1.45] text-body">
+          <span aria-hidden className={`mt-[3px] text-[11px] font-bold ${TONE[outcomeTone(motionOutcome(v))].cls}`}>
+            {TONE[outcomeTone(motionOutcome(v))].glyph}
+          </span>
+          <span>
+            <Jargon>{v.description ?? "Motion"}</Jargon>
+            <span className="text-muted"> · {resultLine(v, null, motionOutcome(v))}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: string }) {
-  const vote = item.votes[0];
+  const vote = decidingVote(item);
+  const decided = itemOutcome(item);
   return (
     <li id={`item-${item.label}`} className="grid scroll-mt-24 grid-cols-[18px_36px_minmax(0,1fr)] items-baseline gap-2.5 border-t border-hairline py-3 sm:grid-cols-[18px_36px_minmax(0,1fr)_auto]">
-      <Mark result={vote.motion_result} />
-      <span className="text-[12px] tabular-nums text-muted">{item.label}</span>
+      <Mark result={decided} />
+      <ItemLabel label={item.label} inline />
       <div className="min-w-0">
+        <ItemLabel label={item.label} inline={false} />
         <div className="text-base font-semibold leading-[1.3]">
           <Jargon>{item.title ?? ""}</Jargon>
         </div>
@@ -216,9 +281,11 @@ function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: str
           </p>
         )}
         <div className="mt-1 text-[12px] text-muted">
-          {resultLine(vote, item.outcome)}
+          {resultLine(vote, item.outcome, decided)}
           {item.votes.length > 1 && ` · ${item.votes.length} motions on this item`}
+          {vote.estimated && <EstimatedNote vote={vote} />}
         </div>
+        <Motions votes={item.votes} />
         <Discussion item={item} meetingId={meetingId} />
         <Topics item={item} />
       </div>
@@ -228,7 +295,7 @@ function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: str
             watch {timestamp(item.start_seconds)}
           </a>
         ) : (
-          <span className="text-muted-soft">not chaptered</span>
+          <span className="text-muted-soft">no timestamp</span>
         )}
       </span>
     </li>
@@ -245,8 +312,9 @@ function PresentedRow({ item, meetingId, tint }: { item: AgendaItemInfo; meeting
           negative margin closes the row padding so neighbours meet and the
           column reads as one vertical bar divided by topic */}
       <span aria-hidden className={`-my-2.5 mx-[7px] w-1 self-stretch rounded-sm ${tint} opacity-70`} />
-      <span className="text-[12px] tabular-nums text-muted">{item.label}</span>
+      <ItemLabel label={item.label} inline />
       <div className="min-w-0">
+        <ItemLabel label={item.label} inline={false} />
         <span className="font-semibold">
           <Jargon>{title}</Jargon>
         </span>
@@ -270,7 +338,7 @@ function PresentedRow({ item, meetingId, tint }: { item: AgendaItemInfo; meeting
 function NamedRow({ t, meetingId }: { t: NamedInDiscussion; meetingId: string }) {
   return (
     <li className="grid grid-cols-[8px_minmax(0,1fr)] gap-2.5 border-t border-hairline py-3">
-      <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full border-2 border-[#c9c3b2] bg-canvas" />
+      <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full border-2 border-sage/70 bg-canvas" />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
           <Link href={`/topics/${t.slug}`} className="font-semibold underline-offset-2 hover:underline">
@@ -352,9 +420,11 @@ function TopicCard({ t }: { t: MeetingTopic }) {
 export default async function MeetingPage({ params }: { params: { id: string } }) {
   const meeting = await requireRecord(getMeeting(params.id));
   const items = meeting.agenda_items;
-  const decided = items.filter((it) => it.votes.length > 0);
+  // decisions first, ceremony (proclamations, recognitions) after them
+  const voted = items.filter((it) => it.votes.length > 0);
+  const decided = [...voted.filter((it) => !isCeremonial(it)), ...voted.filter(isCeremonial)];
   const presented = items.filter((it) => it.votes.length === 0);
-  const unanimous = decided.length > 0 && decided.every((it) => /unanimous/i.test(resultLine(it.votes[0], it.outcome)));
+  const unanimous = decided.length > 0 && decided.every((it) => /unanimous/i.test(resultLine(decidingVote(it), it.outcome, itemOutcome(it))));
   const chapters = items
     .filter((it) => it.start_seconds !== null && it.watch_url)
     .sort((a, b) => (a.start_seconds ?? 0) - (b.start_seconds ?? 0));
@@ -448,7 +518,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
               <ul className="flex flex-col gap-1.5">
                 {meeting.other_discussion.map((e) => (
                   <li key={e.slug} className="grid grid-cols-[8px_minmax(0,1fr)] gap-2 text-[13px] leading-[1.5]">
-                    <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full bg-teal" />
+                    <span aria-hidden className="mt-[7px] inline-block h-1.5 w-1.5 rounded-full bg-forest" />
                     <div className="min-w-0 max-w-[62ch]">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <Link href={`/topics/${e.slug}`} className="font-semibold underline-offset-2 hover:underline">
@@ -490,8 +560,8 @@ export default async function MeetingPage({ params }: { params: { id: string } }
 
         <aside className={`flex min-w-0 flex-col gap-5 lg:self-start ${topics.length <= 3 ? "lg:sticky lg:top-6" : ""}`}>
           {meeting.video_url && (
-            <div className="rounded-2xl bg-teal px-5 py-4 text-white">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-[1.5px] text-mint">
+            <div className="rounded-2xl bg-forest px-5 py-4 text-white">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-[1.5px] text-sage-light">
                 Recording{duration(meeting.duration_seconds) ? ` · ${duration(meeting.duration_seconds)}` : ""}
               </div>
               <a href={meeting.video_url} target="_blank" className="block rounded-xl bg-canvas px-4 py-2.5 text-center text-[13px] font-semibold text-ink">
@@ -501,7 +571,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
                 <ul className="mt-3 flex flex-col gap-1.5 text-[13px]">
                   {chapters.map((it) => (
                     <li key={it.id} className="flex gap-2.5">
-                      <a href={it.watch_url!} target="_blank" className="w-11 shrink-0 font-semibold tabular-nums text-mint hover:underline">
+                      <a href={it.watch_url!} target="_blank" className="w-11 shrink-0 font-semibold tabular-nums text-sage-light hover:underline">
                         {timestamp(it.start_seconds!)}
                       </a>
                       <span className="min-w-0">
@@ -513,7 +583,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
                     </li>
                   ))}
                   {chapters.length < items.length && (
-                    <li className="text-[12px] text-white/55">Other items are not chaptered in the recording.</li>
+                    <li className="text-[12px] text-white/55">Other items have no timestamp in the recording.</li>
                   )}
                 </ul>
               )}

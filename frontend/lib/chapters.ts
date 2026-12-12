@@ -5,7 +5,7 @@ import type { AgendaItemInfo } from "@/lib/api";
  * Rows elsewhere on the meeting page reuse this map, so an item's stripe is
  * the same colour as its segment in the bar above.
  */
-export const SEGMENT_TINTS = ["bg-teal", "bg-ochre", "bg-mint"];
+export const SEGMENT_TINTS = ["bg-forest", "bg-ochre", "bg-sage-light"];
 
 /** Colour for an item that has no index point, so no segment in the bar. */
 export const UNCHAPTERED_TINT = "bg-strong";

@@ -142,6 +142,11 @@ class GranicusRow(BaseModel):
     clip_select: Literal["first", "last"] = "first"   # when a row has several clips
     clip_label_prefer: str | None = None              # e.g. "English" (captions language)
     external_archive: ExternalArchive | None = None
+    # [pattern, replacement] regex pairs applied in order to the row's name
+    # to make the meeting's title (the County's rows read "Dec. 9, 2026 PC"
+    # beside "Dec. 8, 2026 Board of Supervisors Meeting"); the date has its
+    # own field, so titles needn't repeat it
+    title_rewrites: list[tuple[str, str]] = Field(default_factory=list)
 
 
 class GranicusDocuments(BaseModel):
@@ -198,6 +203,13 @@ class UpcomingRule(BaseModel):
     starts_with: list[str] = Field(default_factory=list)
     contains: list[str] = Field(default_factory=list)
     default_for_view: str | None = None   # rows on this view default to the body
+    # Bodies that post ahead of Granicus (which lists a meeting only a week or
+    # two out): probe bodies[].agenda_url_template for each of the next N
+    # days, and/or read a yearly schedule page (strftime template with %Y)
+    # for lines containing schedule_title. See councilhound.posted_meetings.
+    posted_agenda_days: int = 0
+    schedule_url: str | None = None
+    schedule_title: str | None = None
 
 
 class RosterRole(BaseModel):
@@ -213,9 +225,17 @@ class RosterMember(BaseModel):
     district: str | None = None
 
 
+class FormerMember(RosterMember):
+    """A member who has left the body but whose votes are still in records
+    being read (a Commissioner replaced in August appears in minutes that
+    post months later)."""
+    served_until: date
+
+
 class Roster(BaseModel):
     parser: str = "static"                 # id in councilhound.seed.ROSTER_PARSERS
     static: list[RosterMember] = Field(default_factory=list)
+    former: list[FormerMember] = Field(default_factory=list)
     roles: dict[str, RosterRole] = Field(default_factory=dict)
     # the noun in a member's district alias ("Sully District Supervisor",
     # "Braddock District Commissioner"); defaults to the role's first alias
@@ -227,7 +247,7 @@ class TermSeat(BaseModel):
     appointed seats), keyed by the member's name as the roster has it."""
     name: str
     term_ends: date | None = None
-    on_ballot: bool | None = None          # running at Terms.next_election
+    on_ballot: bool | None = None          # on the ballot dated Terms.ballot_date
     note: str | None = None
 
 
@@ -249,11 +269,36 @@ class Terms(BaseModel):
     term_ends: date | None = None          # when every seat's term ends together
     next_election: date | None = None
     seats_up: str | None = None            # "Mayor and all six council seats"
-    candidates: list[Contest] = Field(default_factory=list)  # official ballot for next_election
+    # the most recent official ballot and its date: next_election's ballot
+    # until that election is held, then the one just decided until the
+    # next is out
+    ballot_date: date | None = None
+    candidates: list[Contest] = Field(default_factory=list)
     members: list[TermSeat] = Field(default_factory=list)
     note: str | None = None
     source: str                            # URL the schedule was read from
     verified: date                         # when it was last checked
+
+
+class MinutesIndex(BaseModel):
+    """Where a body posts its official meeting records (the Fairfax County
+    Board's "meeting summaries", the Planning Commission's minutes): PDF
+    links whose names carry the meeting date, on an index page and/or on
+    each meeting's own page."""
+    # the index page; "{year}" makes it one page per year (this year and
+    # the year before are read)
+    url: str | None = None
+    # regexes over href values; named groups y (2 or 4 digits), m, d
+    link: str | list[str]
+    # a meeting's own page, read for meetings that have no record yet:
+    # "{mon}" (jan), "{dd}" (09), "{yyyy}" from the meeting date
+    page_template: str | None = None
+    # what the record is called in its document title
+    kind: Literal["meeting summary", "minutes"] = "meeting summary"
+
+    @property
+    def links(self) -> list[str]:
+        return [self.link] if isinstance(self.link, str) else list(self.link)
 
 
 class BodyConfig(BaseModel):
@@ -273,14 +318,32 @@ class BodyConfig(BaseModel):
     meeting_types: list[MeetingTypeRule] = Field(default_factory=list)
     default_meeting_type: str | None = None
     upcoming: UpcomingRule = Field(default_factory=UpcomingRule)
+    minutes_index: list[MinutesIndex] = Field(default_factory=list)
     roster: Roster | None = None
     terms: Terms | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_minutes_index(cls, data: Any) -> Any:
+        # a single index may be written as a mapping
+        if isinstance(data, dict) and isinstance(data.get("minutes_index"), dict):
+            data = {**data, "minutes_index": [data["minutes_index"]]}
+        return data
 
 
 class Projects(BaseModel):
     adapter: str = "none"                  # id in councilhound.scraper.projects
     generic_name_tokens: list[str] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
+    # How councilhound.case_links files a case number the meetings name with
+    # the official project it belongs to (empty: never):
+    #   same_item  the case and exactly one official project share an agenda item
+    #   named      the official record itself prints the case number
+    #   address    the item's street address is exactly one project's address
+    #   suffix     the case is the stem of exactly one official record id
+    #              ("FDPA-2022-DR-00006" -> "FDPA-2022-DR-00006-002")
+    case_links: list[Literal["same_item", "named", "address", "suffix"]] = Field(
+        default_factory=list)
 
 
 class CaseNumbers(BaseModel):
@@ -297,6 +360,12 @@ class Extraction(BaseModel):
     # output budget for the structuring call; a 40-item annotated agenda with
     # entities per item runs well past 8k tokens
     max_output_tokens: int = 8192
+    # structure a meeting that posts no documents at all from its transcript
+    # (the County Planning Commission's committee work sessions)
+    structure_from_transcript: bool = False
+    # estimate votes from meeting transcripts for meetings with no official
+    # vote record yet (councilhound.extraction.recording_votes)
+    votes_from_recordings: bool = False
     # None: entity names are resolved verbatim (the City)
     case_numbers: CaseNumbers | None = None
 
@@ -310,7 +379,13 @@ class Display(BaseModel):
     example_address: str = ""
     address_strip_regex: str = ""
     ask_suggestions: list[str] = Field(default_factory=list)
+    # a short chip label for each suggestion, in order (the map home's band)
+    ask_suggestion_labels: list[str] = Field(default_factory=list)
     ask_placeholder: str = ""
+    # the map home page's copy where it differs from the City's (whose
+    # project pages it was written for): intro under the title, the note on
+    # where the changes come from, and whether projects split City/private
+    map_feed: dict[str, Any] = Field(default_factory=dict)
     boilerplate_terms: list[str] = Field(default_factory=list)
     glossary_overrides: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -318,6 +393,26 @@ class Display(BaseModel):
 class Features(BaseModel):
     impact: bool = True
     projects: bool = True
+    # /election, the ballot candidates and the candidate forums in /ask:
+    # pinned for the City's November 2026 ballot only
+    election: bool = False
+    # the map home page's feed of changes read off the official project
+    # pages (councilhound.project_changes): the City's OpenCities pages only
+    project_changes: bool = False
+
+
+class Districts(BaseModel):
+    """Election districts members are elected or appointed from (the
+    County's nine supervisor districts). Members carry theirs in
+    bodies[].roster.static[].district; this is the map of them, so an
+    address or a community name can be matched to its members."""
+    label: str = "District"                # "Supervisor District": what one is called
+    layer_url: str                         # ArcGIS feature layer of the boundaries
+    name_field: str                        # attribute holding the district's name
+    source: str | None = None              # page residents can check it on
+    # Census TIGERweb layers searched for a community's outline ("Burke"):
+    # census-designated places, then incorporated towns
+    places_layers: list[str] = Field(default_factory=list)
 
 
 # --- the config ---------------------------------------------------------------
@@ -354,6 +449,7 @@ class JurisdictionConfig(BaseModel):
     extraction: Extraction = Field(default_factory=Extraction)
     display: Display = Field(default_factory=Display)
     features: Features = Field(default_factory=Features)
+    districts: Districts | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "JurisdictionConfig":

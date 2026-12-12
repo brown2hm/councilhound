@@ -9,14 +9,15 @@ import logging
 import math
 from collections import defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from councilhound.changes import recent_changes, status_words
+from councilhound import digest
 from councilhound.config import API_BASE_URL, GRANICUS_BASE_URL, JURISDICTION, LOCAL_TZ, SITE_BASE_URL  # noqa: F401
+from councilhound.digest import Line, plain_title, unlabel
 from councilhound.db.models import (
     AgendaItem, CityProject, Entity, EntityGeocode, EntityUpdate, Meeting, TopicSubscription,
-    UpcomingMeeting, Vote,
+    Vote,
 )
 from councilhound.bodies import BODY_LABELS
 from councilhound.mail import send_email
@@ -27,7 +28,17 @@ log = logging.getLogger(__name__)
 _ID = JURISDICTION.identity
 
 BRIEFING_EVERY = datetime.timedelta(days=7)
-MAX_LINES_PER_SECTION = 40
+# The briefing goes out Friday at 5 pm local time, from whichever jobs run
+# (hourly catchup or the daily) first passes that moment. A send window
+# that is missed entirely (no run for a day) skips the week rather than
+# arriving on a random weekday.
+CITY_TZ = LOCAL_TZ  # the jurisdiction's zone
+BRIEFING_WEEKDAY, BRIEFING_HOUR = 4, 17  # Friday, 5 pm
+BRIEFING_WINDOW = datetime.timedelta(hours=24)
+# Follow emails only carry meetings from the past week: a follow that sat
+# unconfirmed (or a watermark from before the tool was ready) must not
+# unload months of back-history. Older news is skipped, not queued.
+RECENT = datetime.timedelta(days=7)
 
 
 def _watch(meeting: Meeting, item: AgendaItem | None) -> str | None:
@@ -57,12 +68,17 @@ def describe(session: Session, sub: TopicSubscription) -> tuple[str, str]:
 
 # A section is one followed thing's news: header + lines + how to advance
 # the watermark once the email carrying it is sent.
+def _recent(meeting: Meeting, since: datetime.date) -> bool:
+    return digest.as_date(meeting.meeting_date) >= since
+
+
 class _Section:
-    def __init__(self, sub, title, url, lines, commit):
+    def __init__(self, sub, title, url, lines, commit, briefing=None):
         self.sub, self.title, self.url, self.lines, self.commit = sub, title, url, lines, commit
+        self.briefing = briefing
 
 
-def _topic_section(session, sub) -> _Section | None:
+def _topic_section(session, sub, since) -> _Section | None:
     rows = session.execute(
         select(EntityUpdate, Meeting, AgendaItem)
         .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
@@ -73,16 +89,20 @@ def _topic_section(session, sub) -> _Section | None:
     ).all()
     if not rows:
         return None
-    title, url = describe(session, sub)
-    lines = [(str(m.meeting_date), upd.update_text, _watch(m, item)) for upd, m, item in rows]
     high = max(upd.id for upd, _, _ in rows)
+    lines = [Line(digest.as_date(m.meeting_date), unlabel(upd.update_text), _watch(m, item))
+             for upd, m, item in rows if _recent(m, since)]
+    if not lines:
+        sub.last_update_id = high  # only old news; don't rescan it tomorrow
+        return None
+    title, url = describe(session, sub)
 
     def commit():
         sub.last_update_id = high
     return _Section(sub, title, url, lines, commit)
 
 
-def _member_section(session, sub) -> _Section | None:
+def _member_section(session, sub, since) -> _Section | None:
     member = session.get(Entity, sub.entity_id)
     rows = session.execute(
         select(Vote, Meeting, AgendaItem)
@@ -95,12 +115,12 @@ def _member_section(session, sub) -> _Section | None:
     for vote, m, item in rows:
         high = max(high, vote.id)
         cast = vote_cast_by(vote.vote_breakdown, member.name)
-        if cast is None:
+        if cast is None or not _recent(m, since):
             continue
         what = (item.title if item and item.title else vote.description) or "a motion"
         result = f" (motion {vote.motion_result})" if vote.motion_result else ""
-        lines.append((str(m.meeting_date), f"voted {cast.upper()} on {what}{result}",
-                      _watch(m, item)))
+        lines.append(Line(digest.as_date(m.meeting_date),
+                          f"Voted {cast.upper()} on {plain_title(what)}{result}", _watch(m, item)))
     if not lines:
         if high > sub.last_vote_id:
             sub.last_vote_id = high  # nothing to say; don't rescan these tomorrow
@@ -112,7 +132,7 @@ def _member_section(session, sub) -> _Section | None:
     return _Section(sub, title, url, lines, commit)
 
 
-def _body_section(session, sub) -> _Section | None:
+def _body_section(session, sub, since) -> _Section | None:
     rows = session.execute(
         select(EntityUpdate, Meeting, Entity, AgendaItem)
         .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
@@ -124,10 +144,13 @@ def _body_section(session, sub) -> _Section | None:
     ).all()
     if not rows:
         return None
-    title, url = describe(session, sub)
-    lines = [(str(m.meeting_date), f"{e.name}: {upd.update_text}", _watch(m, item))
-             for upd, m, e, item in rows]
     high = max(upd.id for upd, _, _, _ in rows)
+    lines = [Line(digest.as_date(m.meeting_date), f"{e.name}: {unlabel(upd.update_text)}", _watch(m, item))
+             for upd, m, e, item in rows if _recent(m, since)]
+    if not lines:
+        sub.last_update_id = high
+        return None
+    title, url = describe(session, sub)
 
     def commit():
         sub.last_update_id = high
@@ -141,7 +164,7 @@ def _haversine_m(lat1, lng1, lat2, lng2) -> float:
     return 2 * 6371000.0 * math.asin(math.sqrt(a))
 
 
-def _area_section(session, sub) -> _Section | None:
+def _area_section(session, sub, since) -> _Section | None:
     rows = session.execute(
         select(EntityUpdate, Meeting, Entity, AgendaItem, CityProject, EntityGeocode)
         .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
@@ -156,13 +179,16 @@ def _area_section(session, sub) -> _Section | None:
     lines, high = [], sub.last_update_id
     for upd, m, e, item, cp, geo in rows:
         high = max(high, upd.id)
+        if not _recent(m, since):
+            continue
         lat = cp.lat if cp and cp.lat is not None else (geo.lat if geo else None)
         lng = cp.lng if cp and cp.lng is not None else (geo.lng if geo else None)
         if lat is None or lng is None:
             continue
         if _haversine_m(float(sub.lat), float(sub.lng), float(lat), float(lng)) > sub.radius_m:
             continue
-        lines.append((str(m.meeting_date), f"{e.name}: {upd.update_text}", _watch(m, item)))
+        lines.append(Line(digest.as_date(m.meeting_date), f"{e.name}: {unlabel(upd.update_text)}",
+                          _watch(m, item)))
     if not lines:
         if high > sub.last_update_id:
             sub.last_update_id = high
@@ -174,125 +200,122 @@ def _area_section(session, sub) -> _Section | None:
     return _Section(sub, title, url, lines, commit)
 
 
-def _briefing_section(session, sub, now: datetime.datetime) -> _Section | None:
-    if sub.last_sent_at is not None and now - sub.last_sent_at < BRIEFING_EVERY:
-        return None
+def briefing_due(now: datetime.datetime) -> datetime.datetime:
+    """The latest Friday-5-pm (local time) at or before `now`."""
+    local = now.astimezone(CITY_TZ)
+    day = local.date() - datetime.timedelta(days=(local.weekday() - BRIEFING_WEEKDAY) % 7)
+    due = datetime.datetime.combine(day, datetime.time(BRIEFING_HOUR), CITY_TZ)
+    if due > local:
+        due -= datetime.timedelta(days=7)
+    return due
+
+
+def _briefing_section(session, sub, now: datetime.datetime, test: bool = False) -> _Section | None:
+    if not test:
+        due = briefing_due(now)
+        if now - due > BRIEFING_WINDOW:
+            return None  # outside Friday evening: wait for next week's
+        if sub.last_sent_at is not None and sub.last_sent_at >= due:
+            return None  # this week's already went
     since = (now - BRIEFING_EVERY).date()
-    lines = []
-    for vote, m, item in session.execute(
-        select(Vote, Meeting, AgendaItem)
-        .join(Meeting, Vote.meeting_id == Meeting.id)
-        .outerjoin(AgendaItem, Vote.agenda_item_id == AgendaItem.id)
-        .where(Meeting.meeting_date >= since)
-        .order_by(Meeting.meeting_date.desc(), Vote.id)
-    ):
-        what = (item.title if item and item.title else vote.description) or "a motion"
-        counts = list((vote.vote_breakdown or {}).values())
-        tally = f" {counts.count('yes')}–{counts.count('no')}" if counts else ""
-        lines.append((str(m.meeting_date),
-                      f"{BODY_LABELS.get(m.body, m.body)} {vote.motion_result or 'voted'}{tally}: {what}",
-                      _watch(m, item)))
-    for c in recent_changes(session, 7, since=since):
-        if c["kind"] == "new":
-            text = f"New topic: {c['name']} — {c['update_text']}"
-        else:
-            text = (f"{c['name']}: {status_words(c['from_status'])} → "
-                    f"{status_words(c['to_status'])} — {c['update_text']}")
-        lines.append((c["date"], text, f"{SITE_BASE_URL}/topics/{c['slug']}"))
-    if not lines:
+    b = digest.build_briefing(session, since, now, SITE_BASE_URL, _watch)
+    if b.empty():
         return None  # a quiet week sends nothing; the next one carries over
-    for u in session.scalars(
-        select(UpcomingMeeting)
-        .where(UpcomingMeeting.starts_at.isnot(None),
-               # starts_at is naive local time; compare in the jurisdiction's zone
-               UpcomingMeeting.starts_at >= now.astimezone(LOCAL_TZ).replace(tzinfo=None),
-               UpcomingMeeting.starts_at <= (now + BRIEFING_EVERY).astimezone(LOCAL_TZ).replace(tzinfo=None))
-        .order_by(UpcomingMeeting.starts_at)
-    ):
-        lines.append((u.starts_at.strftime("%Y-%m-%d"), f"Coming up: {u.title}",
-                      f"{SITE_BASE_URL}/meetings/upcoming/{u.granicus_event_id}"))
     title, url = describe(session, sub)
 
     def commit():
         sub.last_sent_at = now
-    return _Section(sub, title, url, lines, commit)
+    return _Section(sub, title, url, [], commit, briefing=b)
 
 
-def _section_for(session, sub, now) -> _Section | None:
+def _section_for(session, sub, now, since, test=False) -> _Section | None:
     if sub.kind == "member":
-        return _member_section(session, sub)
+        return _member_section(session, sub, since)
     if sub.kind == "body":
-        return _body_section(session, sub)
+        return _body_section(session, sub, since)
     if sub.kind == "area":
-        return _area_section(session, sub)
+        return _area_section(session, sub, since)
     if sub.kind == "briefing":
-        return _briefing_section(session, sub, now)
-    return _topic_section(session, sub)
+        return _briefing_section(session, sub, now, test)
+    return _topic_section(session, sub, since)
 
 
 def _render(sections: list[_Section]) -> tuple[str, str, str]:
     """(subject, text, html) for one address."""
-    text_parts, html_parts = [], []
-    for sec in sections:
-        text_parts.append(f"\n{sec.title}\n{sec.url}")
-        html_parts.append(
-            f'<h3 style="margin:18px 0 6px"><a href="{sec.url}">{sec.title}</a></h3>')
-        shown = sec.lines[:MAX_LINES_PER_SECTION]
-        for date, body, link in shown:
-            text_parts.append(f"  - [{date}] {body}" + (f" ({link})" if link else ""))
-            html_parts.append(
-                f'<p style="margin:4px 0"><strong>{date}</strong> — {body}'
-                + (f' <a href="{link}">↗</a>' if link else "") + "</p>")
-        if len(sec.lines) > len(shown):
-            more = len(sec.lines) - len(shown)
-            text_parts.append(f"  … and {more} more: {sec.url}")
-            html_parts.append(f'<p style="margin:4px 0">… and <a href="{sec.url}">{more} more</a></p>')
-        unsub = f"{API_BASE_URL}/subscriptions/unsubscribe?token={sec.sub.token}"
-        text_parts.append(f"  (unfollow: {unsub})")
-        html_parts.append(
-            f'<p style="margin:4px 0;font-size:12px"><a href="{unsub}">Unfollow</a></p>')
-
-    kinds = {sec.sub.kind for sec in sections}
-    if kinds == {"briefing"}:
-        subject = f"CouncilHound: your weekly {_ID.short_name} briefing"
-    elif len(sections) == 1:
-        subject = f"CouncilHound: news on {sections[0].title}"
-    elif kinds == {"topic"}:
-        subject = f"CouncilHound: news on {len(sections)} topics you follow"
-    else:
-        subject = f"CouncilHound: news on {len(sections)} things you follow"
-    intro = (f"This week in {_ID.short_name} {_ID.record_phrase}:"
-             if kinds == {"briefing"} else
-             f"Things you follow on CouncilHound had new {_ID.activity_noun} activity:")
-    text = (intro + "\n" + "\n".join(text_parts)
-            + "\n\nSummaries are machine-generated — verify against the "
-              "linked source documents.\n")
-    html = (f"<p>{intro}</p>" + "".join(html_parts)
-            + '<p style="font-size:12px;color:#666">Summaries are machine-'
-              "generated — verify against the linked source documents.</p>")
-    return subject, text, html
+    return digest.render(sections, SITE_BASE_URL, API_BASE_URL)
 
 
-def notify_subscribers(session: Session, now: datetime.datetime | None = None) -> dict:
-    """Returns {"emails_sent": n, "subscriptions_caught_up": n}."""
+def _rewind(session: Session, sub: TopicSubscription, now: datetime.datetime, days: int) -> None:
+    """Move a follow's watermarks back `days` so a test digest has content.
+    Only used with replay; the caller restores anything not sent."""
+    cutoff = (now - datetime.timedelta(days=days)).date()
+    first_update = session.scalar(
+        select(func.min(EntityUpdate.id)).join(Meeting, EntityUpdate.meeting_id == Meeting.id)
+        .where(Meeting.meeting_date >= cutoff))
+    first_vote = session.scalar(
+        select(func.min(Vote.id)).join(Meeting, Vote.meeting_id == Meeting.id)
+        .where(Meeting.meeting_date >= cutoff))
+    if first_update is not None:
+        sub.last_update_id = min(sub.last_update_id, first_update - 1)
+    if first_vote is not None:
+        sub.last_vote_id = min(sub.last_vote_id, first_vote - 1)
+    sub.last_sent_at = None  # the briefing's weekly cadence doesn't apply to a test
+
+
+def notify_subscribers(session: Session, now: datetime.datetime | None = None, *,
+                       only: str | None = None, replay_days: int | None = None,
+                       dry_run: bool = False, kinds: set[str] | None = None) -> dict:
+    """Returns {"emails_sent": n, "subscriptions_caught_up": n}.
+
+    Testing knobs (all off for the nightly run): `only` limits the run to one
+    address; `replay_days` pretends that address's follows were last caught up
+    N days ago, so a digest can be tried without waiting for new activity;
+    `dry_run` renders and prints instead of sending and changes nothing.
+    `kinds` limits the run to those follow kinds (the hourly catchup sends
+    only briefings, so Friday's goes out on time)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    subs = session.scalars(
-        select(TopicSubscription).where(TopicSubscription.confirmed.is_(True))
-    ).all()
+    q = select(TopicSubscription).where(TopicSubscription.confirmed.is_(True))
+    if only:
+        q = q.where(TopicSubscription.email == only.strip().lower())
+    if kinds:
+        q = q.where(TopicSubscription.kind.in_(sorted(kinds)))
+    subs = session.scalars(q).all()
 
+    saved = {s.id: (s.last_update_id, s.last_vote_id, s.last_sent_at) for s in subs}
+    if replay_days is not None:
+        for sub in subs:
+            _rewind(session, sub, now, replay_days)
+
+    # a replay may reach further back than a normal week, so a test digest has content
+    window = max(RECENT, datetime.timedelta(days=replay_days or 0))
+    since = (now - window).date()
     by_email: dict[str, list[_Section]] = defaultdict(list)
     for sub in subs:
-        section = _section_for(session, sub, now)
+        section = _section_for(session, sub, now, since, test=replay_days is not None)
         if section:
             by_email[sub.email].append(section)
 
+    if dry_run:
+        for email, sections in by_email.items():
+            subject, text, _html = _render(sections)
+            print(f"To: {email}\nSubject: {subject}\n{text}")
+        session.rollback()
+        return {"emails_sent": 0, "subscriptions_caught_up": 0, "would_send": len(by_email)}
+
     sent = caught_up = 0
+    committed: set[int] = set()
     for email, sections in by_email.items():
         subject, text, html = _render(sections)
         if send_email(email, subject, text, html):
             sent += 1
             for sec in sections:
                 sec.commit()
+                committed.add(sec.sub.id)
                 caught_up += 1
+    if replay_days is not None:
+        # a rewound follow that didn't go out keeps its real watermarks
+        for sub in subs:
+            if sub.id not in committed:
+                sub.last_update_id, sub.last_vote_id, sub.last_sent_at = saved[sub.id]
     session.commit()
     return {"emails_sent": sent, "subscriptions_caught_up": caught_up}

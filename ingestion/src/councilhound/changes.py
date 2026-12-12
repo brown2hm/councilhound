@@ -8,10 +8,24 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from councilhound.db.models import AgendaItem, Entity, EntityUpdate, Meeting
+from councilhound.procedural import is_procedural_topic, says_no_action
+
+
+# Types whose status is one thing's lifecycle. A topic ("Special Use
+# Permit") or a place ("Chain Bridge Road") collects the status of every
+# item filed under it, so its "deferred -> denied" is two unrelated cases
+# read as one project moving; such entities can still be new to the record,
+# but their status moves aren't news.
+LIFECYCLE_TYPES = frozenset({"project", "case_number", "ordinance", "resolution"})
 
 
 def recent_changes(session: Session, days: int,
-                   since: datetime.date | None = None) -> list[dict]:
+                   since: datetime.date | None = None,
+                   include_procedural: bool = False) -> list[dict]:
+    """Procedural topics (closed-session personnel matters, the remote-
+    attendance motion) are left out unless asked for. An update that reports
+    no action never counts as a status change, and does not become the
+    status later changes are measured against."""
     since = since or (datetime.date.today() - datetime.timedelta(days=days))
     touched = (select(EntityUpdate.entity_id)
                .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
@@ -37,12 +51,14 @@ def recent_changes(session: Session, days: int,
         first = entity.id not in seen_before
         seen_before.add(entity.id)
         before = prev_status.get(entity.id)
+        idle = says_no_action(upd.update_text)
         kind = None
         if in_window and first:
             kind = "new"
-        elif in_window and upd.status_after and upd.status_after != before:
+        elif (in_window and upd.status_after and upd.status_after != before and not idle
+              and entity.entity_type in LIFECYCLE_TYPES):
             kind = "status_change"
-        if kind:
+        if kind and (include_procedural or not is_procedural_topic(entity.name)):
             changes.append({
                 "id": upd.id,
                 "kind": kind,
@@ -62,7 +78,7 @@ def recent_changes(session: Session, days: int,
                 "start_seconds": item.start_seconds if item else None,
                 "update_text": upd.update_text,
             })
-        if upd.status_after:
+        if upd.status_after and not idle:
             prev_status[entity.id] = upd.status_after
     changes.sort(key=lambda c: (c["date"], c["id"]), reverse=True)
     return changes

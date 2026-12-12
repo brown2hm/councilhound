@@ -14,6 +14,7 @@ import logging
 import os
 from datetime import date, datetime, timezone
 
+import requests
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -120,6 +121,21 @@ def _ext_for(content_type: str, content: bytes = b"") -> str:
     return ".bin"
 
 
+def _is_not_found(exc: requests.HTTPError) -> bool:
+    return exc.response is not None and exc.response.status_code == 404
+
+
+def _agenda_url_is_guessed(meeting: Meeting) -> bool:
+    """True when the meeting's agenda URL was built from the body's
+    agenda_url_template rather than linked from the archive row."""
+    from councilhound.bodies import REGISTRY
+
+    body = REGISTRY.bodies.get(meeting.body)
+    template = body.agenda_url_template if body else None
+    return bool(template and meeting.meeting_date
+                and meeting.agenda_url == meeting.meeting_date.strftime(template))
+
+
 def _fetch_doc_content(session: Session, meeting: Meeting, doc: Document, filename_base: str) -> None:
     if doc.local_path and os.path.exists(doc.local_path) and os.path.getsize(doc.local_path) > 0:
         return
@@ -140,8 +156,26 @@ def fetch_documents(session: Session, meeting: Meeting) -> int:
 
     if meeting.agenda_url:
         agenda_doc = _upsert_document(session, meeting, "agenda", meeting.agenda_url, title="Agenda")
-        _fetch_doc_content(session, meeting, agenda_doc, "agenda")
-        fetched += 1
+        try:
+            _fetch_doc_content(session, meeting, agenda_doc, "agenda")
+        except requests.HTTPError as exc:
+            if not (_is_not_found(exc) and _agenda_url_is_guessed(meeting)):
+                raise
+            # The County PC's agenda URL is built from the date, not linked
+            # from the row; when the file isn't there (not posted yet, or
+            # posted under another name) the meeting is agenda-less for
+            # now, not a failed ingest. Drop the row so structuring treats
+            # it as such; agenda_url stays, so the next run looks again.
+            log.info("no agenda posted at %s for clip_id=%s",
+                     meeting.agenda_url, meeting.granicus_clip_id)
+            session.delete(agenda_doc)
+            session.flush()
+            agenda_doc = None
+        else:
+            fetched += 1
+    else:
+        agenda_doc = None
+    if agenda_doc is not None:
         # Follow MetaViewer links inside the agenda to per-item PDFs
         if agenda_doc.local_path and agenda_doc.local_path.endswith(".html"):
             with open(agenda_doc.local_path, encoding="utf-8", errors="replace") as f:
@@ -308,6 +342,11 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
         return {"skipped": "no projects adapter"}
     discovered, html_complete = source.list_projects(fetch_details=fetch_details)
     old = {p.external_slug: p for p in session.scalars(select(CityProject))}
+    # one project per topic: two projects of the same name (a County road
+    # project listed as a spot and a line) link to it only once
+    holder = {p.entity_id: p.external_slug for p in old.values() if p.entity_id}
+    first_sync = not old  # an empty table: every project is "new", none is news
+    news: list[tuple[CityProject, dict]] = []
 
     created = updated = linked = geocoded = 0
     now = datetime.now(timezone.utc)
@@ -322,9 +361,26 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
             row = CityProject(external_slug=d.external_slug)
             session.add(row)
             created += 1
+            if not first_sync:
+                news.append((row, {
+                    "kind": "new_project", "section": None,
+                    "headline": f"Added to the {JURISDICTION.identity.noun}'s project list",
+                    "summary": d.description, "event_date": None,
+                }))
         else:
             updated += 1
+            if (row.official_status and d.official_status
+                    and row.official_status.strip().lower() != d.official_status.strip().lower()):
+                news.append((row, {
+                    "kind": "status", "section": "Status",
+                    "headline": f"Status: {row.official_status} → {d.official_status}",
+                    "summary": None, "before": row.official_status,
+                    "after": d.official_status, "event_date": None,
+                }))
+        if entity and holder.get(entity.id, d.external_slug) != d.external_slug:
+            entity = None
         if entity:
+            holder[entity.id] = d.external_slug
             row.entity_id = entity.id
             linked += 1
         fields = {
@@ -335,7 +391,7 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
             "planner_phone": d.planner_phone, "planner_email": d.planner_email,
             "detail_url": d.detail_url, "image_url": d.image_url,
             "documents": d.documents, "official_timeline": d.official_timeline,
-            "lat": d.lat, "lng": d.lng,
+            "lat": d.lat, "lng": d.lng, "path": getattr(d, "path", None),
         }
         for key, value in fields.items():
             # A partial (ArcGIS-only) sync must not blank out the richer HTML
@@ -347,6 +403,15 @@ def sync_projects(session: Session, fetch_details: bool = True, source=None) -> 
             _upsert_project_geocode(session, entity.id, d.lat, d.lng, d.address)
             if d.lat is not None and d.lng is not None:
                 geocoded += 1
+
+    # a case layer dates its own filings and status moves; case_changes reads
+    # those (with their real dates) instead of the day this sync noticed them
+    if news and JURISDICTION.projects.adapter != "arcgis_feature_layer":
+        from councilhound.project_changes import add_change
+
+        session.flush()  # new rows need ids before their changes
+        for row, change in news:
+            add_change(session, row, change)
 
     # Only an authoritative full-HTML sync prunes; a partial ArcGIS-only run
     # leaves HTML-only projects alone (and never wipes everything on a miss).

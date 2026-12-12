@@ -7,6 +7,7 @@ import "leaflet.heat";
 import { useEffect, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useLeafletContext } from "@react-leaflet/core";
+import tokens from "@/lib/tokens.json";
 import {
   CircleMarker,
   GeoJSON,
@@ -23,6 +24,21 @@ const VIRIDIS: [number, number, number][] = [
   [31, 158, 137], [53, 183, 121], [109, 205, 89], [180, 222, 44], [253, 231, 37],
 ];
 
+
+/** The quiet street map under every impact layer: OpenStreetMap's standard
+ * tiles, greyed and lightened in CSS (.basemap-muted) so the heat colours
+ * carry the map. These were CARTO's light_all tiles until CARTO began
+ * answering keyless requests with an "API KEY REQUIRED" placeholder. */
+function Basemap() {
+  return (
+    <TileLayer
+      className="basemap-muted"
+      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+    />
+  );
+}
+
 function viridis(t: number): string {
   const x = Math.min(Math.max(t, 0), 1) * (VIRIDIS.length - 1);
   const i = Math.min(Math.floor(x), VIRIDIS.length - 2);
@@ -32,6 +48,7 @@ function viridis(t: number): string {
   return `rgb(${Math.round(r0 + f * (r1 - r0))},${Math.round(g0 + f * (g1 - g0))},${Math.round(b0 + f * (b1 - b0))})`;
 }
 
+const C = tokens.color;
 const VIRIDIS_GRADIENT = Object.fromEntries(
   VIRIDIS.map((rgb, i) => [i / (VIRIDIS.length - 1), `rgb(${rgb.join(",")})`]),
 );
@@ -459,10 +476,7 @@ function BikeMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           <LayersControl.Overlay checked name="Bike-in capture (heatmap)">
             <LayerGroup>
@@ -479,7 +493,7 @@ function BikeMap({
             <LayersControl.Overlay name="Commercial Retail zoning (CR)">
               <GeoJSON
                 data={commercialRetailZones}
-                style={{ color: "#1a3a3a", weight: 1.5, dashArray: "5 4", fillOpacity: 0 }}
+                style={{ color: C.forest, weight: 1.5, dashArray: "5 4", fillOpacity: 0 }}
               />
             </LayersControl.Overlay>
           )}
@@ -487,14 +501,14 @@ function BikeMap({
         {site && (
           <GeoJSON
             data={site}
-            style={{ color: "#1a3a3a", weight: 2.5, fillColor: "#ffffff", fillOpacity: 0.35 }}
+            style={{ color: C.forest, weight: 2.5, fillColor: "#ffffff", fillOpacity: 0.35 }}
           />
         )}
       </MapContainer>
       <div className="pointer-events-none absolute bottom-3 left-3 z-[500] rounded-xl border border-hairline bg-canvas/90 px-3 py-2 text-[11px] leading-relaxed text-muted">
         <DollarScaleRow label="$ arriving by bike /business/yr" scaleMax={bikeScaleMax} />
         <span className="mr-3">
-          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border-2 border-[#1a3a3a] bg-white/60 align-middle" />
+          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border-2 border-forest bg-white/60 align-middle" />
           project site
         </span>
         <span>bikes reach 3-4x walking distance per minute</span>
@@ -533,7 +547,7 @@ function CatchmentMarkers({
             radius={2 + 5 * Math.sqrt(w / maxWeight)}
             pathOptions={{
               color: "transparent",
-              fillColor: "#1a3a3a",
+              fillColor: C.forest,
               fillOpacity: 0.22,
             }}
           >
@@ -580,10 +594,7 @@ function CorridorMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           {heat.length > 0 && (
             <LayersControl.Overlay checked name="New bike spending (heatmap)">
@@ -605,13 +616,13 @@ function CorridorMap({
             <LayersControl.Overlay name="City boundary">
               <GeoJSON
                 data={cityBoundary}
-                style={{ color: "#1a3a3a", weight: 1.5, dashArray: "5 4", fillOpacity: 0 }}
+                style={{ color: C.forest, weight: 1.5, dashArray: "5 4", fillOpacity: 0 }}
               />
             </LayersControl.Overlay>
           )}
         </LayersControl>
         {corridor && (
-          <GeoJSON data={corridor} style={{ color: "#1a3a3a", weight: 5, opacity: 0.9 }} />
+          <GeoJSON data={corridor} style={{ color: C.forest, weight: 5, opacity: 0.9 }} />
         )}
       </MapContainer>
       <div className="pointer-events-none absolute bottom-3 left-3 z-[500] rounded-xl border border-hairline bg-canvas/90 px-3 py-2 text-[11px] leading-relaxed text-muted">
@@ -619,7 +630,7 @@ function CorridorMap({
           <DollarScaleRow label="$ new bike spending /business/yr" scaleMax={scaleMax} />
         )}
         <span className="mr-3">
-          <span className="mr-1 inline-block h-0.5 w-4 bg-[#1a3a3a] align-middle" />
+          <span className="mr-1 inline-block h-0.5 w-4 bg-forest align-middle" />
           bike corridor
         </span>
         <span>catchment circles scale with decay-weighted residents</span>
@@ -664,10 +675,7 @@ function TrailMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           {heat.length > 0 && (
             <LayersControl.Overlay checked name="Trail-user spending (heatmap)">
@@ -680,7 +688,7 @@ function TrailMap({
             <LayersControl.Overlay checked name="Property premium band">
               <GeoJSON
                 data={premiumBand}
-                style={{ color: "#1a3a3a", weight: 1.5, dashArray: "5 4", fillOpacity: 0.05 }}
+                style={{ color: C.forest, weight: 1.5, dashArray: "5 4", fillOpacity: 0.05 }}
                 onEachFeature={(feature, layer) => {
                   const props = (feature.properties ?? {}) as {
                     parcel_count?: number;
@@ -707,7 +715,7 @@ function TrailMap({
           )}
         </LayersControl>
         {trail && (
-          <GeoJSON data={trail} style={{ color: "#1a3a3a", weight: 5, opacity: 0.9 }} />
+          <GeoJSON data={trail} style={{ color: C.forest, weight: 5, opacity: 0.9 }} />
         )}
         {(accessPoints?.features ?? []).map((f, i) => {
           if (f.geometry.type !== "Point") return null;
@@ -717,7 +725,7 @@ function TrailMap({
               key={i}
               center={[lat, lng]}
               radius={4}
-              pathOptions={{ color: "#1a3a3a", weight: 2, fillColor: "#ffffff", fillOpacity: 0.9 }}
+              pathOptions={{ color: C.forest, weight: 2, fillColor: "#ffffff", fillOpacity: 0.9 }}
             >
               <Tooltip>trail access point</Tooltip>
             </CircleMarker>
@@ -729,11 +737,11 @@ function TrailMap({
           <DollarScaleRow label="$ trail-user spending /business/yr" scaleMax={scaleMax} />
         )}
         <span className="mr-3">
-          <span className="mr-1 inline-block h-0.5 w-4 bg-[#1a3a3a] align-middle" />
+          <span className="mr-1 inline-block h-0.5 w-4 bg-forest align-middle" />
           trail
         </span>
         <span className="mr-3">
-          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-full border-2 border-[#1a3a3a] bg-white align-middle" />
+          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-full border-2 border-forest bg-white align-middle" />
           access points
         </span>
         <span>dashed band: parcels in the premium window</span>
@@ -775,10 +783,7 @@ function CaptureMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           <LayersControl.Overlay checked name="Spending captured (heatmap)">
             <LayerGroup>
@@ -797,7 +802,7 @@ function CaptureMap({
             <LayersControl.Overlay name="Commercial Retail zoning (CR)">
               <GeoJSON
                 data={commercialRetailZones}
-                style={{ color: "#1a3a3a", weight: 1.5, dashArray: "5 4", fillOpacity: 0 }}
+                style={{ color: C.forest, weight: 1.5, dashArray: "5 4", fillOpacity: 0 }}
               />
             </LayersControl.Overlay>
           )}
@@ -805,7 +810,7 @@ function CaptureMap({
         {site && (
           <GeoJSON
             data={site}
-            style={{ color: "#1a3a3a", weight: 2.5, fillColor: "#ffffff", fillOpacity: 0.35 }}
+            style={{ color: C.forest, weight: 2.5, fillColor: "#ffffff", fillOpacity: 0.35 }}
           />
         )}
       </MapContainer>
@@ -815,7 +820,7 @@ function CaptureMap({
           scaleMax={captureScaleMax}
         />
         <span className="mr-3">
-          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border-2 border-[#1a3a3a] bg-white/60 align-middle" />
+          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border-2 border-forest bg-white/60 align-middle" />
           project site
         </span>
         <span>overlapping sources render brighter</span>
@@ -850,10 +855,7 @@ function WalkMap({
         scrollWheelZoom={false}
         className="h-[420px] w-full rounded-2xl border border-hairline"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-        />
+        <Basemap />
         <LayersControl position="topright">
           {hasWalkIn && (
             <LayersControl.Overlay checked name="Walk-in capture (heatmap)">
@@ -875,7 +877,7 @@ function WalkMap({
             <LayersControl.Overlay name="Commercial Retail zoning (CR)">
               <GeoJSON
                 data={commercialRetailZones}
-                style={{ color: "#1a3a3a", weight: 1.5, dashArray: "5 4", fillOpacity: 0 }}
+                style={{ color: C.forest, weight: 1.5, dashArray: "5 4", fillOpacity: 0 }}
               />
             </LayersControl.Overlay>
           )}
@@ -883,7 +885,7 @@ function WalkMap({
         {site && (
           <GeoJSON
             data={site}
-            style={{ color: "#1a3a3a", weight: 2.5, fillColor: "#ffffff", fillOpacity: 0.35 }}
+            style={{ color: C.forest, weight: 2.5, fillColor: "#ffffff", fillOpacity: 0.35 }}
           />
         )}
       </MapContainer>
@@ -892,7 +894,7 @@ function WalkMap({
           <DollarScaleRow label="$ arriving on foot /business/yr" scaleMax={walkScaleMax} />
         )}
         <span className="mr-3">
-          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border-2 border-[#1a3a3a] bg-white/60 align-middle" />
+          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border-2 border-forest bg-white/60 align-middle" />
           project site
         </span>
         <span>street color ranks new walk trips/day</span>
@@ -989,7 +991,7 @@ function ClusterMarkers({
             center={[lat, lng]}
             radius={radius}
             pathOptions={{
-              color: props.own ? "#1a3a3a" : "#ffffff",
+              color: props.own ? C.forest : "#ffffff",
               weight: props.own ? 2.5 : 1.5,
               fillColor: viridis(Math.sqrt(capture / maxCapture)),
               fillOpacity: 0.75,

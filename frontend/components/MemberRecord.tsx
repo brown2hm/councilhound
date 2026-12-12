@@ -6,7 +6,7 @@ import { formatDate, type MemberCategory, type MemberColleague, type MemberMatte
 // so it inherits the page's tokens; colors follow the roster table (yes =
 // teal, no = hound, away = sand) and body dots elsewhere.
 
-const AWAY = "bg-[#d9d3c2]";
+const AWAY = "bg-strong";
 
 const fmtShort = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" }).replace(", ", " ’");
 
@@ -20,12 +20,12 @@ export function SplitBar({ stats, className = "" }: { stats: Record<string, numb
   return (
     <div className={className}>
       <div className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-strong" role="img" aria-label={`${yes} yes, ${no} no, ${away} absent or abstained`}>
-        {yes > 0 && <span className="bg-teal" style={{ width: pct(yes) }} />}
+        {yes > 0 && <span className="bg-forest" style={{ width: pct(yes) }} />}
         {no > 0 && <span className="bg-hound" style={{ width: pct(no) }} />}
         {away > 0 && <span className={AWAY} style={{ width: pct(away) }} />}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1 text-[12px] tabular-nums text-muted">
-        <Legend cls="bg-teal" label={`${yes} yes`} />
+        <Legend cls="bg-forest" label={`${yes} yes`} />
         <Legend cls="bg-hound" label={`${no} no`} />
         <Legend cls={AWAY} label={`${away} absent or abstained`} />
       </div>
@@ -53,7 +53,7 @@ export function CategoryBars({ categories }: { categories: MemberCategory[] }) {
         <div key={c.key} className="grid grid-cols-[minmax(0,1fr)_120px] items-center gap-3 py-1 text-[13px] sm:grid-cols-[220px_minmax(0,1fr)_150px]">
           <span className="font-semibold">{c.label}</span>
           <span className="relative hidden h-2.5 sm:block" aria-hidden>
-            <span className="absolute left-0 top-0 h-2.5 rounded-r bg-teal opacity-20" style={{ width: `${(100 * c.votes) / max}%` }} />
+            <span className="absolute left-0 top-0 h-2.5 rounded-r bg-forest opacity-20" style={{ width: `${(100 * c.votes) / max}%` }} />
             {c.no > 0 && <span className="absolute left-0 top-0 h-2.5 rounded-r bg-hound" style={{ width: `${(100 * c.no) / max}%` }} />}
           </span>
           <span className="tabular-nums text-muted">
@@ -88,7 +88,7 @@ export function MattersList({ matters }: { matters: MemberMatter[] }) {
               <StatusBadge status={m.current_status} />
             </span>
             <span className="flex h-2 w-[120px] gap-[2px] overflow-hidden rounded-full bg-strong" role="img" aria-label={parts.join(", ")}>
-              {v.yes ? <span className="bg-teal" style={{ width: `${(100 * v.yes) / total}%` }} /> : null}
+              {v.yes ? <span className="bg-forest" style={{ width: `${(100 * v.yes) / total}%` }} /> : null}
               {v.no ? <span className="bg-hound" style={{ width: `${(100 * v.no) / total}%` }} /> : null}
               {v.abstain ? <span className="bg-ochre" style={{ width: `${(100 * v.abstain) / total}%` }} /> : null}
               {v.absent ? <span className={AWAY} style={{ width: `${(100 * v.absent) / total}%` }} /> : null}
@@ -115,9 +115,9 @@ export function AlignmentList({ colleagues, minShared = 5 }: { colleagues: Membe
             {c.name}
           </Link>
           <span className="block h-1.5 overflow-hidden rounded-full bg-strong" aria-hidden>
-            <span className="block h-1.5 rounded-full bg-teal" style={{ width: `${c.agree_pct}%` }} />
+            <span className="block h-1.5 rounded-full bg-forest" style={{ width: `${c.agree_pct}%` }} />
           </span>
-          <span className="text-right font-semibold tabular-nums text-tint-mint-text">{c.agree_pct}%</span>
+          <span className="text-right font-semibold tabular-nums text-tint-sage-text">{c.agree_pct}%</span>
         </div>
       ))}
     </div>
@@ -167,7 +167,7 @@ export function SplitPatterns({ splits, order, names, self }: { splits: MemberSp
                 <span
                   key={slug}
                   title={`${names[slug] ?? slug}: ${nos.has(slug) ? "no" : "yes"}`}
-                  className={`inline-block h-3 w-3 rounded-full ${nos.has(slug) ? "bg-hound" : "bg-teal"} ${slug === self ? "ring-[1.5px] ring-ink ring-offset-2 ring-offset-canvas" : ""}`}
+                  className={`inline-block h-3 w-3 rounded-full ${nos.has(slug) ? "bg-hound" : "bg-forest"} ${slug === self ? "ring-[1.5px] ring-ink ring-offset-2 ring-offset-canvas" : ""}`}
                 />
               ))}
             </span>
@@ -215,8 +215,8 @@ export function MeetingStrip({ meetings }: { meetings: MemberMeeting[] }) {
                 <span className="block rounded-t border border-b-0 border-dashed border-muted-soft" style={{ height: h1 - 2 }} />
               ) : (
                 <>
-                  <span className={`block bg-teal opacity-30 ${h2 === 0 ? "rounded-t" : "rounded-t"}`} style={{ height: h1 - h2 }} />
-                  <span className={`block bg-teal ${h1 - h2 === 0 ? "rounded-t" : ""}`} style={{ height: h2 }} />
+                  <span className={`block bg-forest opacity-30 ${h2 === 0 ? "rounded-t" : "rounded-t"}`} style={{ height: h1 - h2 }} />
+                  <span className={`block bg-forest ${h1 - h2 === 0 ? "rounded-t" : ""}`} style={{ height: h2 }} />
                 </>
               )}
             </Link>
@@ -231,8 +231,8 @@ export function MeetingStrip({ meetings }: { meetings: MemberMeeting[] }) {
         ))}
       </div>
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted">
-        <Legend cls="bg-teal" label="contested" />
-        <Legend cls="bg-teal" label="unanimous" faded />
+        <Legend cls="bg-forest" label="contested" />
+        <Legend cls="bg-forest" label="unanimous" faded />
         <Legend cls="bg-hound" label="voted no" />
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-[3px] border border-dashed border-muted-soft" />

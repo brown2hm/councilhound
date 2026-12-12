@@ -209,11 +209,57 @@ class CityProject(Base):
     planner_email = Column(Text)
     detail_url = Column(Text, nullable=False)
     image_url = Column(Text)
+    # a case layer names projects by case number ("SE-2026-PR-00039"), which
+    # topic links need; short_title is the plain-English name the map feed
+    # shows over it, written by councilhound.case_titles
+    short_title = Column(Text)
+    short_title_key = Column(String)
+    # a line project's route, [[lng, lat], ...] (the County's road and trail
+    # projects), drawn on the map home page
+    path = Column(JSON)
     documents = Column(JSON, default=list)
     official_timeline = Column(JSON, default=list)
     lat = Column(Numeric)
     lng = Column(Numeric)
     synced_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectPageSnapshot(Base):
+    """The last text we read from a city project page, one row per project,
+    split by section heading. The city pages carry no last-updated date, so
+    the project-changes crawl diffs each fresh read against this to find
+    what changed (councilhound.project_changes)."""
+    __tablename__ = "project_page_snapshots"
+
+    id = Column(Integer, primary_key=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             nullable=False, unique=True)
+    sections = Column(JSON, nullable=False)  # {heading: normalized text}
+    content_hash = Column(String, nullable=False)
+    fetched_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectChange(Base):
+    """One thing that changed on a city project: a status move, a new or
+    rewritten page section, a project newly listed. `event_date` is the date
+    the change itself names ("Starting Dec. 14"), when it names one;
+    `observed_at` is when the crawl first saw it."""
+    __tablename__ = "project_changes"
+    __table_args__ = (UniqueConstraint("city_project_id", "fingerprint"),)
+
+    id = Column(Integer, primary_key=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             nullable=False, index=True)
+    kind = Column(String, nullable=False)  # new_project | status | section_added | section_changed | dated
+    section = Column(Text)
+    headline = Column(Text, nullable=False)
+    summary = Column(Text)
+    before = Column(Text)
+    after = Column(Text)
+    event_date = Column(Date)
+    observed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # stable key so re-running the crawl never records the same change twice
+    fingerprint = Column(String, nullable=False)
 
 
 class ProjectEvaluation(Base):
@@ -244,6 +290,29 @@ class ProjectEvaluation(Base):
     synthesized_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ProjectDocumentChunk(Base):
+    """One passage of a document the City lists on a development project's
+    page (narratives, staff reports, transportation studies), for /ask's
+    project-document search. Written by the LOCAL `project-docs-index` CLI
+    (fairfaxva.gov blocks cloud IPs, and the PDFs are already cached there
+    for the impact pipeline); drawing sets and appendices are skipped. Page
+    numbers are kept so a citation can open the PDF at the right page."""
+    __tablename__ = "project_document_chunks"
+    __table_args__ = (UniqueConstraint("doc_url", "ordinal"),)
+
+    id = Column(Integer, primary_key=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             nullable=False, index=True)
+    doc_url = Column(Text, nullable=False)
+    doc_label = Column(Text, nullable=False)  # as listed on the project page
+    doc_date = Column(Date)  # parsed from the label ("July 3, 2023 Narrative")
+    page = Column(Integer, nullable=False)  # 1-based page the passage starts on
+    ordinal = Column(Integer, nullable=False)  # passage order within the document
+    text = Column(Text, nullable=False)
+    embedding = Column(Vector(768))  # bge-base-en-v1.5, like transcript_chunks
+    indexed_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class WikiPage(Base):
@@ -374,6 +443,134 @@ class Vote(Base):
     description = Column(Text)
     motion_result = Column(String)  # 'passed','failed','deferred'
     vote_breakdown = Column(JSON)  # {member: 'yes'|'no'|'abstain'|'absent'}
+    # NULL: the official record; 'recording': estimated from the transcript
+    # (councilhound.extraction.recording_votes) until the record is posted
+    source = Column(String)
+    start_seconds = Column(Numeric)
+    evidence = Column(Text)
+    # what the motion does, independent of whether it carried:
+    # approve|deny|defer|amend|procedural|other (councilhound.item_decisions).
+    # A carried motion to deny is a denial; read decisions from
+    # item_decisions, never from motion_result alone.
+    motion_direction = Column(String)
+
+
+# --- shared record model (design: Shared fixes behind the resident test
+# findings, 2026-12-12). Four derived tables every page, email and Ask tool
+# reads instead of re-deriving from strings. All four are rebuilt by
+# councilhound.shared_model.sync (nightly, and `cli shared-model`); none is
+# hand-edited, so a rebuild is always safe.
+
+class Membership(Base):
+    """One person's seat on one body in one role, with the span the record
+    shows them holding it. Built from the roster each agenda header names
+    (first and last agenda that lists them) and the config-pinned roster and
+    term schedule (bodies[].roster.static / terms.members), so members the
+    record never addresses by title (the County PC's two Thomases) are
+    still members. Vote casts resolve against the memberships in force on
+    the meeting date."""
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("person_entity_id", "body", "role"),)
+
+    id = Column(Integer, primary_key=True)
+    person_entity_id = Column(Integer, ForeignKey("entities.id", ondelete="CASCADE"),
+                              nullable=False, index=True)
+    body = Column(String, nullable=False)  # a councilhound.bodies key
+    role = Column(String, nullable=False)  # a bodies[].roster.roles key: 'mayor', 'supervisor', ...
+    district = Column(String)  # 'Sully'; NULL for at-large or undistricted seats
+    first_seen = Column(Date)  # first meeting date the record lists them (or config start)
+    last_seen = Column(Date)   # last meeting date the record lists them
+    term_ends = Column(Date)   # from bodies[].terms when pinned
+    current = Column(Boolean, nullable=False, default=False)  # on the body's latest roster
+    source = Column(String, nullable=False)  # 'agenda' | 'config' | 'agenda+config'
+
+
+class VoteCast(Base):
+    """One member's cast on one vote, keyed to the person, not to the
+    string the source wrote. raw_name keeps that string. person_entity_id
+    is NULL when the name matches no member, or matches two (a surname two
+    members share); `match` says which, so those land on a review list
+    instead of being counted for the wrong person or silently dropped."""
+    __tablename__ = "vote_casts"
+    __table_args__ = (UniqueConstraint("vote_id", "raw_name"),)
+
+    id = Column(Integer, primary_key=True)
+    vote_id = Column(Integer, ForeignKey("votes.id", ondelete="CASCADE"), nullable=False,
+                     index=True)
+    person_entity_id = Column(Integer, ForeignKey("entities.id", ondelete="SET NULL"),
+                              index=True)
+    raw_name = Column(Text, nullable=False)
+    cast = Column(String, nullable=False)  # yes|no|abstain|absent|recused|other
+    match = Column(String, nullable=False)  # full|surname|alias|ambiguous|unmatched
+
+
+class ItemDecision(Base):
+    """What one agenda item decided: one row per item, read by every page
+    instead of the first vote's motion_result. outcome is the body's
+    action (a carried motion to deny -> 'denied'); deciding_vote_id is the
+    motion that decided it (the last carried main motion, not a failed
+    amendment); kind sorts substantive items above ceremony."""
+    __tablename__ = "item_decisions"
+
+    id = Column(Integer, primary_key=True)
+    agenda_item_id = Column(Integer, ForeignKey("agenda_items.id", ondelete="CASCADE"),
+                            nullable=False, unique=True)
+    meeting_id = Column(Integer, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False,
+                        index=True)
+    # approved|denied|deferred|failed|withdrawn|heard|none
+    outcome = Column(String, nullable=False)
+    deciding_vote_id = Column(Integer, ForeignKey("votes.id", ondelete="SET NULL"))
+    direction = Column(String)  # the deciding motion's direction
+    # land_use|budget|ordinance|contract|appointment|ceremonial|procedural|other
+    kind = Column(String, nullable=False)
+    # 'official' (minutes/summary vote), 'recording' (estimated vote),
+    # 'agenda' (annotated agenda outcome text, no vote), 'none'
+    source = Column(String, nullable=False)
+    motions = Column(Integer, nullable=False, default=0)
+    meeting_date = Column(Date, nullable=False)  # the as-of date of the decision
+    rule = Column(Text)  # one line on how the outcome was read, for review
+
+
+class Project(Base):
+    """One development project, whatever the record calls it: the official
+    case or project records (a rezoning and its companion PCA/CDPA/FDP are
+    one project), the topic entities, the address and the applicant all
+    link here. status is the newest dated status from either source, with
+    both kept so a page can show them side by side when they disagree."""
+    __tablename__ = "projects"
+
+    id = Column(Integer, primary_key=True)
+    slug = Column(String, unique=True, nullable=False)  # the lead record's external_slug
+    name = Column(Text, nullable=False)
+    lead_city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="SET NULL"),
+                                  unique=True)
+    # status as the site states it, and where it came from
+    status = Column(String)
+    status_source = Column(String)  # 'official' | 'decision'
+    status_date = Column(Date)
+    official_status = Column(String)  # the lead record's own status, verbatim
+    official_status_date = Column(Date)  # when the record's status last changed, if known
+    decision_outcome = Column(String)  # the latest item_decisions.outcome on a linked item
+    decision_date = Column(Date)
+    decision_item_id = Column(Integer, ForeignKey("agenda_items.id", ondelete="SET NULL"))
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ProjectLink(Base):
+    """What belongs to a project. A case or project record belongs to one
+    project (city_project_id unique); an entity may sit under several (one
+    applicant, two projects). role: lead|companion for official records,
+    case|topic|address|applicant for entities."""
+    __tablename__ = "project_links"
+    __table_args__ = (UniqueConstraint("project_id", "entity_id", "city_project_id"),)
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False,
+                        index=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             unique=True)
+    entity_id = Column(Integer, ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    role = Column(String, nullable=False)
 
 
 class Extraction(Base):
