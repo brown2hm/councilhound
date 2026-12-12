@@ -38,7 +38,6 @@ from sqlalchemy.orm import Session
 
 from councilhound.cases import _SINGLE as CASE_NUMBER
 from councilhound.db.models import AgendaItem, ItemDecision, Meeting, Vote
-from councilhound.procedural import is_procedural_topic
 
 log = logging.getLogger(__name__)
 
@@ -147,10 +146,20 @@ _KINDS = (
 )
 
 
+# agenda furniture as an item kind. Narrower than procedural.py's topic-noise
+# list on purpose: that list also hides proclamations and appointments from
+# topic rankings, but as items those are 'ceremonial' and 'appointment'.
+_ITEM_PROCEDURAL = re.compile(
+    r"\b(personnel matters?|closed (?:session|meeting)|remote participation|"
+    r"electronic participation|(?:approval|adoption) of (?:the )?(?:minutes|agenda)|minutes|"
+    r"roll call|call to order|pledge of allegiance|adjournment|moment of silence|"
+    r"americans with disabilities act)\b", re.I)
+
+
 def _text_kind(text: str) -> str | None:
     if not text.strip():
         return None
-    if is_procedural_topic(text) or _PROCEDURAL.search(text):
+    if _ITEM_PROCEDURAL.search(text) or _PROCEDURAL.search(text):
         return "procedural"
     if CASE_NUMBER.search(text):
         return "land_use"
