@@ -2,30 +2,42 @@
 trigram-indexed) and agenda items filed under a matching tracked topic,
 merged newest first, plus pgvector semantic hits for paraphrases.
 Everything links back to the meeting and, where a timestamp
-exists, the video moment. No LLM involved — this endpoint stays unlimited."""
+exists, the video moment. Transcript passages carry who said them where the
+speaker was named with confidence, and official project records (the City's
+directory, the County's zoning cases) that match every word are listed
+beside the passages. No LLM involved — this endpoint stays unlimited."""
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from councilhound.db.models import AgendaItem, Entity, EntityAlias, EntityUpdate, Meeting, TranscriptChunk
+from councilhound.db.models import (
+    AgendaItem, Entity, EntityAlias, EntityUpdate, Meeting, MeetingSpeaker, TranscriptChunk,
+)
 from councilhound.embeddings.embed import embed_query
+from councilhound.extraction.speaker_names import public_speaker_join
 
 from app.db import db_session
 from app.links import clip_link
+from app.records import match_records, record_result
 
 router = APIRouter()
 
 KEYWORD_LIMIT = 20
 SEMANTIC_LIMIT = 8
 ENTITY_LIMIT = 6
+RECORD_LIMIT = 6
 # cosine distance beyond this reads as "not actually about that"
 SEMANTIC_MAX_DISTANCE = 0.55
 
 
-def _chunk_result(chunk: TranscriptChunk, meeting: Meeting, match: str) -> dict:
+def _chunk_result(chunk: TranscriptChunk, meeting: Meeting, match: str,
+                  speaker: str | None = None) -> dict:
     return {
         "kind": "transcript",
         "match": match,
+        # only a publicly named speaker (high confidence, one person);
+        # never the raw diarization label
+        "speaker": speaker,
         "meeting_id": meeting.id,
         "meeting_title": meeting.title,
         "body": meeting.body,
@@ -113,8 +125,9 @@ def search(
 
     # exact-phrase keyword hits, newest first
     kq = (
-        select(TranscriptChunk, Meeting)
+        select(TranscriptChunk, Meeting, MeetingSpeaker.name)
         .join(Meeting, TranscriptChunk.meeting_id == Meeting.id)
+        .outerjoin(MeetingSpeaker, public_speaker_join())
         .where(func.lower(TranscriptChunk.text).contains(needle, autoescape=True))
         .order_by(Meeting.meeting_date.desc(), TranscriptChunk.start_seconds)
         .limit(KEYWORD_LIMIT)
@@ -152,24 +165,31 @@ def search(
     if topics:
         for item, meeting, entity_id in session.execute(tq):
             keyword.append(_item_result(item, meeting, "topic", topics[entity_id]))
-    chunks = [_chunk_result(chunk, meeting, "keyword") for chunk, meeting in session.execute(kq)]
+    chunks = [_chunk_result(chunk, meeting, "keyword", speaker)
+              for chunk, meeting, speaker in session.execute(kq)]
     for res in sorted(keyword + chunks, key=lambda r: r["date"], reverse=True):
         add(res)
 
     # semantic hits for paraphrases the exact phrase misses
     vec = embed_query(q)
     sq = (
-        select(TranscriptChunk, Meeting,
+        select(TranscriptChunk, Meeting, MeetingSpeaker.name,
                TranscriptChunk.embedding.cosine_distance(vec).label("d"))
         .join(Meeting, TranscriptChunk.meeting_id == Meeting.id)
+        .outerjoin(MeetingSpeaker, public_speaker_join())
         .where(TranscriptChunk.embedding.isnot(None))
         .order_by("d")
         .limit(SEMANTIC_LIMIT)
     )
     if body:
         sq = sq.where(Meeting.body == body)
-    for chunk, meeting, dist in session.execute(sq):
+    for chunk, meeting, speaker, dist in session.execute(sq):
         if float(dist) <= SEMANTIC_MAX_DISTANCE:
-            add(_chunk_result(chunk, meeting, "semantic"))
+            add(_chunk_result(chunk, meeting, "semantic", speaker))
 
-    return {"query": q, "entities": entities, "results": results}
+    # official records: a case filed with the County but not yet heard is
+    # on the map and nowhere in the meeting record (no body filter: a
+    # record belongs to no one body)
+    records = [record_result(cp, e) for cp, e in match_records(session, q, RECORD_LIMIT)]
+
+    return {"query": q, "entities": entities, "records": records, "results": results}
