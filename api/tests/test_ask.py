@@ -259,6 +259,7 @@ def test_member_routes_carry_the_term(client, db):
     assert read["term"]["on_ballot"] is None  # decided; the note says how
     listing = {m["slug"]: m for m in client.get("/members/").json()}
     assert "Reelected" in listing["stacy-hall"]["term"]["note"]
+    assert listing["stacy-hall"]["term"]["seat_note"].startswith("Reelected")
 
 
 # ---------------------------------------------------------------- across bodies
