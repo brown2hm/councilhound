@@ -135,3 +135,59 @@ def test_hyphenated_last_name_matches_its_tail():
     assert _cast_for({"Chandler": "no"}, keys) == "no"
     assert _cast_for({"Hardy-Chandler": "yes"}, keys) == "yes"
     assert _cast_for({"Hardy": "yes"}, keys) is None
+
+
+def test_breakdown_name_forms_all_find_the_member():
+    """County breakdowns key members by full name with initials (recording
+    estimates, Planning Commission roll calls) or by a two-word surname
+    (Board summaries); the City's minutes by last name. All count."""
+    from app.routers.members import _cast_for, _cast_keys
+    pne = _cast_keys("Phillip Niedzielski-Eichner")
+    assert _cast_for({"Phillip A. Niedzielski-Eichner": "yes"}, pne) == "yes"
+    assert _cast_for({"Niedzielski-Eichner": "no"}, pne) == "no"
+    rsh = _cast_keys("Rachna Sizemore Heizer")
+    assert _cast_for({"Sizemore Heizer": "absent"}, rsh) == "absent"
+    assert _cast_for({"Rachna Sizemore Heizer": "yes"}, rsh) == "yes"
+    jb = _cast_keys("James Bierman Jr")
+    assert _cast_for({"James N. Bierman, Jr.": "yes"}, jb) == "yes"
+    assert _cast_for({"Bierman": "no"}, jb) == "no"
+    assert _cast_for({"Paul D. Thomas": "yes"}, _cast_keys("James Thomas")) is None
+
+
+def test_shared_surname_counts_for_neither():
+    from councilhound.people import name_keys, vote_cast_by
+    keys = name_keys("Paul D. Thomas", ambiguous={"thomas"})
+    assert "thomas" not in keys and "paul thomas" in keys
+    assert vote_cast_by({"Thomas": "no"}, "James Thomas", ambiguous={"thomas"}) is None
+    assert vote_cast_by({"James Thomas": "no"}, "James Thomas", ambiguous={"thomas"}) == "no"
+
+
+def test_estimated_votes_count_and_are_marked(client, db):
+    """Votes estimated from a recording (full-name keys) count toward the
+    roster numbers, apart from official ones, and the record status says
+    the official record stops before them."""
+    _seed_members(db)
+    later = Meeting(granicus_clip_id="301", granicus_view_id="13", body="city_council",
+                    meeting_type="council_regular", meeting_date=datetime.date(2026, 7, 1),
+                    title="City Council Meeting", status="extracted")
+    db.add(later)
+    db.flush()
+    db.add(Vote(meeting_id=later.id, description="Approve the trail", motion_result="passed",
+                source="recording",
+                vote_breakdown={"Catherine S. Read": "yes", "Stacy R. Hall": "no"}))
+    db.commit()
+
+    members = {m["slug"]: m for m in client.get("/members/").json()}
+    read, hall = members["catherine-read"], members["stacy-hall"]
+    assert read["votes_cast"] == 3 and read["votes_estimated"] == 1
+    assert read["last_vote"] == "2026-07-01" and read["last_vote_estimated"] is True
+    assert hall["votes_cast"] == 2 and hall["last_no"]["estimated"] is True
+
+    detail = client.get("/members/stacy-hall").json()
+    assert detail["record"]["votes"] == 2 and detail["record"]["estimated"] == 1
+    status = detail["record"]["status"]
+    assert status["official_through"] == "2026-06-01"
+    assert status["estimated_meetings"] == 1 and status["estimated_through"] == "2026-07-01"
+
+    council = next(s for s in client.get("/members/record-status").json() if s["body"] == "city_council")
+    assert council == status

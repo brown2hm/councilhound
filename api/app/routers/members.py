@@ -22,8 +22,8 @@ from councilhound.db.models import (
 from councilhound.bodies import REGISTRY
 from councilhound.config import LOCAL_TZ
 from councilhound.entities import resolve_entity
-from councilhound.people import last_name
-from councilhound.seed import parse_roster
+from councilhound.people import breakdown_key, last_name, name_keys  # noqa: F401 (ask_tools)
+from councilhound.seed import parse_roster, shared_surnames
 
 from app.db import db_session
 from app.links import clip_link
@@ -38,6 +38,10 @@ router = APIRouter()
 _TITLE_ROLES = [(prefix, title) for prefix, title, _body in REGISTRY.title_roles()]
 _ROLE_ORDER = REGISTRY.role_order()
 _ROLE_BODY = {title: body for _prefix, title, body in REGISTRY.title_roles()}
+# Surnames two pinned members of one body share ("Thomas" on the County
+# Planning Commission): a bare "Thomas" in a breakdown could be either, so
+# it counts for neither; full names still match.
+_AMBIGUOUS = frozenset(s for b in REGISTRY.bodies.values() for s in shared_surnames(b))
 
 # Kinds of item a vote can be about, from the agenda title and the motion
 # text as filed. Order matters: the first match wins.
@@ -76,6 +80,21 @@ def _roster(session: Session) -> dict[int, dict]:
                 m = members.setdefault(entity.id, {"entity": entity, "roles": set()})
                 m["roles"].add(role)
                 break
+    # Members pinned in the config (bodies[].roster.static) are on the
+    # roster even without a title alias: the County Planning Commission's
+    # two Thomases get no "Commissioner Thomas" because they share it.
+    for body in REGISTRY.bodies.values():
+        if body.roster is None:
+            continue
+        for pinned in body.roster.static:
+            role = body.roster.roles.get(pinned.role)
+            entity = resolve_entity(session, "person", pinned.name, create=False)
+            if role is None or entity is None or entity.entity_type != "person":
+                continue
+            m = members.setdefault(entity.id, {"entity": entity, "roles": set()})
+            m["roles"].add(role.title)
+            m["roles"].update(body.roster.roles[o].title for o in role.also
+                              if o in body.roster.roles)
     return members
 
 
@@ -121,21 +140,29 @@ def _sorted_roles(roles: set) -> list[str]:
 
 
 def _cast_keys(name: str) -> set[str]:
-    """Breakdown keys that count as this member: the last name, and for a
-    hyphenated one its final part too (minutes write "Chandler" for
-    Hardy-Chandler)."""
-    last = last_name(name).lower()
-    keys = {last}
-    if "-" in last:
-        keys.add(last.rsplit("-", 1)[-1])
-    return keys
+    """Breakdown keys that count as this member, normalized: the full name
+    (recording estimates and Planning Commission roll calls write "Phillip
+    A. Niedzielski-Eichner"), the last or two-word surname the minutes use
+    ("Sizemore Heizer"), and the final part of a hyphenated one (minutes
+    write "Chandler" for Hardy-Chandler)."""
+    return name_keys(name, _AMBIGUOUS)
 
 
 def _cast_for(breakdown: dict | None, keys: set[str]) -> str | None:
     for member_name, cast in (breakdown or {}).items():
-        if member_name.lower() in keys:
+        if breakdown_key(member_name) in keys:
             return cast
     return None
+
+
+def _role_bodies(roles) -> set[str]:
+    return {_ROLE_BODY[r] for r in roles if r in _ROLE_BODY}
+
+
+def _votes_here(member_bodies: set[str], meeting_body: str) -> bool:
+    """A member's votes count only at meetings of a body they sit on, so a
+    surname shared across bodies is not credited to the wrong person."""
+    return not member_bodies or meeting_body in member_bodies
 
 
 def _tally(breakdown: dict | None) -> dict[str, int]:
@@ -154,60 +181,152 @@ def _in_minority(cast: str | None, result: str | None) -> bool:
     return (cast == "no" and result == "passed") or (cast == "yes" and result == "failed")
 
 
+class _Matcher:
+    """Breakdown key -> the roster members it names at a body's meeting.
+    A surname two members of one body share (a former and a current
+    councilmember) counts for both, as it always has; pinned ambiguous
+    surnames count for neither (see _AMBIGUOUS)."""
+
+    def __init__(self, members: dict[int, dict]):
+        self.by_key: dict[str, set[int]] = defaultdict(set)
+        self.bodies: dict[int, set[str]] = {}
+        for eid, m in members.items():
+            self.bodies[eid] = _role_bodies(m["roles"])
+            for key in _cast_keys(m["entity"].name):
+                self.by_key[key].add(eid)
+        self._cache: dict[tuple[str, str], set[int]] = {}
+
+    def who(self, member_name: str, body: str) -> set[int]:
+        hit = self._cache.get((member_name, body))
+        if hit is None:
+            hit = {eid for eid in self.by_key.get(breakdown_key(member_name), ())
+                   if _votes_here(self.bodies[eid], body)}
+            self._cache[(member_name, body)] = hit
+        return hit
+
+
 @router.get("/")
 def list_members(session: Session = Depends(db_session)):
     """The roster with each member's record: how many votes, the yes/no/
     absent split, the share cast on the winning side, and the last no vote
     — enough for the /members table to show how a member votes, not just
-    how often."""
+    how often. Votes estimated from a recording count, and are counted
+    apart (votes_estimated) so the page can say so."""
     members = _roster(session)
-    counts: dict[str, int] = defaultdict(int)
-    stats: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    decided: dict[str, int] = defaultdict(int)
-    with_outcome: dict[str, int] = defaultdict(int)
-    last_vote: dict[str, str] = {}
-    last_no: dict[str, dict] = {}
+    match = _Matcher(members)
+    counts: dict[int, int] = defaultdict(int)
+    estimated: dict[int, int] = defaultdict(int)
+    stats: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    decided: dict[int, int] = defaultdict(int)
+    with_outcome: dict[int, int] = defaultdict(int)
+    last_vote: dict[int, tuple[str, bool]] = {}
+    last_no: dict[int, dict] = {}
     for vote, meeting, item in _vote_rows(session):  # newest first
+        is_estimate = vote.source == "recording"
+        seen: set[int] = set()
         for member_name, cast in (vote.vote_breakdown or {}).items():
-            key = member_name.lower()
-            counts[key] += 1
-            stats[key][cast] += 1
-            last_vote.setdefault(key, meeting.meeting_date.isoformat())
-            if cast in ("yes", "no") and vote.motion_result in ("passed", "failed"):
-                decided[key] += 1
-                if (cast == "yes") == (vote.motion_result == "passed"):
-                    with_outcome[key] += 1
-            if cast == "no" and key not in last_no:
-                last_no[key] = {
-                    "date": meeting.meeting_date.isoformat(),
-                    "meeting_id": meeting.id,
-                    "item_label": item.label if item else None,
-                    "subject": vote.description or (item.title if item else None),
-                    "motion_result": vote.motion_result,
-                }
+            for eid in match.who(member_name, meeting.body) - seen:
+                seen.add(eid)
+                counts[eid] += 1
+                estimated[eid] += is_estimate
+                stats[eid][cast] += 1
+                last_vote.setdefault(eid, (meeting.meeting_date.isoformat(), is_estimate))
+                if cast in ("yes", "no") and vote.motion_result in ("passed", "failed"):
+                    decided[eid] += 1
+                    if (cast == "yes") == (vote.motion_result == "passed"):
+                        with_outcome[eid] += 1
+                if cast == "no" and eid not in last_no:
+                    last_no[eid] = {
+                        "date": meeting.meeting_date.isoformat(),
+                        "meeting_id": meeting.id,
+                        "item_label": item.label if item else None,
+                        "subject": vote.description or (item.title if item else None),
+                        "motion_result": vote.motion_result,
+                        "estimated": is_estimate,
+                    }
 
     current = _current_slugs(session)
     out = []
-    for m in members.values():
+    for eid, m in members.items():
         e, roles = m["entity"], _sorted_roles(m["roles"])
-        key = last_name(e.name).lower()
+        last = last_vote.get(eid)
         out.append({
             "slug": e.canonical_slug,
             "name": e.name,
             "roles": roles,
             "is_current": e.canonical_slug in current,
-            "votes_cast": counts.get(key, 0),
-            "last_vote": last_vote.get(key),
-            "vote_stats": dict(stats.get(key, {})),
-            "with_outcome_pct": (round(100 * with_outcome[key] / decided[key])
-                                 if decided.get(key) else None),
-            "last_no": last_no.get(key),
+            "votes_cast": counts.get(eid, 0),
+            "votes_estimated": estimated.get(eid, 0),
+            "last_vote": last[0] if last else None,
+            "last_vote_estimated": bool(last and last[1]),
+            "vote_stats": dict(stats.get(eid, {})),
+            "with_outcome_pct": (round(100 * with_outcome[eid] / decided[eid])
+                                 if decided.get(eid) else None),
+            "last_no": last_no.get(eid),
             "term": term_for(_body_for(roles, Counter()), e.name),
         })
     out.sort(key=lambda r: (not r["is_current"],
                             _ROLE_ORDER.get(r["roles"][0], 9) if r["roles"] else 9,
                             -r["votes_cast"], r["name"]))
     return out
+
+
+def _record_status(session: Session) -> list[dict]:
+    """How current each body's vote record is: the newest meeting with an
+    official record, the meetings since whose votes are only estimated from
+    the recording, and the regular meetings since with no votes at all
+    (minutes not yet posted or read). The County Board's summaries run
+    months behind, so the members page says so instead of letting the
+    numbers look complete."""
+    today = datetime.datetime.now(LOCAL_TZ).date()
+    rows = session.execute(
+        select(Meeting.body, Meeting.id, Meeting.meeting_date, Vote.source)
+        .join(Vote, Vote.meeting_id == Meeting.id)
+    ).all()
+    official: dict[str, datetime.date] = {}
+    latest: dict[str, datetime.date] = {}
+    estimated_meetings: dict[str, dict[int, datetime.date]] = defaultdict(dict)
+    voted: set[int] = set()
+    for body, mid, date, source in rows:
+        voted.add(mid)
+        latest[body] = max(latest.get(body, date), date)
+        if source == "recording":
+            estimated_meetings[body][mid] = date
+        else:
+            official[body] = max(official.get(body, date), date)
+
+    out = []
+    for body in REGISTRY.bodies.values():
+        if body.roster is None:
+            continue
+        through = official.get(body.key)
+        since = {mid: d for mid, d in estimated_meetings[body.key].items()
+                 if through is None or d > through}
+        last = latest.get(body.key)
+        unrecorded = session.execute(
+            select(Meeting.id, Meeting.meeting_date)
+            .where(Meeting.body == body.key,
+                   Meeting.meeting_type == body.default_meeting_type,
+                   Meeting.meeting_date < today,
+                   *([Meeting.meeting_date > last] if last else []))
+            .order_by(Meeting.meeting_date.desc())
+        ).all()
+        unrecorded = [(mid, d) for mid, d in unrecorded if mid not in voted]
+        out.append({
+            "body": body.key,
+            "label": body.label,
+            "official_through": through.isoformat() if through else None,
+            "estimated_meetings": len(since),
+            "estimated_through": max(since.values()).isoformat() if since else None,
+            "unrecorded_meetings": len(unrecorded),
+            "unrecorded_latest": unrecorded[0][1].isoformat() if unrecorded else None,
+        })
+    return out
+
+
+@router.get("/record-status")
+def record_status(session: Session = Depends(db_session)):
+    return _record_status(session)
 
 
 def _topics_by_item(session: Session, item_ids: set[int]) -> dict[int, list[dict]]:
@@ -286,8 +405,11 @@ def get_member(slug: str, session: Session = Depends(db_session)):
 
     # ---- this member's votes, with the whole body's tally on each ----
     rows = _vote_rows(session)
+    my_bodies = _role_bodies(roles)
     mine: list[tuple] = []
     for vote, meeting, item in rows:
+        if not _votes_here(my_bodies, meeting.body):
+            continue
         cast = _cast_for(vote.vote_breakdown, keys)
         if cast is not None:
             mine.append((vote, meeting, item, cast))
@@ -302,8 +424,10 @@ def get_member(slug: str, session: Session = Depends(db_session)):
     close_total = close_lost = lone_no = 0
     decided = with_outcome = 0
     contested_count = 0
+    estimated = 0
     for vote, meeting, item, cast in mine:
         stats[cast] += 1
+        estimated += vote.source == "recording"
         vote_bodies[meeting.body] += 1
         tally = _tally(vote.vote_breakdown)
         contested = tally.get("no", 0) > 0
@@ -476,6 +600,8 @@ def get_member(slug: str, session: Session = Depends(db_session)):
             "last_vote": votes[0]["date"] if votes else None,
             "with_outcome_pct": round(100 * with_outcome / decided) if decided else None,
             "contested": contested_count,
+            "estimated": estimated,
+            "status": next((st for st in _record_status(session) if st["body"] == body), None),
             "minority": {"total": minority_no + minority_yes,
                          "no_on_passed": minority_no, "yes_on_failed": minority_yes},
             "close_votes": {"total": close_total, "lost": close_lost},
