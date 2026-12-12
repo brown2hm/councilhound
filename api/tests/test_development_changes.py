@@ -115,16 +115,17 @@ def test_standing_projects_list_active_public_projects_by_stage(db, monkeypatch)
     assert items[0]["change_kind"] == "standing" and items[0]["date"] == ""
 
 
-def test_companion_cases_make_one_entry(client, db, monkeypatch):
+def test_companion_cases_make_one_entry(client, db):
     """The County files one development as several cases (PCA + CDPA + FDPA,
-    or RZ + FDP with a PCA that deletes land from an older rezoning): the
-    feed shows them as one entry under the lead case, with every case's
+    or RZ + FDP with a PCA that deletes land from an older rezoning). The
+    companion rule links them to one project record (shared record model);
+    the feed shows each project once under its lead case, with every case's
     changes in its history. A different applicant on the same case number
     core, or a far-off filing by the same applicant, stays apart."""
-    from app import project_feed
+    from councilhound.case_groups import grouper
     from councilhound.db.models import ProjectPageSnapshot
+    from councilhound.project_records import sync_project_records
 
-    monkeypatch.setitem(project_feed.JURISDICTION.projects.params, "group_companions", True)
     today = datetime.now(timezone.utc).date()
 
     def case(slug, applicant, lat, lng, status_date, description="A mixed-use building with homes"):
@@ -156,6 +157,13 @@ def test_companion_cases_make_one_entry(client, db, monkeypatch):
     _change(db, far, 0, "f1", event_date=today - timedelta(days=7), kind="status", headline="Approved")
     db.commit()
 
+    # before the shared model is built, every case is its own entry
+    assert len(client.get("/development/changes?days=30").json()["changes"]) == 6
+
+    result = sync_project_records(db, grouper(db))
+    db.commit()
+    assert result["projects"] == 4 and result["grouped"] == 2
+
     items = client.get("/development/changes?days=30").json()["changes"]
     assert [(i["slug"], [c["slug"] for c in i["companions"]]) for i in items] == [
         ("fdpa-2011-pr-011-04-02", []),
@@ -172,29 +180,3 @@ def test_companion_cases_make_one_entry(client, db, monkeypatch):
     assert items[0]["case"] is None and items[0]["history"] == []
     # the rezoning leads its group though the PCA moved last
     assert items[2]["name"] == "RZ-2024-SP-00011" and items[2]["case"] == "PCA-79-C-054"
-
-
-def test_companion_grouping_is_off_without_the_flag(client, db, monkeypatch):
-    from app import project_feed
-
-    monkeypatch.delitem(project_feed.JURISDICTION.projects.params, "group_companions", raising=False)
-    for slug in ("rz-2025-dr-00021", "fdp-2025-dr-00021"):
-        p = _project(db, slug, applicant="Sekas Homes, Ltd.", lat=38.95, lng=-77.27)
-        _change(db, p, 0, slug)
-    db.commit()
-    items = client.get("/development/changes?days=30").json()["changes"]
-    assert len(items) == 2 and all(i["companions"] == [] and i["case"] is None for i in items)
-
-
-def test_same_applicant_ignores_corporate_words_and_numerals():
-    from app.case_groups import case_core, same_applicant
-
-    assert same_applicant("TPC Freedom I LC", "TPC Freedom II LC")
-    assert same_applicant("K. Hovnanian at Lincoln Park II, LLC", "K. Hovnanian at Lincoln Park, LLC")
-    assert same_applicant("The Board of Supervisors of Fairfax County",
-                          "INOVA Health Care Services and The Board of Supervisors of Fairfax County, Virginia")
-    assert not same_applicant("Kingstowne M&N LP and Federal Realty Partners LP", "BP Kingstowne Office Building T LLC")
-    assert not same_applicant(None, "Pulte Home Company, LLC")
-    assert case_core("fdpa-2011-pr-011-03-002") == "2011-pr-011"
-    assert case_core("pca-75-2-016-05") == "75-2-016"
-    assert case_core("x") is None

@@ -50,6 +50,17 @@ log = logging.getLogger(__name__)
 GROUPERS: dict[str, Callable[[Session], Mapping[int, int]]] = {}
 
 
+def _county_cases(session: Session) -> Mapping[int, int]:
+    from councilhound.case_groups import grouper
+
+    return grouper(session)
+
+
+# the County files one development as several zoning cases (RZ + FDP,
+# PCA + CDPA + FDPA, land-deleting PCAs): councilhound.case_groups
+GROUPERS["fairfax_county_va"] = _county_cases
+
+
 def sync(session: Session, apply: bool = True,
          groups: Mapping[int, int] | None = None) -> dict:
     """Rebuild all four tables in one transaction. With apply=False the

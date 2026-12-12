@@ -10,9 +10,8 @@ and 8) and a status set at a meeting reaches the project (finding 5).
 Grouping. `sync_project_records(session, groups)` takes the grouping as a
 mapping {city_projects.id: lead city_projects.id}; records not in it lead
 their own project. The County's companion-case rule (applicant + case-number
-core, or proximity + shared date/description; branch claude/project-thread-07d0qe,
-case_groups.group_cases) is meant to supply it; until then each record is
-its own project.
+core, or proximity + shared date/description; councilhound.case_groups)
+supplies it through shared_model.GROUPERS.
 
 Links. Each record's own entity (role 'case' for a case-number entity,
 else 'topic'); every case number written in the record's name, requests or

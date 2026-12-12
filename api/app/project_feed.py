@@ -15,7 +15,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from councilhound.config import JURISDICTION
-from councilhound.db.models import CityProject, Entity, ProjectChange, ProjectPageSnapshot
+from councilhound.db.models import (
+    CityProject, Entity, Project, ProjectChange, ProjectLink, ProjectPageSnapshot,
+)
 
 PRIVATE_STEPS = ["Pre-application", "Under review", "Approved", "Under construction"]
 CITY_STEPS = ["Planning & design", "Contract", "Construction", "Complete"]
@@ -177,21 +179,33 @@ def key_numbers(row: CityProject, text: str) -> list[dict]:
 
 
 def _case_groups(session: Session) -> tuple[dict[int, int], dict[int, list[CityProject]]]:
-    """({project id: lead project id}, {lead id: its cases, lead first}) when
-    the jurisdiction groups companion cases (the County's zoning bundles,
-    app.case_groups); both empty otherwise."""
-    if not JURISDICTION.projects.params.get("group_companions"):
-        return {}, {}
-    from app.case_groups import group_cases, lead_rank
+    """({city project id: lead city project id}, {lead id: its records, lead
+    first}) from the shared record model's project links: companion cases
+    (the County's RZ + FDP, PCA + CDPA + FDPA bundles) share one project.
+    Records with no link, or a project of one, are left out."""
+    from councilhound.case_groups import lead_rank
 
-    rows = [r for r in session.scalars(select(CityProject)) if project_kind(r) == "private"]
-    snaps = {s.city_project_id: s for s in session.scalars(select(ProjectPageSnapshot))}
-    lead_of = group_cases(rows, snaps)
+    links = session.execute(
+        select(ProjectLink.city_project_id, Project.lead_city_project_id)
+        .join(Project, Project.id == ProjectLink.project_id)
+        .where(ProjectLink.city_project_id.isnot(None), ProjectLink.role.in_(("lead", "companion")),
+               Project.lead_city_project_id.isnot(None))
+    ).all()
+    by_lead: dict[int, list[int]] = {}
+    for cp_id, lead_id in links:
+        by_lead.setdefault(lead_id, []).append(cp_id)
+    by_lead = {lead: ids for lead, ids in by_lead.items() if len(ids) > 1}
+    if not by_lead:
+        return {}, {}
+    rows = {r.id: r for r in session.scalars(
+        select(CityProject).where(CityProject.id.in_([i for ids in by_lead.values() for i in ids])))}
+    lead_of: dict[int, int] = {}
     groups: dict[int, list[CityProject]] = {}
-    for r in rows:
-        groups.setdefault(lead_of[r.id], []).append(r)
-    for members in groups.values():
-        members.sort(key=lead_rank)
+    for lead, ids in by_lead.items():
+        members = sorted((rows[i] for i in ids if i in rows), key=lambda r: (r.id != lead, lead_rank(r)))
+        groups[lead] = members
+        for r in members:
+            lead_of[r.id] = lead
     return lead_of, groups
 
 
@@ -228,7 +242,7 @@ def recent_changes(session: Session, days: int = 90, kind: str = "all",
         .outerjoin(Entity, CityProject.entity_id == Entity.id)
     ).all()
     # companion cases (one development filed as RZ + FDP, or PCA + CDPA +
-    # FDPA) make one entry, under the lead case
+    # FDPA) make one entry, under the project's lead case
     lead_of, groups = _case_groups(session)
     projects_by_id = {p.id: p for _, p, _ in rows}
     entity_slugs = {p.id: s for _, p, s in rows}

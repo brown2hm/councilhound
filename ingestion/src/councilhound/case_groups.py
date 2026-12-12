@@ -18,13 +18,19 @@ hold (no model calls, no extra columns):
 numerals dropped, so "TPC Freedom I LC" and "TPC Freedom II LC" match, and
 "K. Hovnanian at Lincoln Park II, LLC" matches its sister company.
 
-Turned on per jurisdiction by projects.params.group_companions (the
-County); the City's directory has one record per project already.
+The rule feeds the shared record model: `grouper(session)` is registered
+as shared_model.GROUPERS["fairfax_county_va"], so each nightly rebuild
+links a bundle's cases to one `projects` row (project_links role lead or
+companion). Pages, counts and the map feed read those links. The City's
+directory has one record per project already and registers no grouper.
 """
 from __future__ import annotations
 
 import math
 import re
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from councilhound.db.models import CityProject, ProjectPageSnapshot
 
@@ -147,3 +153,17 @@ def group_cases(rows: list[CityProject], snapshots: dict[int, ProjectPageSnapsho
         for r in group:
             lead_of[r.id] = lead.id
     return lead_of
+
+
+def grouper(session: Session) -> dict[int, int]:
+    """{city_projects.id: lead id} for every zoning case that has
+    companions, for shared_model.sync. Public projects (the County's road
+    and building layers) are never grouped."""
+    from councilhound.config import JURISDICTION
+    from councilhound.scraper.arcgis_projects import public_prefixes
+
+    public = tuple(public_prefixes(JURISDICTION.projects.params))
+    rows = [r for r in session.scalars(select(CityProject))
+            if not (public and (r.external_slug or "").startswith(public))]
+    snaps = {s.city_project_id: s for s in session.scalars(select(ProjectPageSnapshot))}
+    return {cp_id: lead for cp_id, lead in group_cases(rows, snaps).items() if cp_id != lead}

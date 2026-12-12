@@ -238,10 +238,6 @@ projects:
       OR (RECORD_STATUS IN ('Approved','Board Approved','Denied','Withdrawn')
       AND RECORD_STATUS_DATE >= CURRENT_TIMESTAMP - INTERVAL '365' DAY AND RECORD_STATUS_DATE <= CURRENT_TIMESTAMP))
     order_by: RECORD_STATUS_DATE DESC
-    # one development is often filed as several cases (RZ + FDP, PCA + CDPA +
-    # FDPA, plus PCAs that delete land): the map feed shows them as one
-    # entry under the lead case (api/app/case_groups.py)
-    group_companions: true
     fields:
       external_slug: RECORDID
       name: RECORDID             # the case number is how meetings name it, so it links to the extracted topic
