@@ -248,10 +248,18 @@ function DetailSection({ title, children }: { title: string; children: React.Rea
   );
 }
 
-// the applicant, short: "Glorious Child Care LLC", not the co-applicants
+// the applicant, short: "Glorious Child Care LLC", not the co-applicants or
+// the a/k/a ("T5 Properties (GA), LLC a/k/a T5 Properties, LLC" reads
+// "T5 Properties, LLC")
 const applicantOf = (c: ProjectChangeItem) => {
   const a = c.applicant;
-  return a ? a.split(/\s+and\s+|;/)[0].replace(/\s*\(.*?\)\s*/g, " ").trim() : null;
+  if (!a) return null;
+  return a
+    .split(/\s+and\s+|;|\s+a\/k\/a\s+/i)[0]
+    .replace(/\s*\(.*?\)/g, "")
+    .replace(/\s+,/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 };
 
 /** The selected project, opened up: everything the record holds about it. */

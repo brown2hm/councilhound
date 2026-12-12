@@ -162,14 +162,14 @@ function Discussion({ item, meetingId }: { item: AgendaItemInfo; meetingId: stri
       {timed && <>Discussed for {duration(d.seconds)}</>}
       {d.named.length > 0 && (
         <>
-          {timed ? " · also names " : d.exact ? "Names " : "Until the next chapter, names "}
+          {timed ? " · also names " : d.exact ? "Names " : "From here to the next timestamped item, the recording names "}
           {d.named.map((n, i) => (
             <span key={n.slug}>
               {i > 0 && ", "}
               <Link href={`/topics/${n.slug}`} className="font-semibold text-body underline-offset-2 hover:underline">
                 {n.name}
               </Link>
-              {n.count > 1 && <span className="tabular-nums"> ×{n.count}</span>}
+              {n.count > 1 && <span className="tabular-nums"> ({n.count} mentions)</span>}
             </span>
           ))}
         </>
@@ -248,7 +248,7 @@ function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: str
             watch {timestamp(item.start_seconds)}
           </a>
         ) : (
-          <span className="text-muted-soft">not chaptered</span>
+          <span className="text-muted-soft">no timestamp</span>
         )}
       </span>
     </li>
@@ -533,7 +533,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
                     </li>
                   ))}
                   {chapters.length < items.length && (
-                    <li className="text-[12px] text-white/55">Other items are not chaptered in the recording.</li>
+                    <li className="text-[12px] text-white/55">Other items have no timestamp in the recording.</li>
                   )}
                 </ul>
               )}
