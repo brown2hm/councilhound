@@ -263,3 +263,35 @@ def test_memberships_from_agenda_headers(db_session):
     stehle = rows[("member", "Jon Stehle Jr")]
     assert stehle.current is False and stehle.last_seen == D(2026, 6, 9)
     assert rows[("mayor", "Catherine Read")].current is True
+
+
+def test_former_member_keeps_a_closed_seat(db_session):
+    """A commissioner replaced in August is still named in minutes that post
+    months later: roster.former seeds the person (no district alias) and
+    gives a seat that ends on served_until."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import yaml
+
+    from councilhound.bodies import _body_from_config
+    from councilhound.db.models import EntityAlias
+    from councilhound.jurisdiction import BodyConfig
+    from councilhound.memberships import build_memberships
+    from councilhound.seed import seed_former_members
+
+    data = yaml.safe_load((Path(__file__).resolve().parents[1] / "jurisdictions"
+                           / "fairfax_county_va.yaml").read_text())
+    pc = _body_from_config(BodyConfig(**next(b for b in data["bodies"]
+                                             if b["key"] == "planning_commission")))
+    s = db_session
+    assert seed_former_members(s, pc) == 1
+    s.flush()
+    carter = s.query(Entity).filter_by(entity_type="person", name="John Carter").one()
+    aliases = {a.alias for a in s.query(EntityAlias).filter_by(entity_id=carter.id)}
+    assert "Commissioner Carter" in aliases
+    assert not any("District" in a for a in aliases)
+
+    build_memberships(s, SimpleNamespace(bodies={"planning_commission": pc}))
+    seat = s.query(Membership).filter_by(person_entity_id=carter.id).one()
+    assert (seat.current, seat.last_seen, seat.district) == (False, D(2026, 7, 31), "Hunter Mill")

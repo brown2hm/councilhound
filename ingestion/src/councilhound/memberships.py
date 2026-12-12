@@ -9,7 +9,8 @@ Two sources, merged per (person, body, role):
            with districts) and the term schedule (bodies[].terms.members,
            with term ends). Pinned members are members even when no agenda
            names them, as on the County Planning Commission, whose agendas
-           carry no roster at all.
+           carry no roster at all. Former members (roster.former) get a
+           seat that is not current and ends on their served_until date.
 
 A body whose parser is `static` gets config rows only: its "roster" on every
 agenda is the pinned list, which says nothing about dates.
@@ -121,6 +122,16 @@ def build_memberships(session: Session, registry: Registry = REGISTRY) -> dict:
             s.district = member.district
             if body.roster.parser == "static":
                 s.current = True
+        # members who have left: a closed seat ending on their last meeting
+        for member in body.roster.former:
+            pid = _person(session, member.name, cache)
+            if pid is None:
+                unresolved.add(member.name)
+                continue
+            s = seat(pid, body.key, member.role)
+            s.sources.add("config")
+            s.district = s.district or member.district
+            s.see(member.served_until)
         # districts and term ends reach agenda-seen seats too, by name
         districts = {_person(session, m.name, cache): m.district
                      for m in body.roster.static if m.district}

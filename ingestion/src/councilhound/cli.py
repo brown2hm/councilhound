@@ -980,7 +980,7 @@ def _record_votes(session) -> None:
     try:
         found = minutes_index.sync(session)
         click.echo(f"summaries:    {found}")
-        if found.get("summaries"):
+        if found.get("summaries") or found.get("replaced"):
             _run_stage("structure", "restructure:", lambda: structure_pending(session))
     except Exception:
         session.rollback()

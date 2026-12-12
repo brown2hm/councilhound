@@ -116,11 +116,17 @@ bodies:
       schedule_url: https://www.fairfaxcounty.gov/boardofsupervisors/%Y-board-meetings
       schedule_title: Board of Supervisors Meeting
     # the Clerk's "Final Summary" of each meeting: motions, movers, tallies
-    # and who was absent or voted no. Posted months late (newest on
-    # 2026-12-12: July 14); it replaces votes estimated from the recording.
+    # and who was absent or voted no; it replaces votes estimated from the
+    # recording. It posts on the meeting's own page about three weeks after
+    # the meeting (on 2026-12-12 every 2026 meeting through Nov 17 had one)
+    # and only later, and not always, on the summaries index (newest there
+    # July 14; Apr 28 never copied).
     minutes_index:
-      url: https://www.fairfaxcounty.gov/boardofsupervisors/board-meeting-summaries
-      link: 'meeting-materials/\d{4}/(?P<m>\d{2})-(?P<d>\d{2})-(?P<y>\d{2})[^/]*summary[^/]*\.pdf$'
+      - url: https://www.fairfaxcounty.gov/boardofsupervisors/board-meeting-summaries
+        page_template: https://www.fairfaxcounty.gov/boardofsupervisors/{mon}-{dd}-{yyyy}-meeting
+        # "07-14-26 Final Summary.pdf", "NEW-09-15-26 Final Summary.pdf",
+        # "04-28-26_FINAL-Summary_(Accessibility-Done).pdf"; not a committee's
+        link: '/(?:new-)?(?P<m>\d{2})-(?P<d>\d{2})-(?P<y>\d{2})(?![^/]*committee)[^/]*summary[^/]*\.pdf$'
     roster:
       parser: bos_supervisor_lines
       # https://www.fairfaxcounty.gov/boardofsupervisors/members-and-districts (2024-2027 term)
@@ -160,6 +166,21 @@ bodies:
       # PC standing committees (Policy Plan, Land Use Process Review, ...) are archived on the same view
       - {contains: committee, type: planning_commission_committee}
     default_meeting_type: planning_commission
+    # the Commission's minutes: PRESENT/ABSENT at the top, then each motion
+    # in capitals with its tally and the members absent, opposed, abstaining
+    # or recused named. One page per year; a draft posts a few weeks after
+    # the meeting and the approved copy (often a scan, OCR'd) months later.
+    # On 2026-12-12 the 2026 page ran Jan 7 - Jul 22.
+    minutes_index:
+      - url: https://www.fairfaxcounty.gov/planningcommission/meeting-minutes-{year}
+        kind: minutes
+        link:
+          # "Minutes062426.pdf", "Minutes09102025.pdf"
+          - '/Minutes(?P<m>\d{2})(?P<d>\d{2})(?P<y>\d{2}|\d{4})\.pdf$'
+          # "Draft Minutes 4.8.26-MJ.pdf", "Signed Minutes-CD-05.14.25.pdf"
+          - 'minute[^/]*?(?P<m>\d{1,2})[.-](?P<d>\d{1,2})[.-](?P<y>\d{2})[^/\d]*\.pdf$'
+          # "01-08-25 Minutes Signed.pdf", "5-7-25 Signed Minutes MJ.pdf"
+          - '/[^/]*?(?P<m>\d{1,2})[.-](?P<d>\d{1,2})[.-](?P<y>\d{2})[^/]*minute[^/]*\.pdf$'
     # archive rows link no agenda (the cell is commented out); regular
     # meeting agendas are date-named PDFs on the county site (verified
     # 2026-09-20 for 2025-10-08, 2026-07-22, 2026-09-09, 2026-09-16)
@@ -198,6 +219,11 @@ bodies:
         - {name: Timothy J. Sargeant, role: commissioner, district: At-Large}
         - {name: James Thomas, role: commissioner, district: Springfield}
         - {name: Alis Wang, role: commissioner, district: Mason}
+      # left the Commission but still named in minutes being read: John A.
+      # Carter held Hunter Mill until Paul D. Thomas was appointed in August
+      # 2026; the July 22 2026 minutes are the last that list him present
+      former:
+        - {name: John A. Carter, role: commissioner, district: Hunter Mill, served_until: 2026-07-31}
       roles:
         # the Commission says Chair / Vice Chair; qualified so they never
         # collide with the Board's "Chair McKay"
@@ -379,6 +405,7 @@ extraction:
   votes_from_recordings: true
   comment_period_items: [Matters Presented by Board Members, Board Matters, Commission Matters]
   vote_notes:
+    - 'The Planning Commission''s minutes (often OCR''d from a scan, so expect stray characters such as "8-O" for 8-0) list the commissioners PRESENT and ABSENT at the top, then record each motion as "Commissioner X MOVED THAT THE PLANNING COMMISSION ..." followed by "... seconded the motion, which carried by a vote of 10-1-1. Commissioner Y voted in opposition. Commissioner Z abstained. Commissioners A and B were absent from the meeting." Those are roll calls by exception - fill vote_breakdown for every commissioner: named "absent from the meeting" or "not present for the vote" absent, "voted in opposition" no, "abstained" or "recused" abstain, every other commissioner present yes. A motion that "failed by a vote of 3-8-1" names the opposed; the rest present voted yes. Use commissioners'' full names as the PRESENT/ABSENT list gives them (two Thomases can serve at once, so never a surname alone), and record one vote per motion, including deferrals and follow-on motions.'
     - The Board's annotated agenda records an outcome per item ('Approved', 'Done', 'Deferred', 'Held'); a roll call is rarely printed, so record the outcome and leave vote_breakdown empty unless members' votes are listed by name.
     - 'The Board''s meeting summary (given as the minutes) lists the members present at the top and records each motion as "carried by a vote of nine, Supervisor X being absent" or "... Supervisors Y and Z voting NAY" or "... Supervisor W abstaining". Those are roll calls by exception - fill vote_breakdown for every Board member: named absent members absent, named NAY votes no, named abstentions abstain, every other member present yes. Use members'' full names as the summary''s attendance list gives them.'
   max_doc_chars: 160000
