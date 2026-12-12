@@ -47,6 +47,20 @@ def _clean(value) -> str | None:
     return text or None
 
 
+# ArcGIS string fields are often capped (the County's PLUS WORK_DESCRIPTION
+# stops at 255 characters, mid-word: "...structure on top of the e").
+FIELD_CAP = 255
+
+
+def _end_at_word(text: str | None, cap: int = FIELD_CAP) -> str | None:
+    """A description cut off at the layer's field cap ends at its last whole
+    word with an ellipsis instead of mid-word; anything shorter is as filed."""
+    if not text or len(text) < cap or text[-1] in ".!?)\"'":
+        return text
+    cut = text.rsplit(" ", 1)[0] if " " in text else text
+    return cut.rstrip(" ,;:-(") + "…"
+
+
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
@@ -217,7 +231,7 @@ def to_record(attrs: dict, lat, lng, params: dict, extent=None, path=None) -> Di
         project_type=project_type,
         division=division,
         official_status=status,
-        description=get("description"),
+        description=_end_at_word(get("description")),
         requests=requests,
         address=get("address"),
         applicant=get("applicant"),

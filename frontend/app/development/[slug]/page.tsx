@@ -3,7 +3,7 @@ import HashScroll from "@/components/HashScroll";
 import Markdown from "@/components/Markdown";
 import WikiTrustBadges from "@/components/WikiTrust";
 import { formatDate, type CityProjectOfficial, type ImpactMetric, type ProjectWiki } from "@/lib/api";
-import { jurisdiction, getJurisdiction } from "@/lib/jurisdiction";
+import { jurisdiction, getJurisdiction, publisherName } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
 import { metricsByKey, newestFirst, resolveBody, stripSection, WIKI_PAGE_LABELS } from "@/lib/wiki";
 import { getEvaluation, getProject, getWiki } from "./project";
@@ -74,7 +74,7 @@ function CityRecord({ project }: { project: CityProjectOfficial }) {
         ))}
       </dl>
       <p className="border-t border-hairline pt-2.5 text-[12px] leading-snug text-muted">
-        Published by the {id?.short_name ?? "City of Fairfax"}
+        Published by {publisherName(id?.short_name ?? "City of Fairfax")}
         {project.synced_at && <>, read {formatDate(project.synced_at.slice(0, 10))}</>}.{" "}
         <a href={project.detail_url} target="_blank" className="font-semibold underline underline-offset-2 hover:text-ink">
           Open the {noun} page ↗

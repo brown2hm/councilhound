@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { bodyDot, getJurisdiction, legislativeBody } from "@/lib/jurisdiction";
+import { bodyDot, getJurisdiction, hasElection, legislativeBody } from "@/lib/jurisdiction";
 import { api, formatDate, seatLabel, type MemberRecordStatus, type MemberSummary } from "@/lib/api";
 import { subjectOf } from "@/lib/subject";
 
@@ -111,6 +111,45 @@ function Th({ children, className = "" }: { children: React.ReactNode; className
   );
 }
 
+const dayAfter = (iso: string) => {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/** The seat's own note once its election is decided ("Elected Mayor on
+ * November 3 2026; takes office January 1 2027"), so the roster doesn't read
+ * as if nothing happened. */
+function electionNote(m: MemberSummary): string | null {
+  const t = m.term;
+  if (!t?.seat_note || !t.ballot_date) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  return t.ballot_date < today && /elect|reelect|did not seek|leaves office/i.test(t.seat_note) ? t.seat_note : null;
+}
+
+/** Between an election and the day the new terms start, say so above the
+ * roster: the people listed still serve, and who takes over is elsewhere. */
+function TransitionNote({ list, election }: { list: MemberSummary[]; election: boolean }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const t = list.map((m) => m.term).find((x) => x?.ballot_date && x.term_ends && x.selection === "elected");
+  if (!t?.ballot_date || !t.term_ends || !(t.ballot_date < today && today <= t.term_ends)) return null;
+  return (
+    <p className="mb-3 max-w-[76ch] border-l-2 border-ochre pl-3 text-[13px] leading-snug text-body">
+      {t.seats_up ?? "These seats"} were on the {formatDate(t.ballot_date)} ballot. The members below serve through{" "}
+      {formatDate(t.term_ends)}; those elected take office {formatDate(dayAfter(t.term_ends))}.
+      {election && (
+        <>
+          {" "}
+          <Link href="/election" className="font-semibold underline underline-offset-2 hover:text-ink">
+            See who was elected
+          </Link>
+          .
+        </>
+      )}
+    </p>
+  );
+}
+
 function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
   return (
     <div className="overflow-x-auto">
@@ -137,6 +176,7 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
                   {[...m.roles, seatLabel(m.district)].filter(Boolean).join(" · ")}
                   {isMayor(m) && <span className="text-muted-soft"> · votes only to break a tie</span>}
                 </div>
+                {electionNote(m) && <div className="mt-0.5 max-w-[42ch] text-[12px] leading-snug text-body">{electionNote(m)}</div>}
               </td>
               <td className="px-3 py-3 text-right text-[15px] tabular-nums">
                 {m.votes_cast}
@@ -219,6 +259,7 @@ export default async function MembersPage() {
           <Legend />
         </div>
         <RecordNote status={statusOf(legislative?.key)} />
+        <TransitionNote list={council} election={hasElection()} />
         <RecordTable list={council} dot={bodyDot(legislative?.key)} />
       </section>
 

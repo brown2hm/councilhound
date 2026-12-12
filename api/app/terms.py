@@ -65,6 +65,9 @@ def term_for(body_key: str | None, name: str | None,
         "ballot_date": terms.ballot_date.isoformat() if terms.ballot_date else None,
         "seats_up": terms.seats_up,
         "note": " ".join(n for n in (terms.note, seat.note if seat else None) if n) or None,
+        # this member's own line (how the last election went for them, when
+        # they were appointed), without the body-wide note
+        "seat_note": seat.note if seat else None,
         "source": terms.source,
         "verified": terms.verified.isoformat(),
     }

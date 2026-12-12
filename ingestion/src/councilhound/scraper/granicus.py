@@ -122,6 +122,13 @@ def _parse_duration(text: str) -> int | None:
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60
 
 
+def rewrite_title(title: str, rewrites: list[tuple[str, str]]) -> str:
+    """Apply the jurisdiction's granicus.row.title_rewrites, in order."""
+    for pattern, repl in rewrites:
+        title = re.sub(pattern, repl, title)
+    return re.sub(r"\s{2,}", " ", title).strip() or title
+
+
 def classify(section_body: str, title: str,
              registry: Registry = REGISTRY) -> tuple[str, str] | None:
     """Map (body key of the archive section, row title) -> (body,
@@ -199,7 +206,7 @@ def _parse_row(tr, section_body: str, view_id: str, cfg: JurisdictionConfig = JU
         body=body,
         meeting_type=meeting_type,
         meeting_date=meeting_date,
-        title=title,
+        title=rewrite_title(title, cfg.granicus.row.title_rewrites),
         duration_seconds=duration,
     )
 

@@ -53,6 +53,7 @@ interface Decision {
   tieBroken?: boolean; // members split evenly; it carried on the presiding officer's vote
   said?: DissentQuote | null; // a dissenter's own sentence, with the moment it was said
   watchUrl?: string | null; // where the item starts in the recording
+  project?: string | null; // the official project the item is filed under, when there is one
 }
 
 const TINTS: Record<string, string> = {
@@ -113,6 +114,7 @@ function deriveDecisions(details: MeetingDetail[]): Decision[] {
           tieBroken: shape.tieBroken,
           said: item.dissent_quote ?? null,
           watchUrl: item.watch_url,
+          project: item.entities.find((e) => e.official_slug && e.entity_type !== "case_number")?.name ?? null,
         });
       } else if (item.outcome && /recommend/i.test(item.outcome) && bodyRecommends(m.body)) {
         decisions.push({
@@ -141,7 +143,18 @@ const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eig
 const word = (n: number) => WORDS[n] ?? String(n);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, noun: string) => `${word(n)} ${noun}${n === 1 ? "" : "s"}`;
-const clip = (text: string, n: number) => (text.length > n ? text.slice(0, n).trimEnd() + "…" : text);
+/** Clip at a word, never mid-word ("two upper-story reside…"). */
+const clip = (text: string, n: number) => {
+  if (text.length <= n) return text;
+  let cut = text.slice(0, n);
+  const space = cut.lastIndexOf(" ");
+  if (space > n * 0.6) cut = cut.slice(0, space);
+  return cut.replace(/[\s,;:(–-]+$/, "") + "…";
+};
+/** An outcome worth quoting says something; "Done per annotated agenda." is
+ * the County clerk's shorthand for "this happened", not news. */
+const quotable = (text: string | null | undefined): text is string =>
+  !!text && text.replace(/\b(done|approved|adopted)?\s*per (the )?annotated agenda\.?/gi, "").trim().length >= 25;
 
 /** The agenda excerpt is a fixed window around the name: it opens mid-word
  * and runs on into "Staff Report Presentation 9. Second public comment…".
@@ -292,7 +305,13 @@ function hearingLede(entry: DocketEntry, today: string): Lede {
 const plainTitle = (title: string) =>
   title
     .replace(/^(public hearing|council action|consideration|discussion)( and (council )?(action|consideration))?( on| of)? (the )?(proposed )?/i, "")
-    .replace(/^./, (c) => c.toLowerCase());
+    // the County files "Board Adoption of the 2027 Legislative Program"
+    .replace(/^(board|council) (adoption|approval|endorsement|authorization) of /i, "")
+    // lowercase a leading common word, not an acronym or a name ("ADU", "Tysons")
+    .replace(/^([A-Z])([a-z]+)\b/, (w, first: string, rest: string) =>
+      /^(a|an|the|amendments?|adoption|approval|appropriation|authorization|request|resolution|ordinance|proposed|consideration)$/i.test(w)
+        ? first.toLowerCase() + rest
+        : w);
 
 const clock = (seconds: number) => {
   const s = Math.floor(seconds);
@@ -303,6 +322,9 @@ const clock = (seconds: number) => {
 
 function contestedLede(d: Decision): Lede {
   const who = bodyLabel(d.body);
+  // the project the item is filed under says what it is better than the
+  // agenda's sentence about it
+  const headlineTitle = d.project ?? clip(plainTitle(d.title), 120);
   const verb =
     d.badge === "FAILED" ? "rejected" : d.badge === "DENIED" ? `denied${d.tally ? `, ${d.tally},` : ""}` : `split ${d.tally || ""} on`.replace("  ", " ");
   const others = d.otherTallies.length
@@ -314,16 +336,16 @@ function contestedLede(d: Decision): Lede {
       <>
         {who} {verb}{" "}
         <Link href={`/meetings/${d.meetingId}`} className="underline decoration-sage/50 decoration-2 underline-offset-[6px] hover:decoration-forest">
-          {clip(plainTitle(d.title), 120)}
+          {headlineTitle}
         </Link>
-        .
+        {headlineTitle.endsWith("…") ? "" : "."}
       </>
     ),
     // the dissenter's own words lead when the transcript has them
     said: d.said
       ? { text: d.said.text, speaker: d.said.speaker, slug: d.said.slug, href: d.said.watch_url, at: clock(d.said.start_seconds) }
       : undefined,
-    quote: !d.said && d.text ? clip(d.text, 220) : undefined,
+    quote: !d.said && quotable(d.text) ? clip(d.text, 220) : undefined,
     meta: (
       <>
         {d.dissent.length > 0 && <>{dissentLabel(d.badge === "DENIED" ? "denied" : null)}: {d.dissent.join(", ")}.</>}

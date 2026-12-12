@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useJurisdiction } from "@/components/JurisdictionProvider";
 import type { DistrictMap, DistrictSeat, ProjectChangeItem } from "@/lib/api";
 import corridorData from "@/lib/corridors.json";
-import { bodyLabel, jurisdiction, legislativeBody, type Jurisdiction } from "@/lib/jurisdiction";
+import { bodyLabel, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
 import tokens from "@/lib/tokens.json";
 
 const C = tokens.color;
@@ -84,12 +84,13 @@ function paint(map: MLMap, theme: MapTheme) {
     if (map.getLayer(layer)) map.setPaintProperty(layer, "text-halo-color", C.canvas);
   }
 }
-// the camera's home: the jurisdiction's map center ([lat, lng] in the config),
-// a little wider than its "full" zoom so the title card leaves room
-const homeCamera = (j: Jurisdiction) => ({
-  center: [j.display.map_center[1], j.display.map_center[0]] as [number, number],
-  zoom: j.display.map_zoom.full - 0.8,
-});
+// A tilted camera over a whole county shows the horizon (Winchester,
+// Gaithersburg) more than the county; past a few miles across, look straight down.
+const WIDE_EXTENT_DEG = 0.12;
+function tilt(bounds: LngLatBoundsLike): { pitch: number; bearing: number } {
+  const [[w, s], [e, n]] = bounds as [[number, number], [number, number]];
+  return Math.max(e - w, n - s) > WIDE_EXTENT_DEG ? { pitch: 0, bearing: 0 } : { pitch: 35, bearing: -15 };
+}
 const noun = () => jurisdiction()?.identity.noun ?? "city";
 const kindName = (kind: "city" | "private") =>
   jurisdiction()?.display.map_feed?.kind_labels?.[kind] ?? (kind === "city" ? "City project" : "Private development");
@@ -273,10 +274,18 @@ function DetailSection({ title, children }: { title: string; children: React.Rea
   );
 }
 
-// the applicant, short: "Glorious Child Care LLC", not the co-applicants
+// the applicant, short: "Glorious Child Care LLC", not the co-applicants or
+// the a/k/a ("T5 Properties (GA), LLC a/k/a T5 Properties, LLC" reads
+// "T5 Properties, LLC")
 const applicantOf = (c: ProjectChangeItem) => {
   const a = c.applicant;
-  return a ? a.split(/\s+and\s+|;/)[0].replace(/\s*\(.*?\)\s*/g, " ").trim() : null;
+  if (!a) return null;
+  return a
+    .split(/\s+and\s+|;|\s+a\/k\/a\s+/i)[0]
+    .replace(/\s*\(.*?\)/g, "")
+    .replace(/\s+,/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 };
 
 /** The selected project, opened up: everything the record holds about it. */
@@ -582,7 +591,14 @@ export default function MapHome({
   unavailable: boolean;
 }) {
   const j = useJurisdiction();
-  const home = useMemo(() => homeCamera(j), [j]);
+  // map_bounds is [[south, west], [north, east]] in the config
+  const homeBounds = useMemo<LngLatBoundsLike>(() => {
+    const [[south, west], [north, east]] = j.display.map_bounds;
+    return [
+      [west, south],
+      [east, north],
+    ];
+  }, [j]);
   const feedCopy = j.display.map_feed ?? {};
   const splitKinds = feedCopy.kinds ?? true;
   const [range, setRange] = useState<Range>(30);
@@ -651,10 +667,10 @@ export default function MapHome({
         map = new maplibre.Map({
           container: container.current,
           style: process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? THEMES[theme].style,
-          center: home.center,
-          zoom: home.zoom,
-          pitch: 35,
-          bearing: -15,
+          // open on the jurisdiction itself, clear of the title card
+          bounds: homeBounds,
+          fitBoundsOptions: { padding: cameraPadding() },
+          ...tilt(homeBounds),
           attributionControl: { compact: true },
           cooperativeGestures: false,
         });
@@ -687,6 +703,25 @@ export default function MapHome({
               firstSymbol,
             );
           }
+          // the jurisdiction's outline (public/boundaries/<slug>.geojson, from
+          // the Census and the City's own boundary layer), so the record's
+          // edge reads at a glance; a missing file just draws nothing
+          map.addSource("ch-boundary", { type: "geojson", data: `/boundaries/${j.slug}.geojson` });
+          map.addLayer(
+            {
+              id: "ch-boundary",
+              type: "line",
+              source: "ch-boundary",
+              layout: { "line-join": "round" },
+              paint: {
+                "line-color": light ? C.ink : C["map-city"],
+                "line-opacity": light ? 0.7 : 0.8,
+                "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2.2, 14, 3],
+                "line-dasharray": [3, 2],
+              },
+            },
+            firstSymbol,
+          );
           map.addSource("ch-corridors", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
           map.addLayer({
             id: "ch-corridor-casing",
@@ -874,7 +909,7 @@ export default function MapHome({
       ...(corridorOf(c.slug)?.coordinates ?? []),
     ]);
     if (!pts.length) {
-      map.flyTo({ center: home.center, zoom: home.zoom, pitch: 35, bearing: -15 });
+      map.fitBounds(homeBounds, { padding: cameraPadding(), ...tilt(homeBounds) });
       return;
     }
     const lngs = pts.map((p) => p[0]);
@@ -883,8 +918,8 @@ export default function MapHome({
       [Math.min(...lngs), Math.min(...lats)],
       [Math.max(...lngs), Math.max(...lats)],
     ];
-    map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 15, pitch: 35, bearing: -15, duration: 1400 });
-  }, [visible, home]);
+    map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 15, ...tilt(bounds), duration: 1400 });
+  }, [visible, homeBounds]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -884,6 +884,35 @@ def link_cases_cmd():
         click.echo(json.dumps([dataclasses.asdict(p) for p in found], indent=2))
 
 
+@cli.command("retitle-meetings")
+@click.option("--apply", is_flag=True, help="make the changes (default: report only)")
+def retitle_meetings(apply):
+    """Apply granicus.row.title_rewrites to meetings already in the database
+    (discovery rewrites the rows it re-scans; this covers the rest). Prints
+    each change; no network or model calls."""
+    from sqlalchemy import select
+
+    from councilhound.config import JURISDICTION
+    from councilhound.db.models import Meeting
+    from councilhound.db.session import get_session
+    from councilhound.scraper.granicus import rewrite_title
+
+    rewrites = JURISDICTION.granicus.row.title_rewrites
+    changed = 0
+    with get_session() as session:
+        for m in session.scalars(select(Meeting).order_by(Meeting.meeting_date)):
+            new = rewrite_title(m.title, rewrites)
+            if new != m.title:
+                click.echo(f"{m.id} {m.meeting_date}: {m.title!r} -> {new!r}")
+                m.title = new
+                changed += 1
+        if apply:
+            session.commit()
+        else:
+            session.rollback()
+    click.echo(f"{changed} meeting titles {'rewritten' if apply else 'would change (dry run)'}")
+
+
 @cli.command("projects-discover")
 @click.argument("url", required=False)
 def projects_discover(url):

@@ -11,6 +11,14 @@ from councilhound.db.models import AgendaItem, Entity, EntityUpdate, Meeting
 from councilhound.procedural import is_procedural_topic, says_no_action
 
 
+# Types whose status is one thing's lifecycle. A topic ("Special Use
+# Permit") or a place ("Chain Bridge Road") collects the status of every
+# item filed under it, so its "deferred -> denied" is two unrelated cases
+# read as one project moving; such entities can still be new to the record,
+# but their status moves aren't news.
+LIFECYCLE_TYPES = frozenset({"project", "case_number", "ordinance", "resolution"})
+
+
 def recent_changes(session: Session, days: int,
                    since: datetime.date | None = None,
                    include_procedural: bool = False) -> list[dict]:
@@ -47,7 +55,8 @@ def recent_changes(session: Session, days: int,
         kind = None
         if in_window and first:
             kind = "new"
-        elif in_window and upd.status_after and upd.status_after != before and not idle:
+        elif (in_window and upd.status_after and upd.status_after != before and not idle
+              and entity.entity_type in LIFECYCLE_TYPES):
             kind = "status_change"
         if kind and (include_procedural or not is_procedural_topic(entity.name)):
             changes.append({
