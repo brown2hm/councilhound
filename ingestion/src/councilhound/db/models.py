@@ -443,6 +443,11 @@ class Vote(Base):
     description = Column(Text)
     motion_result = Column(String)  # 'passed','failed','deferred'
     vote_breakdown = Column(JSON)  # {member: 'yes'|'no'|'abstain'|'absent'}
+    # NULL: the official record; 'recording': estimated from the transcript
+    # (councilhound.extraction.recording_votes) until the record is posted
+    source = Column(String)
+    start_seconds = Column(Numeric)
+    evidence = Column(Text)
 
 
 class Extraction(Base):

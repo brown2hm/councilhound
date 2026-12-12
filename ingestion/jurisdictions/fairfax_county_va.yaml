@@ -108,6 +108,12 @@ bodies:
       # schedule page has every date (a DRAFT for next year)
       schedule_url: https://www.fairfaxcounty.gov/boardofsupervisors/%Y-board-meetings
       schedule_title: Board of Supervisors Meeting
+    # the Clerk's "Final Summary" of each meeting: motions, movers, tallies
+    # and who was absent or voted no. Posted months late (newest on
+    # 2026-12-12: July 14); it replaces votes estimated from the recording.
+    minutes_index:
+      url: https://www.fairfaxcounty.gov/boardofsupervisors/board-meeting-summaries
+      link: 'meeting-materials/\d{4}/(?P<m>\d{2})-(?P<d>\d{2})-(?P<y>\d{2})[^/]*summary[^/]*\.pdf$'
     roster:
       parser: bos_supervisor_lines
       # https://www.fairfaxcounty.gov/boardofsupervisors/members-and-districts (2024-2027 term)
@@ -356,9 +362,14 @@ projects:
 extraction:
   # PC committees post no agenda: their transcripts are the record
   structure_from_transcript: true
+  # both bodies vote by voice; per-member votes post months later (Board
+  # summaries) or only in scanned minutes (Commission), so estimate them from
+  # the recording meanwhile, labelled as estimates on the site
+  votes_from_recordings: true
   comment_period_items: [Matters Presented by Board Members, Board Matters, Commission Matters]
   vote_notes:
     - The Board's annotated agenda records an outcome per item ('Approved', 'Done', 'Deferred', 'Held'); a roll call is rarely printed, so record the outcome and leave vote_breakdown empty unless members' votes are listed by name.
+    - 'The Board''s meeting summary (given as the minutes) lists the members present at the top and records each motion as "carried by a vote of nine, Supervisor X being absent" or "... Supervisors Y and Z voting NAY" or "... Supervisor W abstaining". Those are roll calls by exception - fill vote_breakdown for every Board member: named absent members absent, named NAY votes no, named abstentions abstain, every other member present yes. Use members'' full names as the summary''s attendance list gives them.'
   max_doc_chars: 160000
   max_output_tokens: 32000
   # agendas print cases in compounds ("RZ-2017-HM-020 (RZPA-2025-HM-00031)",

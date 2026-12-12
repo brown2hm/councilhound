@@ -197,6 +197,25 @@ function Mark({ result }: { result: string | null }) {
   );
 }
 
+/** Votes read from the recording: say so, and link the moment. */
+function EstimatedNote({ vote }: { vote: VoteInfo }) {
+  return (
+    <span title={vote.evidence ?? undefined}>
+      {" · "}
+      <span className="font-semibold text-tint-ochre-text">Estimated from the recording</span>
+      {", until the official record is posted"}
+      {vote.video_url && (
+        <>
+          {" · "}
+          <a href={vote.video_url} target="_blank" className="underline underline-offset-2 hover:text-ink">
+            hear the vote
+          </a>
+        </>
+      )}
+    </span>
+  );
+}
+
 function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: string }) {
   const vote = item.votes[0];
   return (
@@ -218,6 +237,7 @@ function DecisionRow({ item, meetingId }: { item: AgendaItemInfo; meetingId: str
         <div className="mt-1 text-[12px] text-muted">
           {resultLine(vote, item.outcome)}
           {item.votes.length > 1 && ` · ${item.votes.length} motions on this item`}
+          {vote.estimated && <EstimatedNote vote={vote} />}
         </div>
         <Discussion item={item} meetingId={meetingId} />
         <Topics item={item} />

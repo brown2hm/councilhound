@@ -34,6 +34,10 @@ export interface VoteInfo {
   description: string | null;
   motion_result: string | null;
   vote_breakdown: Record<string, string>;
+  // estimated from the meeting recording until the official record posts
+  estimated?: boolean;
+  evidence?: string | null;
+  video_url?: string | null;
 }
 
 export interface MeetingDocument {
@@ -590,6 +594,7 @@ export interface MemberVote {
   contested: boolean; // someone voted no
   in_minority: boolean; // no on a motion that passed, or yes on one that failed
   breakdown: Record<string, string>; // last name -> cast, as the minutes record it
+  estimated?: boolean; // from the meeting recording, until the official record posts
   category: string; // consent | hearing | closed | minutes | appointment | budget | ordinance | resolution | contract | other
   topics: MemberVoteTopic[];
   watch_url: string | null;

@@ -341,6 +341,30 @@ def fingerprint_voices(bodies, limit):
             click.echo(fingerprint_pending(session, bodies=bodies, limit=limit))
 
 
+@cli.command("recording-votes")
+@click.option("--clip-id", default=None, help="one meeting by Granicus clip_id (re-asks the model)")
+@limit_option
+def recording_votes_cmd(clip_id, limit):
+    """Estimate votes from meeting recordings where no official record exists
+    (extraction.votes_from_recordings); also reads posted official summaries."""
+    from sqlalchemy import select
+
+    from councilhound import minutes_index
+    from councilhound.db.models import Meeting
+    from councilhound.db.session import get_session
+    from councilhound.extraction.recording_votes import estimate_meeting, estimate_pending
+
+    with get_session() as session:
+        if clip_id:
+            meeting = session.scalar(select(Meeting).where(Meeting.granicus_clip_id == str(clip_id)))
+            if meeting is None:
+                raise click.ClickException(f"no meeting with clip_id {clip_id}")
+            click.echo(estimate_meeting(session, meeting, force=True))
+            return
+        click.echo(f"summaries: {minutes_index.sync(session)}")
+        click.echo(estimate_pending(session, limit=limit))
+
+
 @cli.command("voice-match")
 @body_option
 @click.option("--clip-id", default=None, help="one meeting by Granicus clip_id")
@@ -703,6 +727,7 @@ def daily(days):
         _run_stage("structure", "structure:", lambda: structure_pending(session))
         _run_stage("name_speakers", "speakers:", lambda: name_pending(session, since=since))
         _run_stage("voice_match", "voices:", lambda: match_pending(session, since=since))
+        _record_votes(session)
         click.echo(f"index-points: {pipeline.link_index_points_pending(session)}")
         click.echo(f"seed:         {seed_people(session)}")
         from councilhound.dedupe import dedupe_pass
@@ -779,6 +804,7 @@ def catchup(days):
         _run_stage("structure", "structure:", lambda: structure_pending(session))
         _run_stage("name_speakers", "speakers:", lambda: name_pending(session, since=since))
         _run_stage("voice_match", "voices:", lambda: match_pending(session, since=since))
+        _record_votes(session)
         click.echo(f"index-points: {pipeline.link_index_points_pending(session)}")
         click.echo(f"seed:         {seed_people(session)}")
         _run_stage("embed", "embed:", lambda: embed_pending(session))
@@ -857,6 +883,25 @@ def projects_discover(url):
         raise click.UsageError("no URL given and nothing pinned under projects.params")
     for target in targets:
         click.echo(json.dumps(describe_layer(target), indent=2, default=str))
+
+
+def _record_votes(session) -> None:
+    """Official summaries first (they replace estimates on re-structuring),
+    then votes estimated from recordings for meetings still without any."""
+    from councilhound import minutes_index
+    from councilhound.extraction.llm_structure import structure_pending
+    from councilhound.extraction.recording_votes import estimate_pending
+
+    try:
+        found = minutes_index.sync(session)
+        click.echo(f"summaries:    {found}")
+        if found.get("summaries"):
+            _run_stage("structure", "restructure:", lambda: structure_pending(session))
+    except Exception:
+        session.rollback()
+        logging.getLogger(__name__).exception("minutes index failed")
+        click.echo("summaries:    FAILED (see log)")
+    _run_stage("recording_votes", "rec. votes:", lambda: estimate_pending(session))
 
 
 def _posted_meetings(session) -> None:

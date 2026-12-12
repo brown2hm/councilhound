@@ -267,6 +267,14 @@ class Terms(BaseModel):
     verified: date                         # when it was last checked
 
 
+class MinutesIndex(BaseModel):
+    """A page listing a body's official meeting records (the Fairfax County
+    Board's "meeting summaries") whose PDF links carry the meeting date."""
+    url: str
+    # a regex over href values; named groups y (2 or 4 digits), m, d
+    link: str
+
+
 class BodyConfig(BaseModel):
     key: str
     label: str
@@ -284,6 +292,7 @@ class BodyConfig(BaseModel):
     meeting_types: list[MeetingTypeRule] = Field(default_factory=list)
     default_meeting_type: str | None = None
     upcoming: UpcomingRule = Field(default_factory=UpcomingRule)
+    minutes_index: MinutesIndex | None = None
     roster: Roster | None = None
     terms: Terms | None = None
 
@@ -311,6 +320,9 @@ class Extraction(BaseModel):
     # structure a meeting that posts no documents at all from its transcript
     # (the County Planning Commission's committee work sessions)
     structure_from_transcript: bool = False
+    # estimate votes from meeting transcripts for meetings with no official
+    # vote record yet (councilhound.extraction.recording_votes)
+    votes_from_recordings: bool = False
     # None: entity names are resolved verbatim (the City)
     case_numbers: CaseNumbers | None = None
 

@@ -96,6 +96,11 @@ export default function MemberLedger({ votes, possessive }: { votes: MemberVote[
                       {resultLine(v.tally, v.motion_result)}
                     </span>
                     {v.in_minority && <span className="block text-[11px] font-semibold text-hound">in the minority</span>}
+                    {v.estimated && (
+                      <span className="block text-[11px] text-muted" title="Read from the meeting recording; replaced by the official record once it is posted">
+                        estimated from the recording
+                      </span>
+                    )}
                   </span>
                   <span className="col-start-2 text-[12px] font-semibold sm:col-start-5 sm:text-right">
                     {v.watch_url && (

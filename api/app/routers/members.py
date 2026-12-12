@@ -362,6 +362,7 @@ def get_member(slug: str, session: Session = Depends(db_session)):
             "contested": contested,
             "in_minority": minority,
             "breakdown": vote.vote_breakdown or {},
+            "estimated": vote.source == "recording",
             "category": cat_key,
             "topics": item_topics,
             "watch_url": clip_link(meeting.granicus_view_id, meeting.granicus_clip_id,

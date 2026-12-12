@@ -391,6 +391,10 @@ def get_meeting(meeting_id: int, session: Session = Depends(db_session)):
             "description": vote.description,
             "motion_result": vote.motion_result,
             "vote_breakdown": vote.vote_breakdown,
+            # estimated from the recording until the official record posts
+            "estimated": vote.source == "recording",
+            "evidence": vote.evidence,
+            "video_url": link(vote.start_seconds) if vote.source == "recording" else None,
         })
     documents = session.scalars(
         select(Document).where(Document.meeting_id == meeting.id).order_by(Document.id)

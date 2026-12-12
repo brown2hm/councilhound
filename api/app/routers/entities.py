@@ -585,6 +585,7 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
                 "description": v.description,
                 "motion_result": v.motion_result,
                 "vote_breakdown": v.vote_breakdown,
+                "estimated": v.source == "recording",
             })
 
     profile = session.scalar(
