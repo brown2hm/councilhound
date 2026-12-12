@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { bodyDot, getJurisdiction, legislativeBody } from "@/lib/jurisdiction";
-import { api, formatDate, type MemberSummary } from "@/lib/api";
+import { api, formatDate, type MemberRecordStatus, type MemberSummary } from "@/lib/api";
 import { subjectOf } from "@/lib/subject";
 
 export async function generateMetadata() {
@@ -68,6 +68,39 @@ function Legend() {
   );
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** How current a body's vote record is: where the official record stops,
+ * how many later meetings count only estimates from the recording, and
+ * how many have no votes on record at all. Nothing when it is complete. */
+function RecordNote({ status }: { status?: MemberRecordStatus }) {
+  if (!status || (status.estimated_meetings === 0 && status.unrecorded_meetings === 0)) return null;
+  const parts: string[] = [];
+  if (status.estimated_meetings > 0) {
+    parts.push(
+      status.official_through
+        ? `The official record of ${status.label} votes is posted only through ${formatDate(status.official_through)}.`
+        : `No official record of ${status.label} votes has been posted yet.`,
+    );
+    const n = status.estimated_meetings;
+    const which = status.official_through
+      ? n === 1 ? "the meeting since" : `the ${n} meetings since`
+      : plural(n, "meeting", "meetings");
+    const through = status.estimated_through ? `, through ${formatDate(status.estimated_through)},` : "";
+    parts.push(
+      `Votes from ${which}${through} are estimated from the meeting recordings; they count here and are replaced when the official record is posted.`,
+    );
+  }
+  if (status.unrecorded_meetings > 0 && status.unrecorded_latest) {
+    parts.push(
+      `${plural(status.unrecorded_meetings, "later meeting", "later meetings")}, the latest on ${formatDate(
+        status.unrecorded_latest,
+      )}, ${status.unrecorded_meetings === 1 ? "has" : "have"} no votes on record yet.`,
+    );
+  }
+  return <p className="mb-3 max-w-[76ch] text-[13px] text-muted">{parts.join(" ")}</p>;
+}
+
 function Th({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
     <th
@@ -105,7 +138,14 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
                   {isMayor(m) && <span className="text-muted-soft"> · votes only to break a tie</span>}
                 </div>
               </td>
-              <td className="px-3 py-3 text-right text-[15px] tabular-nums">{m.votes_cast}</td>
+              <td className="px-3 py-3 text-right text-[15px] tabular-nums">
+                {m.votes_cast}
+                {(m.votes_estimated ?? 0) > 0 && (
+                  <div className="whitespace-nowrap text-[11px] text-muted">
+                    {m.votes_estimated === m.votes_cast ? "all" : m.votes_estimated} estimated
+                  </div>
+                )}
+              </td>
               <td className="hidden px-3 py-3 md:table-cell">
                 <SplitBar m={m} />
               </td>
@@ -118,6 +158,7 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
                     <span className="tabular-nums text-muted">{formatDate(m.last_no.date)}</span>
                     {" · "}
                     {subjectOf(m.last_no.subject)}
+                    {m.last_no.estimated && <span className="text-muted"> (estimated)</span>}
                   </Link>
                 ) : (
                   <span className="text-muted-soft">none on record</span>
@@ -125,6 +166,7 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
               </td>
               <td className="hidden whitespace-nowrap py-3 pl-3 text-right text-[13px] tabular-nums text-muted md:table-cell">
                 {m.last_vote ? formatDate(m.last_vote) : "—"}
+                {m.last_vote && m.last_vote_estimated && <div className="text-[11px]">estimated</div>}
               </td>
             </tr>
           ))}
@@ -135,7 +177,13 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
 }
 
 export default async function MembersPage() {
-  const [j, members] = await Promise.all([getJurisdiction(), api.members()]);
+  const [j, members, statuses] = await Promise.all([
+    getJurisdiction(),
+    api.members(),
+    // an API without the endpoint yet just shows no notes
+    api.memberRecordStatus().catch(() => [] as MemberRecordStatus[]),
+  ]);
+  const statusOf = (key?: string) => statuses.find((s) => s.body === key);
   const legislative = j.bodies[0];
   const others = j.bodies.slice(1).filter((b) => (b.roles ?? []).length && !b.roles.some((r) => r.startsWith("School Board")));
   const othersTitle = others.length ? `${others[0].label}${others.length > 1 || j.bodies.length > 2 ? " & boards" : ""}` : "Commissions & boards";
@@ -149,8 +197,9 @@ export default async function MembersPage() {
     <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-8">
       <h1 className="mb-1 text-[32px] font-medium tracking-[-0.5px]">Members</h1>
       <p className="mb-7 max-w-[76ch] text-sm text-muted">
-        Voting records and recorded positions, parsed from meeting minutes and rosters. &ldquo;With the outcome&rdquo; is the
-        share of a member&apos;s yes and no votes cast on the side that won.
+        Voting records and recorded positions, parsed from meeting minutes and rosters. Where the official record
+        isn&apos;t posted yet, votes are estimated from the meeting recording and marked &ldquo;estimated&rdquo;.
+        &ldquo;With the outcome&rdquo; is the share of a member&apos;s yes and no votes cast on the side that won.
       </p>
 
       <section className="mb-10">
@@ -160,6 +209,7 @@ export default async function MembersPage() {
           </h2>
           <Legend />
         </div>
+        <RecordNote status={statusOf(legislative?.key)} />
         <RecordTable list={council} dot={bodyDot(legislative?.key)} />
       </section>
 
@@ -167,6 +217,9 @@ export default async function MembersPage() {
         <h2 className="mb-2.5 flex items-center gap-2 text-[22px] font-semibold tracking-[-0.3px]">
           <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${bodyDot(others[0]?.key)}`} /> {othersTitle}
         </h2>
+        {others.map((b) => (
+          <RecordNote key={b.key} status={statusOf(b.key)} />
+        ))}
         <RecordTable list={commission} dot={bodyDot(others[0]?.key)} />
       </section>
 

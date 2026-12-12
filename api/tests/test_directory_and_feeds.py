@@ -77,6 +77,8 @@ def _seed(db):
                        detail_url="https://example.gov/p/willard", image_url="https://example.gov/w.jpg",
                        lat=38.8462, lng=-77.3064, documents=[], official_timeline=[]))
     db.commit()
+    from tests.test_members import memberships_from_aliases
+    memberships_from_aliases(db)
     return {"old": old, "recent": recent, "recent_pc": recent_pc, "item": item}
 
 

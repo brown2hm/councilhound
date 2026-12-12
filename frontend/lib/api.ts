@@ -577,6 +577,7 @@ export interface MemberLastNo {
   item_label: string | null;
   subject: string | null;
   motion_result: string | null;
+  estimated?: boolean; // the vote is estimated from the recording
 }
 
 export interface MemberSummary {
@@ -585,10 +586,23 @@ export interface MemberSummary {
   roles: string[];
   is_current: boolean;
   votes_cast: number;
+  votes_estimated?: number; // of votes_cast, estimated from the recording until the official record is posted
   last_vote: string | null;
+  last_vote_estimated?: boolean;
   vote_stats: Record<string, number>; // yes | no | abstain | absent
   with_outcome_pct: number | null; // share of yes/no votes cast on the winning side
   last_no: MemberLastNo | null;
+}
+
+/** GET /members/record-status — how current each body's vote record is. */
+export interface MemberRecordStatus {
+  body: string;
+  label: string;
+  official_through: string | null; // newest meeting with an official record of its votes
+  estimated_meetings: number; // meetings since then whose votes are estimated from the recording
+  estimated_through: string | null;
+  unrecorded_meetings: number; // regular meetings since the last vote with no votes on record yet
+  unrecorded_latest: string | null;
 }
 
 export interface MemberVoteTopic {
@@ -615,6 +629,7 @@ export interface MemberVote {
   estimated?: boolean; // from the meeting recording, until the official record posts
   category: string; // consent | hearing | closed | minutes | appointment | budget | ordinance | resolution | contract | other
   topics: MemberVoteTopic[];
+  casts?: Record<string, string>; // roster member slug -> cast, resolved once in vote_casts
   watch_url: string | null;
 }
 
@@ -637,6 +652,8 @@ export interface MemberRecord {
   lone_no: number;
   absent_meetings: { meeting_id: number; date: string }[];
   comparisons: boolean; // enough contested votes for alignment, splits and categories to mean something
+  estimated?: number; // of votes, estimated from the recording
+  status?: MemberRecordStatus | null; // the member's body
 }
 
 export interface MemberMeeting {
@@ -1085,6 +1102,7 @@ export const api = {
     get<HotTopicsResponse>(`/entities/hot?days=${days}${body ? `&body=${body}` : ""}`),
   stats: (days = 30) => get<MeetingStats>(`/meetings/stats?days=${days}`),
   members: () => get<MemberSummary[]>("/members/"),
+  memberRecordStatus: () => get<MemberRecordStatus[]>("/members/record-status"),
   upcoming: () => get<UpcomingEvent[]>("/meetings/upcoming"),
   upcomingDetail: (eventId: string) =>
     get<UpcomingDetail>(`/meetings/upcoming/${encodeURIComponent(eventId)}`),

@@ -263,6 +263,14 @@ export default async function MemberPage({ params }: { params: { slug: string } 
                 {r.votes === 1 ? "vote" : "votes"} in {r.meetings} {r.meetings === 1 ? "meeting" : "meetings"}
               </span>
             </div>
+            {(r.estimated ?? 0) > 0 && (
+              <div className="mt-1 text-[12px] text-muted">
+                {r.estimated === r.votes ? "All" : `${r.estimated} of these`} estimated from the meeting recordings
+                {r.status?.official_through
+                  ? `; the official record is posted only through ${formatDate(r.status.official_through)}.`
+                  : "; no official record has been posted yet."}
+              </div>
+            )}
             {r.votes > 0 && <SplitBar stats={member.vote_stats} className="my-2.5" />}
             {r.votes > 0 && (
               <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] text-muted">
