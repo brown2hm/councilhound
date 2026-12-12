@@ -273,11 +273,24 @@ class Terms(BaseModel):
 
 
 class MinutesIndex(BaseModel):
-    """A page listing a body's official meeting records (the Fairfax County
-    Board's "meeting summaries") whose PDF links carry the meeting date."""
-    url: str
-    # a regex over href values; named groups y (2 or 4 digits), m, d
-    link: str
+    """Where a body posts its official meeting records (the Fairfax County
+    Board's "meeting summaries", the Planning Commission's minutes): PDF
+    links whose names carry the meeting date, on an index page and/or on
+    each meeting's own page."""
+    # the index page; "{year}" makes it one page per year (this year and
+    # the year before are read)
+    url: str | None = None
+    # regexes over href values; named groups y (2 or 4 digits), m, d
+    link: str | list[str]
+    # a meeting's own page, read for meetings that have no record yet:
+    # "{mon}" (jan), "{dd}" (09), "{yyyy}" from the meeting date
+    page_template: str | None = None
+    # what the record is called in its document title
+    kind: Literal["meeting summary", "minutes"] = "meeting summary"
+
+    @property
+    def links(self) -> list[str]:
+        return [self.link] if isinstance(self.link, str) else list(self.link)
 
 
 class BodyConfig(BaseModel):
@@ -297,9 +310,17 @@ class BodyConfig(BaseModel):
     meeting_types: list[MeetingTypeRule] = Field(default_factory=list)
     default_meeting_type: str | None = None
     upcoming: UpcomingRule = Field(default_factory=UpcomingRule)
-    minutes_index: MinutesIndex | None = None
+    minutes_index: list[MinutesIndex] = Field(default_factory=list)
     roster: Roster | None = None
     terms: Terms | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_minutes_index(cls, data: Any) -> Any:
+        # a single index may be written as a mapping
+        if isinstance(data, dict) and isinstance(data.get("minutes_index"), dict):
+            data = {**data, "minutes_index": [data["minutes_index"]]}
+        return data
 
 
 class Projects(BaseModel):
