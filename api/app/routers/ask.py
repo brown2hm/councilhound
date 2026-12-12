@@ -204,7 +204,9 @@ _BODY_PROP = {"type": "string", "enum": _BODY_KEYS,
 TOOLS = [
     {"name": "search_record",
      "description": "Search meeting transcripts and agenda items (with their roll calls) by "
-                    "exact phrase and by meaning. Use a short keyword-style query.",
+                    "exact phrase and by meaning, plus official project and case records whose "
+                    "text holds every word (a case filed but not yet heard is only there). "
+                    "Use a short keyword-style query.",
      "input_schema": {"type": "object", "properties": {
          "query": {"type": "string"},
          "body": _BODY_PROP,
@@ -287,10 +289,19 @@ TOOLS = [
                     "address. Without status or type filters, projects known only from "
                     "meetings are included too.",
      "input_schema": {"type": "object", "properties": {
+         # free text, not an enum: each jurisdiction's records use their own
+         # statuses and types (the County's zoning cases have neither of the
+         # City directory's two types), and the tool's answer lists the ones in use
          "status": {"type": "string",
-                    "enum": ["Under Construction", "Under Review", "Pre-Application", "Approved"]},
-         "project_type": {"type": "string", "enum": ["Private Development", "City Project"]},
-         "query": {"type": "string", "description": "Words in the name, description or address."},
+                    "description": "An official status as the records write it, e.g. "
+                                   "'Under Review' or 'Approved'."},
+         "project_type": {"type": "string",
+                          "description": "Words in the record's type, e.g. 'Private Development', "
+                                         "'Special Exception' or 'Rezoning'."},
+         "query": {"type": "string",
+                   "description": "Plain words that must all appear in the record's name, plain "
+                                  "title, description, address, applicant or case number, e.g. "
+                                  "'data center'."},
          "near": {"type": "string",
                   "description": f"A street address in or near the {_NOUN}, e.g. '10455 Armstrong St'."},
          "radius_m": {"type": "integer", "description": "Distance from the address in meters "

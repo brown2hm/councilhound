@@ -4,7 +4,7 @@ import datetime
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from councilhound.config import JURISDICTION
@@ -15,6 +15,7 @@ from councilhound.db.models import (
 )
 from councilhound.extraction.speaker_names import is_public, is_student
 from councilhound.hot_topics import MIN_VARIANT_LEN
+from councilhound.procedural import is_procedural_topic
 
 from app.db import db_session
 from app.discussion import topic_context, transcript_discussion
@@ -259,28 +260,99 @@ def _is_hearing(text_low: str, pos: int, spans: list[tuple[int, int]]) -> bool:
     return "public hearing" in text_low[line_start:pos]
 
 
+def _date_phrases(day: datetime.date) -> list[str]:
+    """How a record writes a meeting date it defers to: "January 12, 2027",
+    "Jan. 12, 2027", "01/12/2027", "1/12/27"."""
+    month, d, y = day.strftime("%B").lower(), day.day, day.year
+    abbr = month[:3]
+    return [f"{month} {d}, {y}", f"{abbr}. {d}, {y}", f"{abbr} {d}, {y}",
+            f"{day.month:02d}/{d:02d}/{y}", f"{day.month}/{d}/{y}",
+            f"{day.month:02d}/{d:02d}/{y % 100:02d}", f"{day.month}/{d}/{y % 100:02d}"]
+
+
+# how far back a deferral to this meeting is looked for
+DEFERRAL_LOOKBACK_DAYS = 180
+
+
+def _deferred_here(session: Session, body: str | None, day: datetime.date) -> list[tuple]:
+    """Agenda items an earlier meeting of the same body deferred to this
+    date ("Deferred to January 12, 2027 at 3:30 p.m."), with the tracked
+    topics filed under each: known before the agenda is posted, and the
+    surest thing on it. Newest deferral first."""
+    if not body:
+        return []
+    text = func.lower(func.coalesce(AgendaItem.title, "") + " "
+                      + func.coalesce(AgendaItem.outcome, ""))
+    rows = session.execute(
+        select(AgendaItem, Meeting)
+        .join(Meeting, AgendaItem.meeting_id == Meeting.id)
+        .where(Meeting.body == body,
+               Meeting.meeting_date < day,
+               Meeting.meeting_date >= day - datetime.timedelta(days=DEFERRAL_LOOKBACK_DAYS),
+               text.contains("defer"),
+               or_(*(text.contains(p, autoescape=True) for p in _date_phrases(day))))
+        .order_by(Meeting.meeting_date.desc(), AgendaItem.id)
+    ).all()
+    return rows
+
+
+def _topic_row(session: Session, entity: Entity, n: int, last_date) -> dict:
+    latest = session.execute(
+        select(EntityUpdate, Meeting)
+        .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
+        .where(EntityUpdate.entity_id == entity.id)
+        .order_by(Meeting.meeting_date.desc())
+        .limit(1)
+    ).first()
+    project_row = session.execute(
+        select(CityProject, ProjectEvaluation.status)
+        .outerjoin(ProjectEvaluation,
+                   ProjectEvaluation.city_project_id == CityProject.id)
+        .where(CityProject.entity_id == entity.id)
+    ).first()
+    return {
+        "slug": entity.canonical_slug,
+        "name": entity.name,
+        "entity_type": entity.entity_type,
+        "current_status": entity.current_status,
+        "update_count": n,
+        "last_seen": last_date.isoformat() if last_date else None,
+        "agenda_context": None,
+        "hearing": False,
+        "deferred_from": None,
+        "latest_update": {
+            "date": str(latest[1].meeting_date),
+            "text": latest[0].update_text,
+        } if latest else None,
+        "evaluation_slug": (project_row[0].external_slug
+                            if project_row and project_row[1] == "synthesized"
+                            else None),
+    }
+
+
 @router.get("/upcoming/{event_id}")
 def upcoming_detail(event_id: str, session: Session = Depends(db_session)):
     """One upcoming meeting, annotated: every tracked topic named in its
     fetched agenda, with status, history stats, and the agenda line that
-    names it — the pre-meeting brief."""
+    names it — the pre-meeting brief. Matters an earlier meeting deferred to
+    this date are listed too, whether or not the agenda is posted yet."""
     u = session.scalar(select(UpcomingMeeting)
                        .where(UpcomingMeeting.granicus_event_id == event_id))
     if u is None:
         raise HTTPException(404, "upcoming meeting not found")
 
+    counts = (
+        select(EntityUpdate.entity_id, func.count().label("n"),
+               func.max(Meeting.meeting_date).label("last_date"))
+        .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
+        .group_by(EntityUpdate.entity_id)
+        .subquery()
+    )
     topics = []
     if u.agenda_text:
         text_low = u.agenda_text.lower()
         hearing_spans = _hearing_spans(text_low)
 
-        counts = (
-            select(EntityUpdate.entity_id, func.count().label("n"),
-                   func.max(Meeting.meeting_date).label("last_date"))
-            .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
-            .group_by(EntityUpdate.entity_id)
-            .subquery()
-        )
         tracked = session.execute(
             select(Entity, counts.c.n, counts.c.last_date)
             .join(counts, Entity.id == counts.c.entity_id)
@@ -292,43 +364,55 @@ def upcoming_detail(event_id: str, session: Session = Depends(db_session)):
             aliases.setdefault(a.entity_id, []).append(a.alias)
 
         for entity, n, last_date in tracked:
+            # the venue in the agenda's header, the accessibility notice in
+            # its footer: named on every agenda, never what it's about
+            if is_procedural_topic(entity.name):
+                continue
             variants = {v.lower() for v in [entity.name, *aliases.get(entity.id, [])]
                         if v and len(v) >= MIN_VARIANT_LEN}
             hit = next((v for v in sorted(variants, key=len, reverse=True)
                         if v in text_low), None)
             if hit is None:
                 continue
-            latest = session.execute(
-                select(EntityUpdate, Meeting)
-                .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
-                .where(EntityUpdate.entity_id == entity.id)
-                .order_by(Meeting.meeting_date.desc())
-                .limit(1)
-            ).first()
-            project_row = session.execute(
-                select(CityProject, ProjectEvaluation.status)
-                .outerjoin(ProjectEvaluation,
-                           ProjectEvaluation.city_project_id == CityProject.id)
-                .where(CityProject.entity_id == entity.id)
-            ).first()
-            topics.append({
-                "slug": entity.canonical_slug,
-                "name": entity.name,
-                "entity_type": entity.entity_type,
-                "current_status": entity.current_status,
-                "update_count": n,
-                "last_seen": last_date.isoformat() if last_date else None,
-                "agenda_context": _agenda_context(u.agenda_text, hit),
-                "hearing": _is_hearing(text_low, text_low.find(hit), hearing_spans),
-                "latest_update": {
-                    "date": str(latest[1].meeting_date),
-                    "text": latest[0].update_text,
-                } if latest else None,
-                "evaluation_slug": (project_row[0].external_slug
-                                    if project_row and project_row[1] == "synthesized"
-                                    else None),
-            })
+            row = _topic_row(session, entity, n, last_date)
+            row["agenda_context"] = _agenda_context(u.agenda_text, hit)
+            row["hearing"] = _is_hearing(text_low, text_low.find(hit), hearing_spans)
+            topics.append(row)
         topics.sort(key=lambda t: t["update_count"], reverse=True)
+
+    # deferred here by an earlier meeting: a hearing the record already
+    # scheduled, so it leads the brief even before the agenda is out
+    deferred: list[dict] = []
+    if u.starts_at:
+        by_slug = {t["slug"]: t for t in topics}
+        seen: set[int] = set()
+        for item, meeting in _deferred_here(session, u.body, u.starts_at.date()):
+            source = {"meeting_id": meeting.id, "date": meeting.meeting_date.isoformat(),
+                      "item_label": item.label, "item_title": item.title,
+                      "outcome": item.outcome}
+            for entity, n, last_date in session.execute(
+                    select(Entity, counts.c.n, counts.c.last_date)
+                    .join(EntityUpdate, EntityUpdate.entity_id == Entity.id)
+                    .join(counts, Entity.id == counts.c.entity_id)
+                    .where(EntityUpdate.agenda_item_id == item.id,
+                           Entity.entity_type != "person")
+                    .order_by(Entity.id)):
+                if entity.id in seen or is_procedural_topic(entity.name):
+                    continue
+                seen.add(entity.id)
+                # moved again since: a later meeting has the newer word
+                if last_date and last_date > meeting.meeting_date:
+                    continue
+                row = by_slug.get(entity.canonical_slug)
+                if row is None:
+                    row = _topic_row(session, entity, n, last_date)
+                    row["agenda_context"] = item.title
+                    topics.append(row)
+                row["hearing"] = row["hearing"] or "hearing" in (item.title or "").lower()
+                row["deferred_from"] = source
+                deferred.append(row)
+        # what's already scheduled reads first
+        topics.sort(key=lambda t: t["deferred_from"] is None)
 
     return {
         "event_id": u.granicus_event_id,
@@ -338,6 +422,7 @@ def upcoming_detail(event_id: str, session: Session = Depends(db_session)):
         "in_progress": u.in_progress,
         "agenda_url": u.agenda_url,
         "has_agenda_text": bool(u.agenda_text),
+        "deferred_count": len(deferred),
         "topics": topics,
     }
 

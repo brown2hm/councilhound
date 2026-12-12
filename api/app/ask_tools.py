@@ -34,6 +34,7 @@ from councilhound.extraction.speaker_names import public_speaker_join
 
 from app import candidates, forums, questionnaires, results, terms, web_search
 from app.links import clip_link
+from app.records import match_records, official_statuses, official_types, record_title, word_filter
 from app.routers import entities as entities_router
 from app.routers import meetings as meetings_router
 from app.routers import members as members_router
@@ -43,6 +44,7 @@ from app.wiki import generated_at, trust_block
 log = logging.getLogger(__name__)
 
 SEARCH_LIMIT = 10
+RECORD_LIMIT = 3  # official project records alongside a record search
 TIMELINE_LIMIT = 25
 TOPIC_VOTE_LIMIT = 15
 MEMBER_VOTE_LIMIT = 12
@@ -257,12 +259,33 @@ def search_record(session: Session, sources: Sources, query: str, body: str | No
             break
     votes = _votes_by_item(session, {h[1].id for h in chosen if h[0] == "item"})
     out = []
+    # official records lead: a case filed but not yet heard (the County's
+    # data-center special exceptions) is in no transcript or agenda at all
+    if not (body or since_d or until_d):
+        for cp, e in match_records(session, query, RECORD_LIMIT):
+            out.append(_add_record(sources, cp, e))
     for kind, row, meeting, speaker in chosen:
         if kind == "item":
             out.append(_add_item(sources, row, meeting, votes.get(row.id, [])))
         else:
             out.append(_add_chunk(sources, row, meeting, speaker))
     return out
+
+
+def _add_record(sources: Sources, cp: CityProject, e: Entity | None,
+                extra: list[str | None] | None = None) -> int:
+    facts = [f"Official status: {cp.official_status or 'not listed'}",
+             f"Type: {cp.project_type}" if cp.project_type else None,
+             f"Case: {cp.name}" if cp.short_title and cp.short_title != cp.name else None,
+             f"Address: {cp.address}" if cp.address else None,
+             f"Applicant: {cp.applicant}" if cp.applicant else None,
+             *(extra or []),
+             _clip(cp.description, 300) if cp.description else None]
+    return sources.add(
+        ("project_list", cp.id), kind="project", title=f"{record_title(cp)}: official project record",
+        text="\n".join(f for f in facts if f),
+        date=cp.synced_at.date().isoformat() if cp.synced_at else None,
+        link=cp.detail_url, entity_id=cp.entity_id)
 
 
 def search_documents(session: Session, sources: Sources, query: str,
@@ -728,11 +751,14 @@ def find_projects(session: Session, sources: Sources, status: str | None = None,
     if status:
         q = q.where(func.lower(CityProject.official_status) == status.strip().lower())
     if project_type:
-        q = q.where(func.lower(CityProject.project_type) == project_type.strip().lower())
+        q = q.where(func.lower(CityProject.project_type).contains(project_type.strip().lower(),
+                                                                  autoescape=True))
     if query:
-        like = f"%{query.strip()}%"
-        q = q.where(or_(CityProject.name.ilike(like), CityProject.description.ilike(like),
-                        CityProject.address.ilike(like)))
+        # every word somewhere in the record, plurals as singulars: "data
+        # centers" finds "a 312,000 square feet data center"
+        cond = word_filter(query)
+        if cond is not None:
+            q = q.where(cond)
     rows = session.execute(q).all()
     if near:
         rows = [r for r in rows if r[0].external_slug in distance]
@@ -741,19 +767,11 @@ def find_projects(session: Session, sources: Sources, status: str | None = None,
         rows.sort(key=lambda r: r[0].name)
     out = []
     for cp, e in rows[:PROJECT_LIST_LIMIT]:
-        facts = [f"Official status: {cp.official_status or 'not listed'}",
-                 f"Type: {cp.project_type}" if cp.project_type else None,
-                 f"Address: {cp.address}" if cp.address else None,
-                 f"About {distance[cp.external_slug]} m away" if near else None,
-                 f"Impact analysis: {'yes' if cp.id in analysed else 'none'}",
-                 (f"Tracked in meetings: {counts.get(e.id, 0)} updates, latest status "
-                  f"{e.current_status or 'unknown'}") if e else None,
-                 _clip(cp.description, 300) if cp.description else None]
-        out.append(sources.add(
-            ("project_list", cp.id), kind="project", title=f"{cp.name}: official project record",
-            text="\n".join(f for f in facts if f),
-            date=cp.synced_at.date().isoformat() if cp.synced_at else None,
-            link=cp.detail_url, entity_id=cp.entity_id))
+        out.append(_add_record(sources, cp, e, extra=[
+            f"About {distance[cp.external_slug]} m away" if near else None,
+            f"Impact analysis: {'yes' if cp.id in analysed else 'none'}",
+            (f"Tracked in meetings: {counts.get(e.id, 0)} updates, latest status "
+             f"{e.current_status or 'unknown'}") if e else None]))
 
     meeting_only = 0
     if not (status or project_type):
@@ -785,8 +803,8 @@ def find_projects(session: Session, sources: Sources, status: str | None = None,
               + (f" ({filters})" if filters else "") + where
               + (f", plus {meeting_only} known only from meetings" if meeting_only else "")
               + (f"; the first {PROJECT_LIST_LIMIT} are shown" if len(rows) + meeting_only > PROJECT_LIST_LIMIT else "")
-              + ". Official statuses: Under Construction, Under Review, Pre-Application, Approved"
-              + " (City capital projects often list none). Types: Private Development, City Project.")
+              + ". Official statuses in use: " + (", ".join(official_statuses(session)) or "none listed")
+              + ". Types in use: " + (", ".join(official_types(session)) or "none listed") + ".")
     return out, header
 
 

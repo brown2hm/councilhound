@@ -72,10 +72,13 @@ export default async function UpcomingMeetingPage({
 
       {event.topics.length > 0 ? (
         <>
-          <h2 className="mb-1 text-lg font-semibold">Tracked topics on this agenda</h2>
+          <h2 className="mb-1 text-lg font-semibold">
+            {event.has_agenda_text ? "Tracked topics on this agenda" : "Already scheduled for this meeting"}
+          </h2>
           <p className="mb-4 text-[13px] text-muted">
-            Matched from the posted agenda — each with its history in the meeting record,
-            so you can see where a matter stands before it&apos;s discussed.
+            {event.has_agenda_text
+              ? "Matched from the posted agenda — each with its history in the meeting record, so you can see where a matter stands before it’s discussed."
+              : "The agenda isn’t posted yet, but an earlier meeting deferred these matters to this one. Each comes with its history in the meeting record."}
           </p>
           <ul className="space-y-3">
             {event.topics.map((t) => (
@@ -93,6 +96,14 @@ export default async function UpcomingMeetingPage({
                     {t.last_seen && ` · last ${formatDate(t.last_seen)}`}
                   </span>
                 </div>
+                {t.deferred_from && (
+                  <p className="mb-1.5 text-[13px] font-semibold text-tint-ochre-text">
+                    Deferred to this meeting on{" "}
+                    <Link href={`/meetings/${t.deferred_from.meeting_id}`} className="underline underline-offset-2 hover:text-ink">
+                      {formatDate(t.deferred_from.date)}
+                    </Link>
+                  </p>
+                )}
                 {t.agenda_context && (
                   <p className="mb-1.5 border-l-2 border-hairline pl-3 text-[13px] italic text-muted">
                     “{t.agenda_context}”

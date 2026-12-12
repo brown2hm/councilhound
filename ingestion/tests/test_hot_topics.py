@@ -151,3 +151,34 @@ def test_procedural_topic_names():
     assert says_no_action("The Board took no action.")
     assert not says_no_action("Council approved the action plan for the trail.")
     assert not says_no_action("Staff will take action on the remaining items next month.")
+
+
+def test_furniture_names_per_jurisdiction():
+    """The County's most active topics were Mason District, Americans with
+    Disabilities Act and Moment of Silence (Dec 2026); the City brief led
+    with City Hall from the agenda header."""
+    import re
+    from councilhound.jurisdiction import JurisdictionConfig
+    from councilhound.procedural import topic_noise_pattern
+    county = re.compile(topic_noise_pattern(JurisdictionConfig.load("fairfax_county_va")), re.I)
+    for name in ("Mason District", "Franconia District", "Mount Vernon District",
+                 "Americans with Disabilities Act", "Moment of Silence",
+                 "Proclamation – Teen Cancer Awareness Week", "Board Appointments"):
+        assert county.search(name), name
+    for name in ("Mason District Park", "Tysons", "SE-2025-DR-00047", "Lake Fairfax",
+                 "ADA Transition Plan", "Government Center Parkway Widening"):
+        assert not county.search(name), name
+    city = re.compile(topic_noise_pattern(JurisdictionConfig.load("fairfax_city_va")), re.I)
+    assert city.search("City Hall") and city.search("the City Hall")
+    assert not city.search("City Hall EV Chargers")
+    assert not city.search("Mason District")  # not the City's district
+
+
+def test_not_a_topic_is_narrower_than_procedural():
+    from councilhound import procedural
+    assert procedural.is_not_a_topic("Moment of Silence")
+    assert procedural.is_not_a_topic("Americans with Disabilities Act")
+    # a proclamation or the venue is hidden from rankings, but still filed
+    assert procedural.is_procedural_topic("Proclamation – Arbor Day")
+    assert not procedural.is_not_a_topic("Proclamation – Arbor Day")
+    assert not procedural.is_not_a_topic("Courthouse Plaza")
