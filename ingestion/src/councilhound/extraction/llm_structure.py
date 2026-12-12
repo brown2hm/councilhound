@@ -259,6 +259,29 @@ def _gather_texts(session: Session, meeting: Meeting) -> dict[str, str]:
     return texts
 
 
+def _transcript_text(session: Session, meeting: Meeting) -> str | None:
+    """The meeting's transcript as plain text, one line per passage with its
+    time and speaker, capped at MAX_DOC_CHARS: the only record of a meeting
+    that posts no agenda (the County Planning Commission's committees)."""
+    from councilhound.db.models import Entity, TranscriptChunk
+
+    rows = session.execute(
+        select(TranscriptChunk.start_seconds, TranscriptChunk.speaker_label, Entity.name,
+               TranscriptChunk.text)
+        .outerjoin(Entity, TranscriptChunk.speaker_entity_id == Entity.id)
+        .where(TranscriptChunk.meeting_id == meeting.id)
+        .order_by(TranscriptChunk.start_seconds)
+    ).all()
+    if not rows:
+        return None
+    lines = []
+    for start, label, name, text in rows:
+        t = int(start or 0)
+        who = name or label or "Speaker"
+        lines.append(f"[{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}] {who}: {text.strip()}")
+    return "\n".join(lines)[:MAX_DOC_CHARS]
+
+
 def _known_entities(session: Session, texts: dict[str, str], top: int = 60) -> list[str]:
     """Canonical names of already-tracked non-person entities that this
     meeting's documents mention — handed to the model so recurring threads
@@ -313,6 +336,22 @@ def _build_prompt(meeting: Meeting, texts: dict[str, str],
             "'Redevelopment', or an acronym):",
             *(f"- {name}" for name in known_entities),
         ]
+    if "agenda" not in texts and "transcript" in texts:
+        # no agenda was posted (a committee work session): the transcript is
+        # the record, so the items are the topics taken up, in order
+        parts += [
+            "",
+            "Note: no agenda was posted for this meeting. Build the agenda items "
+            "from the transcript below: one item per distinct topic the members "
+            "took up, in the order discussed, titled the way the discussion names "
+            "it (a case number, plan, project or policy when one is named). Record "
+            "a vote or outcome only when the transcript states it plainly; a work "
+            "session usually takes no votes.",
+            "",
+            "=== TRANSCRIPT ===",
+            texts["transcript"],
+        ]
+        return "\n".join(parts)
     parts += [
         "",
         "=== AGENDA ===",
@@ -346,7 +385,11 @@ def structure_meeting(session: Session, meeting: Meeting, force: bool = False,
         data = extraction.raw_json
     else:
         texts = _gather_texts(session, meeting)
-        if "agenda" not in texts:
+        if (JURISDICTION.extraction.structure_from_transcript and not texts):
+            transcript = _transcript_text(session, meeting)
+            if transcript:
+                texts["transcript"] = transcript
+        if "agenda" not in texts and "transcript" not in texts:
             raise ValueError(f"meeting {meeting.id} has no agenda text — run extract-text first")
         data = _call_claude(_build_prompt(meeting, texts, _known_entities(session, texts)))
         if extraction is None:
@@ -654,10 +697,18 @@ def structure_pending(session: Session, limit: int | None = None) -> dict:
     # every hourly run, so it is not a candidate until text exists.
     has_agenda_text = select(Document.meeting_id).where(
         Document.doc_type == "agenda", Document.raw_text.isnot(None))
+    # ...or, for a meeting that posts no agenda at all (the County Planning
+    # Commission's committees), a transcript to build the items from
+    from councilhound.db.models import TranscriptChunk
+    any_document = select(Document.meeting_id)
+    transcript_only = select(TranscriptChunk.meeting_id).where(
+        TranscriptChunk.meeting_id.not_in(any_document))
     q = (
         select(Meeting)
         .where(Meeting.status.in_(["fetched", "extracted"]), Meeting.id.not_in(sub),
-               Meeting.id.in_(has_agenda_text),
+               (Meeting.id.in_(has_agenda_text) | Meeting.id.in_(transcript_only))
+               if JURISDICTION.extraction.structure_from_transcript
+               else Meeting.id.in_(has_agenda_text),
                ~Meeting.title.ilike("%cancel%"))
         .order_by(Meeting.meeting_date.asc())
     )

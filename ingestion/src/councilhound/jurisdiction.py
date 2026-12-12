@@ -301,6 +301,9 @@ class Extraction(BaseModel):
     # output budget for the structuring call; a 40-item annotated agenda with
     # entities per item runs well past 8k tokens
     max_output_tokens: int = 8192
+    # structure a meeting that posts no documents at all from its transcript
+    # (the County Planning Commission's committee work sessions)
+    structure_from_transcript: bool = False
     # None: entity names are resolved verbatim (the City)
     case_numbers: CaseNumbers | None = None
 

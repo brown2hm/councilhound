@@ -343,6 +343,8 @@ projects:
               MV: Mount Vernon, PR: Providence, SP: Springfield, SU: Sully}
 
 extraction:
+  # PC committees post no agenda: their transcripts are the record
+  structure_from_transcript: true
   comment_period_items: [Matters Presented by Board Members, Board Matters, Commission Matters]
   vote_notes:
     - The Board's annotated agenda records an outcome per item ('Approved', 'Done', 'Deferred', 'Held'); a roll call is rarely printed, so record the outcome and leave vote_breakdown empty unless members' votes are listed by name.
