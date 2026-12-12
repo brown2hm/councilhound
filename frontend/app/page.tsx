@@ -24,6 +24,7 @@ export async function generateMetadata() {
 }
 
 const DOCKET_DAYS = 21;
+const NEXT_DAYS = 90;
 
 // The home page is the map: every recent change on a City project page,
 // numbered, with the feed beside it, under a band with the next agendas and
@@ -38,7 +39,10 @@ export default async function Home() {
     api.upcoming().catch(() => [] as UpcomingEvent[]),
   ]);
   // tracked bodies only: those are the agendas CouncilHound reads
-  const tracked = ahead(upcoming, today, DOCKET_DAYS).filter((e) => e.body).slice(0, 3);
+  let tracked = ahead(upcoming, today, DOCKET_DAYS).filter((e) => e.body).slice(0, 3);
+  // over a holiday break nothing falls in the window: show the next ones
+  // posted rather than an empty band (the County posts agendas a month out)
+  if (!tracked.length) tracked = ahead(upcoming, today, NEXT_DAYS).filter((e) => e.body).slice(0, 2);
   const details = await Promise.all(tracked.map((e) => api.upcomingDetail(e.event_id).catch(() => null)));
   const docket = tracked.map((e, i) => docketEntry(e, details[i]));
 

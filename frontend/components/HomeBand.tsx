@@ -97,7 +97,7 @@ export default function HomeBand({ docket, today }: { docket: DocketEntry[]; tod
           </Link>
         </div>
         {docket.length === 0 ? (
-          <p className="text-[14px] text-body">No public meetings of the tracked bodies in the next three weeks.</p>
+          <p className="text-[14px] text-body">No upcoming meetings of the tracked bodies have been posted yet.</p>
         ) : (
           // stacked on phones so every meeting shows; a row from md up
           <ul className="grid gap-2 md:flex md:gap-2.5">

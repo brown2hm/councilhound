@@ -101,7 +101,13 @@ bodies:
       - {contains: public hearing, type: bos_public_hearing}
       - {contains: special, type: bos_special}
     default_meeting_type: bos_meeting
-    upcoming: {contains: [board of supervisors], default_for_view: "7"}
+    upcoming:
+      contains: [board of supervisors]
+      default_for_view: "7"
+      # Granicus lists a meeting a week or two out; the Board's yearly
+      # schedule page has every date (a DRAFT for next year)
+      schedule_url: https://www.fairfaxcounty.gov/boardofsupervisors/%Y-board-meetings
+      schedule_title: Board of Supervisors Meeting
     roster:
       parser: bos_supervisor_lines
       # https://www.fairfaxcounty.gov/boardofsupervisors/members-and-districts (2024-2027 term)
@@ -145,7 +151,12 @@ bodies:
     # meeting agendas are date-named PDFs on the county site (verified
     # 2026-09-20 for 2025-10-08, 2026-07-22, 2026-09-09, 2026-09-16)
     agenda_url_template: https://www.fairfaxcounty.gov/planningcommission/sites/planningcommission/files/Assets/calendar/%Y/%-m.%-d.%y.pdf
-    upcoming: {contains: [planning commission], default_for_view: "10"}
+    upcoming:
+      contains: [planning commission]
+      default_for_view: "10"
+      # agendas are posted about a month ahead (Jan 6, 7 and 13 2027 were up
+      # on 2026-12-12) at agenda_url_template, long before Granicus lists them
+      posted_agenda_days: 45
     roster:
       # PC agendas carry no roster block and the members page renders empty,
       # so the roster is pinned from the Commission's own minutes (the

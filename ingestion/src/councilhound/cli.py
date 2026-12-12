@@ -695,6 +695,7 @@ def daily(days):
                                f"{len(run.errors or [])} errors")
                     click.echo(f"upcoming view {view_id}: "
                                f"{pipeline.sync_upcoming(session, view_id)}")
+                _posted_meetings(session)
                 click.echo(f"projects:     {pipeline.sync_projects(session)}")
                 _case_changes(session)
         click.echo(f"extract-text: {extract_pending(session)}")
@@ -771,6 +772,7 @@ def catchup(days):
                                f"{len(run.errors or [])} errors")
                     click.echo(f"upcoming view {view_id}: "
                                f"{pipeline.sync_upcoming(session, view_id)}")
+                _posted_meetings(session)
                 click.echo(f"projects:     {pipeline.sync_projects(session)}")
                 _case_changes(session)
         click.echo(f"extract-text: {extract_pending(session)}")
@@ -855,6 +857,18 @@ def projects_discover(url):
         raise click.UsageError("no URL given and nothing pinned under projects.params")
     for target in targets:
         click.echo(json.dumps(describe_layer(target), indent=2, default=str))
+
+
+def _posted_meetings(session) -> None:
+    """Meetings the jurisdiction's own site posts before Granicus lists them."""
+    from councilhound import posted_meetings
+
+    try:
+        click.echo(f"posted:       {posted_meetings.sync(session)}")
+    except Exception:
+        session.rollback()
+        logging.getLogger(__name__).exception("posted meetings failed")
+        click.echo("posted:       FAILED (see log)")
 
 
 def _case_changes(session) -> None:

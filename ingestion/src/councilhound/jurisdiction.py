@@ -198,6 +198,13 @@ class UpcomingRule(BaseModel):
     starts_with: list[str] = Field(default_factory=list)
     contains: list[str] = Field(default_factory=list)
     default_for_view: str | None = None   # rows on this view default to the body
+    # Bodies that post ahead of Granicus (which lists a meeting only a week or
+    # two out): probe bodies[].agenda_url_template for each of the next N
+    # days, and/or read a yearly schedule page (strftime template with %Y)
+    # for lines containing schedule_title. See councilhound.posted_meetings.
+    posted_agenda_days: int = 0
+    schedule_url: str | None = None
+    schedule_title: str | None = None
 
 
 class RosterRole(BaseModel):
