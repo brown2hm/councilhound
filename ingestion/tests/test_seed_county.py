@@ -132,7 +132,9 @@ def test_seed_people_seeds_both_county_bodies(db_session, monkeypatch):
     assert "Sully District Supervisor" in aliases("Kathy Smith")
     assert "Chairman McKay" in aliases("Jeffrey McKay")
     people = db_session.query(Entity).filter_by(entity_type="person").count()
-    assert people == 4 + 12  # the four Board members the agenda names, the full Commission
+    # the four Board members the agenda names, the full Commission, and the
+    # commissioner who left in 2026 (roster.former)
+    assert people == 4 + 12 + 1
 
 
 def county_pc():

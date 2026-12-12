@@ -219,6 +219,11 @@ bodies:
         - {name: Timothy J. Sargeant, role: commissioner, district: At-Large}
         - {name: James Thomas, role: commissioner, district: Springfield}
         - {name: Alis Wang, role: commissioner, district: Mason}
+      # left the Commission but still named in minutes being read: John A.
+      # Carter held Hunter Mill until Paul D. Thomas was appointed in August
+      # 2026; the July 22 2026 minutes are the last that list him present
+      former:
+        - {name: John A. Carter, role: commissioner, district: Hunter Mill, served_until: 2026-07-31}
       roles:
         # the Commission says Chair / Vice Chair; qualified so they never
         # collide with the Board's "Chair McKay"

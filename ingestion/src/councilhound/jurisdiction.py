@@ -225,9 +225,17 @@ class RosterMember(BaseModel):
     district: str | None = None
 
 
+class FormerMember(RosterMember):
+    """A member who has left the body but whose votes are still in records
+    being read (a Commissioner replaced in August appears in minutes that
+    post months later)."""
+    served_until: date
+
+
 class Roster(BaseModel):
     parser: str = "static"                 # id in councilhound.seed.ROSTER_PARSERS
     static: list[RosterMember] = Field(default_factory=list)
+    former: list[FormerMember] = Field(default_factory=list)
     roles: dict[str, RosterRole] = Field(default_factory=dict)
     # the noun in a member's district alias ("Sully District Supervisor",
     # "Braddock District Commissioner"); defaults to the role's first alias
