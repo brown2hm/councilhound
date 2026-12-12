@@ -4,7 +4,7 @@ import FollowButton from "@/components/FollowButton";
 import MemberLedger from "@/components/MemberLedger";
 import { AlignmentList, CategoryBars, MattersList, MeetingStrip, NoVotesByMember, SplitBar, SplitPatterns } from "@/components/MemberRecord";
 import StatusBadge from "@/components/StatusBadge";
-import { api, formatDate, type MemberDetail, type MemberVote } from "@/lib/api";
+import { api, formatDate, seatLabel, type MemberDetail, type MemberVote } from "@/lib/api";
 import { bodyLabel, bodyShort, getJurisdiction } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
 import { resultLine, subjectOf } from "@/lib/subject";
@@ -154,6 +154,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
   const eyebrow = [
     member.is_current ? null : "Former",
     member.roles.join(" · ") || "Member",
+    seatLabel(member.district),
     member.body ? bodyLabel(member.body) : null,
     r.first_vote ? `on the record since ${monthYear(r.first_vote)}` : null,
     r.meetings > 1 ? `${r.meetings} meetings` : null,

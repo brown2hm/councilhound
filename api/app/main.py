@@ -10,8 +10,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
-    meetings, entities, ask, development, election, jurisdiction, members, search, status,
-    subscriptions,
+    meetings, entities, ask, development, districts, election, jurisdiction, members, search,
+    status, subscriptions,
 )
 from councilhound.config import JURISDICTION
 
@@ -46,6 +46,8 @@ app.include_router(ask.router, prefix="/ask", tags=["ask"])
 app.include_router(members.router, prefix="/members", tags=["members"])
 if JURISDICTION.features.election:
     app.include_router(election.router, prefix="/election", tags=["election"])
+if JURISDICTION.districts:
+    app.include_router(districts.router, prefix="/districts", tags=["districts"])
 app.include_router(search.router, prefix="/search", tags=["search"])
 app.include_router(subscriptions.router, prefix="/subscriptions", tags=["subscriptions"])
 app.include_router(status.router, prefix="/status", tags=["status"])

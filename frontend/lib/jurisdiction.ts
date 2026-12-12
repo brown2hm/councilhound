@@ -59,6 +59,8 @@ export interface Jurisdiction {
   // every jurisdiction's site, this one included (current: true), for the header switcher
   siblings?: JurisdictionSite[];
   features: { impact: boolean; projects: boolean; election?: boolean; project_changes?: boolean };
+  /** set where members sit for districts (the County's supervisor districts): the map layer and lookup */
+  districts?: { label: string; source: string | null } | null;
 }
 
 export interface JurisdictionSite {

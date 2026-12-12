@@ -63,6 +63,10 @@ _NOUN = JURISDICTION.identity.noun.capitalize()          # "City" / "County"
 # for the City only; impact analyses are per feature
 _ELECTION = JURISDICTION.features.election
 _IMPACT = JURISDICTION.features.impact
+_DISTRICTS = JURISDICTION.districts
+_DISTRICT_ROUTE = (f"""Which {_DISTRICTS.label.lower()} an address or community is in, \
+or who represents it ("who is my supervisor", "I live in Burke"): find_district, \
+then get_member for a person it names. """ if _DISTRICTS else "")
 _WEB = web_search.enabled()
 _WEB_ROUTE = (f"""- Something about the {_NOUN} that the record{" and the candidate sources" if _ELECTION else ""} \
 can't answer (news, events outside meetings, how a ballot question works, \
@@ -135,7 +139,7 @@ get_member. Two or more members or candidates (including members of \
 different bodies), or "who votes with whom": compare_members. \
 What a member said, in their own words: get_statements (with a \
 topic when there is one). Who sits on a body, or whose seat is up and \
-when: list_members. What is \
+when: list_members. {_DISTRICT_ROUTE}What is \
 coming up: get_upcoming. {_ELECTION_ROUTE}What happened at a particular meeting ("last \
 Tuesday's Council meeting", "the September 22 Planning Commission"): \
 get_meeting. Wording inside staff reports or minutes: \
@@ -347,6 +351,18 @@ TOOLS = [
          "body": _BODY_PROP,
          "date": {"type": "string", "description": "ISO date of the meeting."}},
          "additionalProperties": False}},
+    {"name": "find_district",
+     "description": (f"Which {_DISTRICTS.label if _DISTRICTS else 'district'} a street address or "
+                     "community is in, and who sits for that district on each body (its "
+                     "Supervisor and Planning Commissioner). A community (Burke, Annandale) "
+                     "can span districts: each one is listed with its share of the area, so "
+                     "ask for a street address when it matters. A mailing-address town "
+                     "(Alexandria, Fairfax) is often not the place the address is in."),
+     "input_schema": {"type": "object", "properties": {
+         "location": {"type": "string",
+                      "description": "A street address ('5500 Burke Centre Pkwy') or a "
+                                     "community name ('Burke')."}},
+         "required": ["location"], "additionalProperties": False}},
     {"name": "get_upcoming",
      "description": "Upcoming meetings and the text of their posted agendas.",
      "input_schema": {"type": "object", "properties": {"body": _BODY_PROP},
@@ -367,7 +383,8 @@ if _WEB:
              "required": ["query"], "additionalProperties": False}})
 # tools whose data this jurisdiction doesn't have
 _OFF = (set() if _ELECTION else {"get_candidate", "compare_answers", "search_forums"}) \
-    | (set() if _IMPACT else {"get_impact"})
+    | (set() if _IMPACT else {"get_impact"}) \
+    | (set() if _DISTRICTS else {"find_district"})
 TOOLS = [t for t in TOOLS if t["name"] not in _OFF]
 _TOOL_NAMES = {t["name"] for t in TOOLS}
 
@@ -404,6 +421,8 @@ def _step_label(name: str, args: dict) -> str:
         return "Comparing " + " and ".join(args.get("names") or [])
     if name == "list_members":
         return "Checking the roster and election dates"
+    if name == "find_district":
+        return f"Finding the district for {args.get('location', '')}"
     if name == "get_upcoming":
         return "Checking upcoming agendas"
     if name == "compare_answers":
@@ -461,6 +480,9 @@ def _run_tool(session: Session, sources: ask_tools.Sources, name: str, args: dic
         return ask_tools._render(sources, ask_tools.list_members(session, sources, args.get("body")))
     if name == "get_upcoming":
         return ask_tools._render(sources, ask_tools.get_upcoming(session, sources, args.get("body")))
+    if name == "find_district":
+        nums, header = ask_tools.find_district(session, sources, str(args.get("location", "")))
+        return ask_tools._render(sources, nums, header)
     if name == "get_candidate":
         nums, header = ask_tools.get_candidate(sources, args.get("name"), args.get("contest"))
         return ask_tools._render(sources, nums, header)
