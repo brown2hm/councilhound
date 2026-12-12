@@ -1,4 +1,5 @@
 import type { VoteInfo } from "@/lib/api";
+import { decisionOf } from "@/lib/motions";
 
 // Glyph + tint per vote so the outcome survives color-blindness and grayscale.
 const PILL: Record<string, { cls: string; glyph: string }> = {
@@ -11,6 +12,7 @@ const PILL: Record<string, { cls: string; glyph: string }> = {
 const RESULT_CLS: Record<string, string> = {
   passed: "text-tint-sage-text",
   failed: "text-tint-rust-text",
+  denied: "text-tint-rust-text",
 };
 
 export function VotePills({ breakdown }: { breakdown: Record<string, string> }) {
@@ -35,12 +37,13 @@ export function VotePills({ breakdown }: { breakdown: Record<string, string> }) 
 }
 
 export default function VoteBlock({ vote }: { vote: VoteInfo }) {
+  const result = decisionOf(vote);
   return (
     <div className="mt-2 rounded-xl bg-soft p-3 px-3.5 text-sm">
       <span
-        className={`mr-2 font-semibold ${RESULT_CLS[vote.motion_result ?? ""] ?? "text-tint-ochre-text"}`}
+        className={`mr-2 font-semibold ${RESULT_CLS[result ?? ""] ?? "text-tint-ochre-text"}`}
       >
-        {vote.motion_result}
+        {result}
       </span>
       {vote.description}
       <VotePills breakdown={vote.vote_breakdown} />

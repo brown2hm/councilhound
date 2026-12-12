@@ -11,7 +11,7 @@ export const PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localho
 export interface MeetingDecision {
   label: string | null;
   title: string;
-  result: string | null; // passed | failed | deferred
+  result: string | null; // passed | failed | denied | deferred (a carried motion to deny reads denied)
 }
 
 export interface MeetingSummary {
@@ -28,6 +28,7 @@ export interface MeetingSummary {
   discussed?: string[];
   votes_passed?: number;
   votes_failed?: number;
+  votes_denied?: number;
 }
 
 export interface VoteInfo {
