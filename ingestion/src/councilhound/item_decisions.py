@@ -147,18 +147,40 @@ _KINDS = (
 )
 
 
-def item_kind(title: str | None, motion: str | None = None) -> str:
-    for text in (title or "", motion or ""):
-        if not text.strip():
-            continue
-        if is_procedural_topic(text) or _PROCEDURAL.search(text):
-            return "procedural"
-        if CASE_NUMBER.search(text):
-            return "land_use"
-        for kind, pattern in _KINDS:
-            if pattern.search(text):
-                return kind
-    return "other"
+def _text_kind(text: str) -> str | None:
+    if not text.strip():
+        return None
+    if is_procedural_topic(text) or _PROCEDURAL.search(text):
+        return "procedural"
+    if CASE_NUMBER.search(text):
+        return "land_use"
+    for kind, pattern in _KINDS:
+        if pattern.search(text):
+            return kind
+    return None
+
+
+# when an item's kind comes from its motions, the most substantive one wins:
+# a "Board Matters" bundle with a proclamation and a real directive is not
+# ceremony
+_SUBSTANCE = ("land_use", "budget", "ordinance", "contract", "appointment", "other",
+              "ceremonial", "procedural")
+
+
+def item_kind(title: str | None, motions: list[str | None] | str | None = None) -> str:
+    """The item's kind from its title when the title says; otherwise the
+    most substantive kind among ALL its motions (a motion naming no kind
+    counts as 'other'), so one proclamation in a bundle of motions never
+    sinks the bundle."""
+    kind = _text_kind(title or "")
+    if kind:
+        return kind
+    if isinstance(motions, str) or motions is None:
+        motions = [motions]
+    kinds = [_text_kind(m or "") or "other" for m in motions if (m or "").strip()]
+    if not kinds:
+        return "other"
+    return min(kinds, key=_SUBSTANCE.index)
 
 
 # --- sync ----------------------------------------------------------------
@@ -177,7 +199,7 @@ def decide(item_title: str | None, item_outcome: str | None,
                     f"{d}/{r}" for i, ((_, r, _, _), d) in enumerate(zip(votes, directions))
                     if i != idx) if len(votes) > 1 else ""))
         return {"outcome": outcome, "deciding_vote_id": vote_id, "direction": directions[idx],
-                "kind": item_kind(item_title, desc),
+                "kind": item_kind(item_title, [v[2] for v in votes]),
                 "source": "recording" if source == "recording" else "official",
                 "motions": len(votes), "rule": rule}
     from_agenda = agenda_outcome(item_outcome)
