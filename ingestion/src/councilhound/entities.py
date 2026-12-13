@@ -59,6 +59,27 @@ def add_alias(session: Session, entity: Entity, alias: str) -> None:
                     alias, existing.entity_id, entity.canonical_slug)
 
 
+# A school (or another standing building) named on its own is a place: its
+# PTA nights and renovation contracts are many matters, not one project's
+# lifecycle, so a "project" of that name made the Briefing read a contract
+# award as Daniels Run Elementary moving "approved -> in progress" (Dec 2026).
+# A named renovation or addition is still a project.
+_SCHOOL = re.compile(
+    r"^\s*(the )?[\w.'’ -]+? (elementary|middle|high|intermediate)( school)?\s*$"
+    r"|^\s*(the )?[\w.'’ -]+? (es|ms|hs)\s*$", re.I)
+
+
+_WORK = re.compile(
+    r"\b(renovat\w*|additions?|expansion|replacement|construction|improvements?|project|"
+    r"modernization|design|study|contract|boundary|at|for|of)\b", re.I)
+
+
+def is_place_name(name: str | None) -> bool:
+    """A bare school name ("Daniels Run Elementary School", "Fairfax HS"),
+    not work on one ("Renovations and Additions at Daniels Run ...")."""
+    return bool(name) and _SCHOOL.search(name) is not None and _WORK.search(name) is None
+
+
 def resolve_entity(
     session: Session,
     entity_type: str,
@@ -92,6 +113,8 @@ def resolve_entity(
             return base
     if not create:
         return None
+    if entity_type == "project" and is_place_name(name):
+        entity_type = "location"
     entity = Entity(
         entity_type=entity_type,
         name=display_name(name),

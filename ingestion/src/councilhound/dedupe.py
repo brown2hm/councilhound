@@ -416,6 +416,27 @@ def purge_boilerplate(session: Session, apply: bool = False) -> list[tuple[str, 
             for e in doomed]
 
 
+def retype_places(session: Session, apply: bool = False) -> list[tuple[str, str]]:
+    """Project entities that are a bare school name become locations
+    (entities.is_place_name): their activity reports and contracts are not
+    one project's lifecycle, so their status moves are not Briefing news.
+    Official project records' entities are left alone. Returns (slug, name)
+    per entity; dry-run by default."""
+    from councilhound.db.models import CityProject
+    from councilhound.entities import is_place_name
+
+    official = set(session.scalars(
+        select(CityProject.entity_id).where(CityProject.entity_id.isnot(None))))
+    hits = [e for e in session.scalars(
+        select(Entity).where(Entity.entity_type == "project").order_by(Entity.name))
+        if is_place_name(e.name) and e.id not in official]
+    if apply:
+        for e in hits:
+            e.entity_type = "location"
+        session.flush()
+    return [(e.canonical_slug, e.name) for e in hits]
+
+
 def delete_meeting(session: Session, meeting_id: int, replaced_by: int | None = None,
                    apply: bool = False) -> dict:
     """Remove a meeting that should never have been ingested — a recording the

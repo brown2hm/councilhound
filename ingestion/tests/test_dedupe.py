@@ -473,3 +473,24 @@ def test_purge_boilerplate_takes_only_the_never_a_topic_names(db_session):
     db_session.commit()
     assert sorted(db_session.scalars(select(Entity.canonical_slug))) == [
         "housing-strategy", "pledge-of-allegiance-plaza-adjournment", "proclamations", "roll-call"]
+
+
+def test_a_bare_school_name_is_a_place_not_a_project(db_session):
+    from councilhound.db.models import Entity
+    from councilhound.dedupe import retype_places
+    from councilhound.entities import resolve_entity
+
+    school = Entity(entity_type="project", name="Daniels Run Elementary School",
+                    canonical_slug="daniels-run-elementary-school")
+    work = Entity(entity_type="project", name="Renovations and Additions at Daniels Run Elementary School",
+                  canonical_slug="renovations-and-additions-at-daniels-run-elementary-school")
+    db_session.add_all([school, work])
+    db_session.commit()
+
+    assert retype_places(db_session) == [("daniels-run-elementary-school", "Daniels Run Elementary School")]
+    assert school.entity_type == "project"  # dry run
+    retype_places(db_session, apply=True)
+    assert (school.entity_type, work.entity_type) == ("location", "project")
+    # the structuring pass keeps landing on the place, and a new one is made a place
+    assert resolve_entity(db_session, "project", "Daniels Run Elementary School").id == school.id
+    assert resolve_entity(db_session, "project", "Lanier Middle School").entity_type == "location"

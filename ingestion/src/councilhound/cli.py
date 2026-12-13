@@ -570,6 +570,23 @@ def purge_boilerplate_cmd(apply_):
         click.echo(f"{len(purged)} topic(s) {'purged' if apply_ else 'would be purged (use --apply)'}")
 
 
+@cli.command("retype-places")
+@click.option("--apply", "apply_", is_flag=True, help="retype (default: dry-run print)")
+def retype_places_cmd(apply_):
+    """Make project entities that are a bare school name ("Daniels Run
+    Elementary School") locations, so their status moves leave the Briefing."""
+    from councilhound.db.session import get_session
+    from councilhound.dedupe import retype_places
+
+    with get_session() as session:
+        hits = retype_places(session, apply=apply_)
+        for slug, name in hits:
+            click.echo(f"{'retyped' if apply_ else 'would retype'} {slug} ({name}) -> location")
+        if apply_:
+            session.commit()
+        click.echo(f"{len(hits)} entit(ies) {'retyped' if apply_ else 'would be retyped (use --apply)'}")
+
+
 @cli.command("delete-meeting")
 @click.option("--clip-id", required=True, help="the meeting to remove, by Granicus clip_id")
 @click.option("--replaced-by", default=None,
