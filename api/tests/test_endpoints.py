@@ -330,3 +330,24 @@ def test_city_project_api_and_map_pin(client, db):
     assert project_pin["is_official_project"] is True
     assert project_pin["summary"] == "Official city project record."
     assert project_pin["address"] == "Fairfax Boulevard"
+
+
+def test_sentences_dont_end_at_an_initial_or_abbreviation():
+    from app.text import lead, split_sentences
+    assert lead("RZ-2023-SU-00007 is a rezoning application by K. Hovnanian at Lincoln Park, LLC. "
+                "It was approved. More.", 1) == (
+        "RZ-2023-SU-00007 is a rezoning application by K. Hovnanian at Lincoln Park, LLC.")
+    assert split_sentences("Filed by Pulte Home Co. Inc. of Reston. Dr. Smith spoke. Done.") == [
+        "Filed by Pulte Home Co. Inc. of Reston.", "Dr. Smith spoke.", "Done."]
+
+
+def test_deferrals_and_housekeeping_are_not_counted_as_passed():
+    from app.routers.meetings import _NO_DECISIONS, _PROCEDURAL, _tally
+    d = dict(_NO_DECISIONS)
+    for outcome in ("approved", "deferred", "withdrawn", "denied"):
+        _tally(d, outcome)
+    assert (d["votes_passed"], d["votes_denied"]) == (1, 1)
+    for title in ("Agenda Adoption", "Pledge of Allegiance", "Breakfast and Coffee",
+                  "Convene a closed meeting to conduct interviews"):
+        assert _PROCEDURAL.search(title), title
+    assert not _PROCEDURAL.search("Actions out of closed meeting")

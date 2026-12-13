@@ -19,7 +19,7 @@ import {
 import { voteShape } from "@/lib/briefing";
 import { dissentLabel, motionOutcome } from "@/lib/motions";
 import { askSuggestions, dayOf, daysBetween, docketEntry, localDay, type DocketEntry } from "@/lib/docket";
-import { bodyLabel, bodyRecommends, getJurisdiction, hotBodies, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
+import { bodyLabel, bodyRecommends, getJurisdiction, hasElection, hotBodies, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
 import { electionAhead, electionInNews } from "@/lib/election";
 
 export const dynamic = "force-dynamic";
@@ -435,7 +435,7 @@ function Masthead({ latest }: { latest: string }) {
       <div>
         <div className="font-display text-[30px] font-medium leading-none tracking-[-0.4px] text-ink sm:text-[34px]">The Briefing</div>
         <div className="mt-1.5 text-[12px] font-semibold uppercase tracking-[1.2px] text-muted">
-          {jurisdiction()?.identity.short_name}, {jurisdiction()?.identity.state_abbr} · Week of {latest}
+          {jurisdiction()?.identity.short_name}, {jurisdiction()?.identity.state_abbr} · Record through {latest}
         </div>
       </div>
       <div className="flex items-center justify-end gap-3">
@@ -461,7 +461,7 @@ function AskBand({ election }: { election: boolean }) {
             Ask the hound anything about the {noun()}.
           </h2>
           <p className="mt-1.5 text-[13px] leading-snug text-muted">
-            It reads votes, transcripts, the project wiki, member records and election dates, and cites every answer.
+            It reads votes, transcripts, the project wiki{hasElection() ? ", member records and election dates" : " and member records"}, and cites every answer.
           </p>
         </div>
         <div className="min-w-0 flex-1">

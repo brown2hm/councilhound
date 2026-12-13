@@ -41,6 +41,18 @@ _GENERIC = (
 )
 
 
+# Furniture only as a topic's whole name, in any jurisdiction: an application
+# type is not a matter ("Special Use Permit" was shown as "denied" after one
+# project's permit was, Dec 2026), and a room or a standing agenda heading is
+# not a place or a programme. "Old Town Small Area Plan" and "Special Use
+# Permit for 10230 Antietam" are untouched.
+_GENERIC_WHOLE = [
+    r"special use permits?", r"special exceptions?", r"certificates? of appropriateness",
+    r"rezonings?", r"master plan", r"general fund", r"committee meetings?",
+    r"work session room [0-9]+", r"general assembly activities",
+]
+
+
 def _whole_name_terms(cfg) -> list[str]:
     """Names that are furniture only as a topic's whole name, read from the
     jurisdiction: the meeting venue (display.boilerplate_terms, "City Hall";
@@ -65,7 +77,7 @@ def topic_noise_pattern(cfg=None) -> str:
     or non-capturing groups so the same string works in Python and in
     Postgres (`~*`)."""
     pattern = _EDGE_L + _GENERIC + _EDGE_R
-    whole = _whole_name_terms(cfg)
+    whole = _GENERIC_WHOLE + _whole_name_terms(cfg)
     if whole:
         pattern = "(" + pattern + r")|(^\s*(the )?(" + "|".join(whole) + r")\s*$)"
     return pattern

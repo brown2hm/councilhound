@@ -125,7 +125,7 @@ export default function SearchBox({
         <ul
           id={listId}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-lg"
+          className="absolute right-0 top-full z-30 mt-1.5 w-full min-w-[min(320px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-lg"
         >
           {hits.map((h, i) => (
             <li key={`${h.kind}-${h.slug}`} role="option" aria-selected={i === active}>

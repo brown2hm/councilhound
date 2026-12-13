@@ -51,9 +51,11 @@ function duration(seconds: number | null): string | null {
 }
 
 function timestamp(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
+  // h:mm:ss past the hour, the way the video player shows it
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = String(Math.floor(seconds % 60)).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
 /** Where a topic's wiki lives: under the city's project record when it
@@ -86,7 +88,11 @@ function resultLine(vote: VoteInfo, outcome: string | null, decided: Outcome): s
 
 /** Outcome text as filed opens with the result ("Approved unanimously.")
  * that the result line already states. */
-const outcomeText = (o: string | null) => (o ?? "").replace(/^(Approved|Adopted|Denied|Passed|Failed)( unanimously| \d+[–-]\d+)?\.\s*/i, "");
+const outcomeText = (o: string | null) =>
+  (o ?? "")
+    // the County clerk's shorthand for "this happened"; the result line says it already
+    .replace(/^(Done|Held|Approved|Adopted|Denied|Deferred|Presented|Received)\s+per (the )?annotated agenda\.\s*/i, "")
+    .replace(/^(Approved|Adopted|Denied|Passed|Failed)( unanimously| \d+[–-]\d+)?\.\s*/i, "");
 
 const isProclamation = (it: AgendaItemInfo) => /^proclamation/i.test(it.title ?? "");
 const proclamationDates = (o: string | null) => (o ?? "").replace(/^Proclamation presented acknowledging (.*?) as .*$/i, "$1").replace(/\.$/, "");

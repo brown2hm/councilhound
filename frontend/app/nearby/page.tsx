@@ -28,9 +28,24 @@ function radiiFor(j: Jurisdiction): { m: number; label: string }[] {
 }
 
 function fmtDistance(m: number): string {
+  // feet up close, miles after: one system all the way down the list
   const miles = m / 1609.344;
-  if (m < 300) return `${Math.round(m / 10) * 10} m`;
+  if (miles < 0.1) return `${Math.max(50, Math.round((m * 3.28084) / 50) * 50)} ft`;
   return `${miles < 1 ? miles.toFixed(2) : miles.toFixed(1)} mi`;
+}
+
+/** The geocoder answers in capitals ("10455 ARMSTRONG ST, FAIRFAX, VA, 22030");
+ * show it the way a person writes it. */
+function tidyAddress(a: string): string {
+  if (a !== a.toUpperCase()) return a;
+  return a
+    .split(",")
+    .map((part) => {
+      const t = part.trim();
+      if (/^[A-Z]{2}$/.test(t)) return t; // state
+      return t.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(Ne|Nw|Se|Sw)\b/g, (d) => d.toUpperCase());
+    })
+    .join(", ");
 }
 
 /** "You're in the Springfield District": who sits for this spot, member by member. */
@@ -114,7 +129,7 @@ export default async function NearbyPage({
         lat: hit.lat.toFixed(5),
         lng: hit.lng.toFixed(5),
         r: String(radius),
-        q: hit.matched_address ?? q,
+        q: hit.matched_address ? tidyAddress(hit.matched_address) : q,
       });
       redirect(`/nearby?${sp.toString()}`);
     }
@@ -229,7 +244,10 @@ export default async function NearbyPage({
                           {r.name}
                         </Link>
                         <StatusBadge status={r.current_status} />
-                        {r.official?.official_status && (
+                        {r.official?.official_status &&
+                          !r.official.decided_status &&
+                          r.official.official_status.toLowerCase().replace(/[\s_-]+/g, " ") !==
+                            (r.current_status ?? "").toLowerCase().replace(/[\s_-]+/g, " ") && (
                           <span className="rounded-full bg-strong px-2.5 py-[3px] text-xs font-semibold text-body">
                             {r.official.official_status}
                           </span>
@@ -242,7 +260,7 @@ export default async function NearbyPage({
                       </div>
                       {r.summary && (
                         <p className="mt-1 pl-16 text-sm leading-[1.5] text-body">
-                          {r.summary.length > 180 ? `${r.summary.slice(0, 177)}…` : r.summary}
+                          {r.summary.length > 180 ? `${r.summary.slice(0, 177).replace(/\s+\S*$/, "")}…` : r.summary}
                         </p>
                       )}
                     </div>

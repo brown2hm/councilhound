@@ -73,6 +73,32 @@ def council_decision(session: Session, city_project_id: int | None) -> dict | No
     }
 
 
+def decided_by_record(session: Session) -> dict[int, str]:
+    """{official record id: 'approved' | 'denied'} for every record whose
+    project a deciding body has ruled on while the official record still
+    says something else: council_decision's rule, for lists. A list shows
+    one status per row, so it must not go on saying "Under Review" (or the
+    topic's own "in progress") about a project the page itself calls denied."""
+    rows = session.execute(
+        select(ProjectLink.city_project_id, Project.decision_outcome, Project.official_status,
+               ItemDecision.source, Meeting.body)
+        .join(Project, Project.id == ProjectLink.project_id)
+        .join(ItemDecision, ItemDecision.agenda_item_id == Project.decision_item_id)
+        .join(Meeting, Meeting.id == ItemDecision.meeting_id)
+        .where(ProjectLink.city_project_id.isnot(None),
+               Project.status_source == "decision",
+               Project.decision_outcome.in_(SHOWN))).all()
+    out: dict[int, str] = {}
+    for cp_id, outcome, official, source, body_key in rows:
+        if normalize_official(official) == outcome:
+            continue
+        body = bodies.REGISTRY.bodies.get(body_key)
+        if source in ("official", "recording") or (
+                source == "agenda" and body is not None and body.agenda_has_outcomes):
+            out[cp_id] = outcome
+    return out
+
+
 def project_for_entity(session: Session, entity_id: int) -> Project | None:
     """The project whose official record is this entity's (its page's
     subject), if any."""

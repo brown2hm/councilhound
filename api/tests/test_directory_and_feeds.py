@@ -307,6 +307,11 @@ def test_council_decision_shows_when_the_city_page_is_behind(client, db):
                         "source": "official", "estimated": False}
     # the topic page's official-record block carries the same decision
     assert client.get("/entities/willard-way-townhomes").json()["official"]["council_decision"] == decision
+    # and lists stop calling a decided project pending: the directory card
+    # and Near me carry the decision in place of "Under Review"
+    card = next(e for e in client.get("/entities/", params={"official": True}).json()
+                if e["slug"] == "willard-way-townhomes")
+    assert card["current_status"] == "approved" and card["official"]["decided_status"] == "approved"
 
     # once the city's page catches up there is nothing to add
     project = db.scalar(select(CityProject).where(CityProject.external_slug == "willard-way"))
@@ -314,6 +319,9 @@ def test_council_decision_shows_when_the_city_page_is_behind(client, db):
     db.commit()
     _rebuild(db)
     assert client.get("/development/willard-way").json()["council_decision"] is None
+    card = next(e for e in client.get("/entities/", params={"official": True}).json()
+                if e["slug"] == "willard-way-townhomes")
+    assert card["official"]["decided_status"] is None
 
 
 def test_project_page_carries_its_case_numbers_history(client, db, monkeypatch):

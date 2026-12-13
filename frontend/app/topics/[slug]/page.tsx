@@ -11,6 +11,7 @@ import Jargon from "@/components/Jargon";
 import StatusBadge from "@/components/StatusBadge";
 import VoteBlock from "@/components/VotePills";
 import { api, formatDate, type EntityDetail, type EntityThread, type TimelineEntry } from "@/lib/api";
+import { splitSentences } from "@/lib/format";
 import { requireRecord } from "@/lib/not-found";
 
 export const revalidate = 300;
@@ -47,7 +48,7 @@ const stripMarkers = (t: string) => t.replace(/\s*\[\w+\]\s*/g, " ").trim();
  * breaks where the extractor changed subject ("Separately," …), or every
  * three sentences. */
 function splitSummary(summary: string): { lede: string; paras: string[] } {
-  const sentences = summary.split(/(?<=[.!?])\s+(?=[A-Z\d“(])/);
+  const sentences = splitSentences(summary);
   const lede = sentences[0] ?? summary;
   const rest = sentences.slice(1);
   const paras: string[] = [];

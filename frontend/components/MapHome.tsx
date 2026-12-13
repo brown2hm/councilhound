@@ -131,6 +131,9 @@ function headlineOf(h: string): string {
 function dateLabel(c: ProjectChangeItem): string {
   if (c.change_kind === "standing") return c.official_status ?? c.stage ?? "";
   if (c.upcoming && c.event_date) return `Starts ${formatDay(c.event_date)}`;
+  // a status move is dated by the record (the County sets "Approved" a day
+  // or weeks after the Board votes), so don't let it read as the vote's date
+  if (c.change_kind === "status") return `Record updated ${formatDay(c.event_date ?? c.date)}`;
   return formatDay(c.event_date && !c.upcoming ? c.event_date : c.date);
 }
 
@@ -1052,7 +1055,8 @@ export default function MapHome({
           </p>
         )}
 
-        <div className="pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 lg:block">
+        {/* the intro steps aside once a change is picked: on a narrow map it sat on top of the selected pin */}
+        <div className={`pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 transition-opacity duration-300 lg:block ${selected ? "opacity-0" : "opacity-100"}`} aria-hidden={selected ? true : undefined}>
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--ch-panel-text)]">{j.name}</p>
           <h1 className="mt-1.5 font-display text-[30px] font-medium leading-[1.1] text-[color:var(--ch-panel-strong)]">
             See what changed, where it changed

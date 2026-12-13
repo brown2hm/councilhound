@@ -37,7 +37,7 @@ function lede(m: MemberDetail): string {
   if (r.votes === 0) return `No recorded votes yet${isMayor ? "; the mayor votes only to break a tie" : ""}.`;
   const body = m.body ? bodyShort(m.body) : "";
   const parts = [
-    `${r.votes} recorded ${r.votes === 1 ? "vote" : "votes"} in ${r.meetings} ${body} ${r.meetings === 1 ? "meeting" : "meetings"} since ${r.first_vote ? monthYear(r.first_vote) : ""}${isMayor ? ", cast only to break ties" : ""}.`,
+    `${r.votes} recorded ${r.votes === 1 ? "vote" : "votes"} in ${r.meetings} ${body} ${r.meetings === 1 ? "meeting" : "meetings"} since ${r.first_vote ? monthYear(r.first_vote) : ""}${isMayor && r.votes <= r.contested ? ", cast only to break ties" : ""}.`,
   ];
   if (r.contested > 0) {
     const mt = r.minority;
@@ -296,7 +296,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
                   .{" "}
                 </>
               )}
-              {isMayor && "The mayor votes only to break a tie. "}
+              {isMayor && r.votes <= r.contested && "The mayor votes only to break a tie. "}
               {r.last_vote && !member.is_current && `Last vote ${formatDate(r.last_vote)}.`}
             </div>
             <div className="mt-3.5">

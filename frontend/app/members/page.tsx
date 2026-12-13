@@ -93,7 +93,7 @@ function RecordNote({ status }: { status?: MemberRecordStatus }) {
   }
   if (status.unrecorded_meetings > 0 && status.unrecorded_latest) {
     parts.push(
-      `${plural(status.unrecorded_meetings, "later meeting", "later meetings")}, the latest on ${formatDate(
+      `${plural(status.unrecorded_meetings, `later ${status.label} meeting`, `later ${status.label} meetings`)}, the latest on ${formatDate(
         status.unrecorded_latest,
       )}, ${status.unrecorded_meetings === 1 ? "has" : "have"} no votes on record yet.`,
     );

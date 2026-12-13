@@ -46,7 +46,7 @@ function isActive(href: string, pathname: string) {
 function linkClasses(href: string, pathname: string, mobile = false) {
   const active = isActive(href, pathname);
   const isAsk = href === "/ask";
-  const shape = mobile ? "block rounded-xl px-4 py-3 text-[15px]" : "whitespace-nowrap rounded-full px-3 py-2 text-sm xl:px-3.5";
+  const shape = mobile ? "block rounded-xl px-4 py-3 text-[15px]" : "whitespace-nowrap rounded-full px-3 py-2 text-sm min-[1440px]:px-3.5";
   if (isAsk) return `${shape} font-semibold text-hound ${active ? "bg-card" : "hover:bg-soft"}`;
   if (active) return `${shape} bg-card font-medium text-ink`;
   return `${shape} font-medium text-muted hover:text-ink`;
@@ -61,7 +61,9 @@ export default function NavLinks() {
 
   return (
     <>
-      <div className="hidden min-w-0 flex-1 items-center justify-end gap-3 lg:flex">
+      {/* the full row needs about 1,260px with the logo and switcher; below
+          that it clipped ("ear me"), so narrower windows get the menu button */}
+      <div className="hidden min-w-0 flex-1 items-center justify-end gap-3 xl:flex">
         <nav className="flex gap-1">
           {nav().map((n) => (
             <Link key={n.href} href={n.href} className={linkClasses(n.href, pathname)}>
@@ -69,7 +71,7 @@ export default function NavLinks() {
             </Link>
           ))}
         </nav>
-        {pathname !== "/search" && <SearchBox className="w-[240px] xl:w-[300px]" />}
+        {pathname !== "/search" && <SearchBox className="w-[180px] shrink-0 min-[1440px]:w-[300px]" />}
         <AccountLink />
       </div>
 
@@ -78,7 +80,7 @@ export default function NavLinks() {
         aria-label={open ? "Close menu" : "Open menu"}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline lg:hidden"
+        className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline xl:hidden"
       >
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
           {open ? (
@@ -90,7 +92,7 @@ export default function NavLinks() {
       </button>
 
       {open && (
-        <nav className="absolute inset-x-0 top-16 z-20 border-b border-hairline bg-canvas px-4 pb-4 pt-2 shadow-lg lg:hidden">
+        <nav className="absolute inset-x-0 top-16 z-20 border-b border-hairline bg-canvas px-4 pb-4 pt-2 shadow-lg xl:hidden">
           <SearchBox className="mb-2" />
           {nav().map((n) => (
             <Link key={n.href} href={n.href} className={linkClasses(n.href, pathname, true)}>

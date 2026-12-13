@@ -181,10 +181,13 @@ function OfficialCard({ e }: { e: EntitySummary }) {
       </div>
       <div className="-mt-1 text-[12px] text-muted">
         {o.project_type}
-        {o.official_status && (
+        {/* a decision the official page hasn't caught up with wins on a card */}
+        {(o.decided_status || o.official_status) && (
           <>
             {" · "}
-            <span className="font-semibold text-body">{o.official_status}</span>
+            <span className="font-semibold text-body">
+              {o.decided_status ? o.decided_status.charAt(0).toUpperCase() + o.decided_status.slice(1) : o.official_status}
+            </span>
           </>
         )}
         {o.address && (
@@ -427,6 +430,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
               page={page}
               hasMore={hasMore}
               basePath="/topics"
+              labels={["Previous", "Next"]}
               params={{
                 type: searchParams.type,
                 official: searchParams.official,
