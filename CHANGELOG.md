@@ -30,8 +30,8 @@ page read as one design, and break up the long record pages.
 - **Header.** The nav links no longer clip on inner pages in a wide window:
   the search box gives up width first.
 - **Floating cards.** From laptop width up the home map fills the page and
-  the change cards float over its right side: 86% white with a light blur
-  and a soft shadow, the open card nearly solid. The gaps between cards let
+  the change cards float over its right side with a light blur and a soft
+  shadow: unselected cards 60% white, the open card nearly solid. The gaps between cards let
   clicks and drags through to the map, and the camera keeps pins clear of
   the column. Phones keep the cards stacked under the map.
 

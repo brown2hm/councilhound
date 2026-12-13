@@ -183,8 +183,15 @@
     backdrop-filter: blur(10px) saturate(1.15);
     box-shadow: 0 0 0 1px rgb(28 42 34 / 0.1), 0 10px 30px -6px rgb(28 42 34 / 0.22);
   }
+  /* unselected cards sit back: more of the map shows through until hovered */
+  .ch-float--card {
+    background: rgb(255 255 255 / 0.6);
+    /* a lighter blur than the panels', or the map behind turns to plain white */
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
   .ch-float--card:hover {
-    background: rgb(255 255 255 / 0.96);
+    background: rgb(255 255 255 / 0.94);
     box-shadow: 0 0 0 1px theme("colors.muted-soft"), 0 12px 32px -6px rgb(28 42 34 / 0.26);
   }
   /* the open card is the one being read: nearly solid */

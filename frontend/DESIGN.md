@@ -139,7 +139,7 @@ The radius scale is flatter than Tailwind's default and is overridden in
 | `rounded-full` | pill | Badges, chips, pills, toggles |
 
 No drop shadows except on map pins, map tooltips and the change cards that
-float over the home map (`.ch-float` in `globals.css`: 86% white, a light blur
+float over the home map (`.ch-float` in `globals.css`: 60% white for unselected cards and nearly solid for the open one, a light blur
 and one soft shadow, from `lg` up only).
 
 ## Patterns
