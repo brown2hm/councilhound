@@ -26,6 +26,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
+from councilhound.extraction.roll_call import reconcile
 from councilhound.config import ANTHROPIC_API_KEY
 from councilhound.db.models import (
     AgendaItem,
@@ -117,6 +118,7 @@ EXTRACTION_TOOL = {
                                 "properties": {
                                     "description": {"type": "string", "description": "The motion voted on."},
                                     "motion_result": {"type": "string", "enum": ["passed", "failed", "deferred"]},
+                                    "tally_text": {"type": "string", "description": "The record's own sentence(s) giving this motion's result and naming any members opposed, abstaining, recused or absent, copied verbatim (e.g. 'The motion failed by a vote of 3-8-1. Commissioners A and B voted in opposition. Commissioner C abstained.'). Omit when the record has no such sentence."},
                                     "vote_breakdown": {
                                         "type": "object",
                                         "description": "Member last name -> yes|no|abstain|absent. Copy a recorded roll call as is. When the minutes say the motion passed (or failed) unanimously and record who was present, list every member recorded present as yes (no if it failed unanimously) and every member recorded absent as absent; a unanimous result plus recorded attendance is a complete breakdown. Empty only when neither a roll call nor attendance is recorded.",
@@ -577,7 +579,7 @@ def apply_extraction(session: Session, meeting: Meeting, data: dict) -> None:
                 agenda_item_id=row.id,
                 description=vote.get("description"),
                 motion_result=vote.get("motion_result"),
-                vote_breakdown=vote.get("vote_breakdown") or {},
+                vote_breakdown=reconcile(vote.get("vote_breakdown") or {}, vote.get("tally_text")),
             ))
 
         comments_item = _is_comments_item(item.get("title"))
