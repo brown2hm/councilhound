@@ -190,8 +190,8 @@ def list_entities(
         query = query.where(or_(Entity.entity_type == "person",
                                 not_(Entity.name.op("~*")(PROCEDURAL_TOPIC_PATTERN))))
     if not q:
-        # companion cases and case numbers a project owns list under the
-        # project (a search still finds them; their pages lead to it)
+        # a companion case lists under its project (a search still finds
+        # it; its page leads to the lead's)
         homed = list(entity_homes(session))
         if homed:
             query = query.where(Entity.id.not_in(homed))
@@ -241,7 +241,7 @@ def entity_counts(session: Session = Depends(db_session)):
     shows beside its sections (official projects, people) so a reader can
     see the shape of the record without paging through it."""
     uc = _update_counts()
-    # companion cases and owned case numbers count under their project
+    # a companion case counts under its project
     homed = list(entity_homes(session)) or [-1]
     tracked = (select(Entity.id, Entity.entity_type, uc.c.n).join(uc, Entity.id == uc.c.entity_id)
                .where(Entity.id.not_in(homed)).subquery())
