@@ -223,6 +223,8 @@ class RosterMember(BaseModel):
     name: str
     role: str
     district: str | None = None
+    # other full names the record uses ("Patrick S. Herrity" for Pat Herrity)
+    aliases: list[str] = Field(default_factory=list)
 
 
 class FormerMember(RosterMember):
