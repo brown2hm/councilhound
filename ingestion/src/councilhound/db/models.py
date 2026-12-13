@@ -598,3 +598,79 @@ class IngestRun(Base):
     meetings_processed = Column(Integer, default=0)
     bytes_downloaded = Column(BigInteger, default=0)
     errors = Column(JSON, default=list)
+
+
+# ---------------------------------------------------------------- accounts
+#
+# Accounts exist so Ask can give signed-in people more questions a day and,
+# later, so the home page can follow a person's neighborhood and interests.
+# Sign-in is passwordless (an emailed link, or Google). We keep as little as
+# we can: the email, and where a person sets one, a neighborhood rounded to
+# about a kilometre plus the district it falls in. Never a street address.
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(Text, nullable=False, unique=True)       # lowercased
+    google_sub = Column(String, unique=True)                # Google's stable account id
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_login_at = Column(DateTime(timezone=True))
+    # the neighborhood: a point rounded to 2 decimals (~1 km) and the
+    # person's own name for it, plus the district it falls in where the
+    # jurisdiction has districts
+    area_lat = Column(Numeric)
+    area_lng = Column(Numeric)
+    area_label = Column(Text)
+    district = Column(String)
+    # topic types and themes the person cares about (free strings, e.g.
+    # "housing", "transportation"); followed records stay in
+    # topic_subscriptions, matched by email
+    interests = Column(JSON, nullable=False, default=list)
+
+
+class UserSession(Base):
+    """A signed-in browser. The cookie holds a random token; only its
+    SHA-256 is stored, so a database leak can't be replayed as a login."""
+    __tablename__ = "user_sessions"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    last_seen_at = Column(DateTime(timezone=True))
+
+
+class LoginToken(Base):
+    """An emailed sign-in link: single use, short-lived, hashed like sessions."""
+    __tablename__ = "login_tokens"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(Text, nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True)
+    next_path = Column(Text)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True))
+
+
+class AskUsage(Base):
+    """One row per Ask question: the durable counter behind the daily caps
+    (it survives deploys and restarts, unlike the in-memory burst window)
+    and the record of what each answer cost. Anonymous visitors are a
+    salted hash of their IP, never the address itself."""
+    __tablename__ = "ask_usage"
+
+    id = Column(Integer, primary_key=True)
+    asked_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    visitor = Column(String, nullable=False, index=True)
+    status = Column(String, nullable=False, default="started")  # started | answered | failed
+    input_tokens = Column(Integer, nullable=False, default=0)
+    output_tokens = Column(Integer, nullable=False, default=0)
+    cache_read_tokens = Column(Integer, nullable=False, default=0)
+    cache_write_tokens = Column(Integer, nullable=False, default=0)
+    web_searches = Column(Integer, nullable=False, default=0)
+    cost_usd = Column(Numeric(10, 5), nullable=False, default=0)

@@ -25,7 +25,7 @@ import queue
 import re
 import threading
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -39,9 +39,9 @@ from councilhound.db.models import (
 from councilhound.db.session import get_session
 from councilhound.embeddings.embed import embed_query  # noqa: F401  (tests patch it here)
 
-from app import ask_tools, candidates, terms, web_search
+from app import ask_tools, candidates, terms, usage, web_search
 from app.db import db_session
-from app.ratelimit import check_ask_rate
+from app.accounts import optional_user
 from app.routers import members as members_router
 
 log = logging.getLogger(__name__)
@@ -563,7 +563,7 @@ def _client():
 
 
 def _create(client, messages: list, final: bool):
-    return client.beta.messages.create(
+    response = client.beta.messages.create(
         model=ASK_MODEL,
         max_tokens=16000,
         system=[{"type": "text", "text": ANSWER_SYSTEM, "cache_control": {"type": "ephemeral"}}],
@@ -574,6 +574,8 @@ def _create(client, messages: list, final: bool):
         fallbacks="default",
         messages=messages,
     )
+    usage.record(ASK_MODEL, response)
+    return response
 
 
 _MARKER = re.compile(r"\s?\[\d+(?:\s*,\s*\d+)*\]")
@@ -673,31 +675,61 @@ def _package(session: Session, answer: str, sources: ask_tools.Sources) -> dict:
             "members": _members(session, cited_sources)}
 
 
-@router.post("/", dependencies=[Depends(check_ask_rate)])
-def ask(req: AskRequest, session: Session = Depends(db_session)):
-    return run_ask(session, req.question, history=req.history)
+@router.get("/quota")
+def quota(request: Request, session: Session = Depends(db_session),
+          user=Depends(optional_user)):
+    """Today's questions so far and the cap, for the Ask page's count."""
+    return {"signed_in": user is not None,
+            "used": usage.used_today(session, user, usage.visitor_key(request)),
+            "limit": usage.limit_for(user)}
 
 
-@router.post("/stream", dependencies=[Depends(check_ask_rate)])
-def ask_stream(req: AskRequest):
+@router.post("/")
+def ask(req: AskRequest, request: Request, session: Session = Depends(db_session),
+        user=Depends(optional_user)):
+    usage_id = usage.admit(request, session, user)
+    ok = False
+    with usage.metering() as meter:
+        try:
+            result = run_ask(session, req.question, history=req.history)
+            ok = True
+            return result
+        finally:
+            session.rollback()
+            usage.finish(session, usage_id, meter, ok)
+
+
+@router.post("/stream")
+def ask_stream(req: AskRequest, request: Request, session: Session = Depends(db_session),
+               user=Depends(optional_user)):
     """The same answer as POST /ask/, as newline-delimited JSON: a
     {"type": "step", "label"} line per lookup while the agent works, then
-    {"type": "answer", ...} (or {"type": "error", "message"})."""
+    {"type": "answer", ...} (or {"type": "error", "message"}). The caps are
+    checked before the stream starts, so a refusal is a plain 429/403."""
+    usage_id = usage.admit(request, session, user)
     events: queue.Queue = queue.Queue()
 
     def work():
         session = get_session()
-        try:
-            result = run_ask(session, req.question, history=req.history,
-                             on_step=lambda label: events.put({"type": "step", "label": label}))
-            events.put({"type": "answer", **result})
-        except Exception:
-            log.exception("ask failed")
-            events.put({"type": "error",
-                        "message": "The hound hit a snag. Try again in a minute."})
-        finally:
-            session.close()
-            events.put(None)
+        ok = False
+        with usage.metering() as meter:
+            try:
+                result = run_ask(session, req.question, history=req.history,
+                                 on_step=lambda label: events.put({"type": "step", "label": label}))
+                events.put({"type": "answer", **result})
+                ok = True
+            except Exception:
+                log.exception("ask failed")
+                events.put({"type": "error",
+                            "message": "The hound hit a snag. Try again in a minute."})
+            finally:
+                try:
+                    session.rollback()
+                    usage.finish(session, usage_id, meter, ok)
+                except Exception:
+                    log.exception("recording ask usage failed")
+                session.close()
+                events.put(None)
 
     threading.Thread(target=work, daemon=True).start()
 
