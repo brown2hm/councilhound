@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { useJurisdiction } from "@/components/JurisdictionProvider";
 
 const STATUSES = ["proposed", "in_progress", "approved", "denied", "deferred", "completed", "withdrawn"];
@@ -89,6 +90,9 @@ export default function DirectoryFilters() {
 
   const kind = params.get("official") === "true" ? "official" : (params.get("type") ?? "");
   const recurring = params.get("active") !== "0";
+  // phones: the five selects fold behind one button, so results show on the first screen
+  const [open, setOpen] = useState(false);
+  const active = ["type", "official", "status", "body", "days", "sort"].filter((k) => params.get(k)).length + (recurring ? 0 : 1);
 
   return (
     <form
@@ -104,8 +108,18 @@ export default function DirectoryFilters() {
         defaultValue={params.get("q") ?? ""}
         placeholder="Filter by name…"
         aria-label="Filter by name"
-        className="min-w-[200px] flex-1 rounded-xl border border-hairline bg-white px-3.5 py-2 text-[13px] outline-none placeholder:text-muted-soft focus:border-forest focus:ring-2 focus:ring-forest/20"
+        className="min-w-[160px] flex-1 rounded-xl border border-hairline bg-white px-3.5 py-2 text-[13px] outline-none placeholder:text-muted-soft focus:border-forest focus:ring-2 focus:ring-forest/20"
       />
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls="directory-filters"
+        className="rounded-xl border border-hairline bg-white px-3.5 py-2 text-[13px] font-semibold text-ink sm:hidden"
+      >
+        Filters{active ? ` (${active})` : ""}
+      </button>
+      <div id="directory-filters" className={`${open ? "flex" : "hidden"} w-full flex-wrap items-center gap-2 sm:contents`}>
       <Select
         name="kind"
         label="Kind"
@@ -149,6 +163,7 @@ export default function DirectoryFilters() {
         </span>
         Recurring only
       </button>
+      </div>
       {/* hidden mirrors keep the other facets when the name filter submits */}
       {["type", "official", "view", "status", "body", "days", "sort", "active"].map((k) =>
         params.get(k) ? <input key={k} type="hidden" name={k} value={params.get(k)!} /> : null,

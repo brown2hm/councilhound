@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased — design polish (December 2026)
+
+From a design review of both live sites: give the map the screen, make every
+page read as one design, and break up the long record pages.
+
+- **Home band.** The agendas and the question box are one slim row above the
+  map (about 80px, down from 195px). Each meeting is a ticket with a date
+  stub in its body's tint and the agenda on one line; on phones the tickets
+  scroll sideways and the question box is left to the header menu, so the
+  map starts near the top of the screen.
+- **Home map.** The map eases down into its tilted view on load (skipped for
+  reduced motion), 3D buildings draw from zoom 13, and the intro card steps
+  aside once the reader drags or zooms. Only the newest changes pulse (the
+  last 7 days, or the single newest). A crowded map draws smaller pins. The
+  tour covers the 10 newest changes and has previous and next buttons.
+- **Change list.** The list keeps one width, so the map no longer resizes
+  mid-flight and the picked card lands whole. The open card has a lighter
+  forest outline and a shorter photo. A list longer than 12 shows 10 and a
+  "Show all" button; picking a later pin opens the rest.
+- **Type.** Every page title and the section heads on topic, meeting and
+  member pages are set in Newsreader, as DESIGN.md already said.
+- **Project records.** A locator map in the home map's style (tilted, 3D,
+  one pin) sits beside the photo in the header. The meeting history shows
+  its four latest meetings and folds the rest; a link into a folded meeting
+  opens it. The section links stick under the header.
+- **Phones.** Members are stacked entries instead of a squeezed table, and
+  the Projects filters fold behind one "Filters" button.
+- **Header.** The nav links no longer clip on inner pages in a wide window:
+  the search box gives up width first.
+
 ## Unreleased — election results (November 2026)
 
 The November 3 City election is over, but the site still described it as
