@@ -79,6 +79,7 @@ STAGE_LOCK_KEYS = {
     "voice_match": 7,
     "notify": 8,
     "recording_votes": 9,
+    "shared_model": 10,
 }
 
 

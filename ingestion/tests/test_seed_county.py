@@ -194,3 +194,18 @@ def test_district_alias_follows_the_seat(db_session):
     row = db_session.scalar(select(EntityAlias).where(EntityAlias.alias == "Hunter Mill District Commissioner"))
     assert db_session.get(Entity, row.entity_id).name == "Paul Thomas"
     assert move_district_aliases(db_session, body) == 0  # settled
+
+
+def test_roster_aliases_resolve_a_spelled_out_name(db_session):
+    from councilhound.db.models import EntityAlias
+    from councilhound.entities import resolve_entity
+
+    board = Registry.from_config(JurisdictionConfig.load("fairfax_county_va")).bodies["board_of_supervisors"]
+    pat = resolve_entity(db_session, "person", "Pat Herrity")
+    db_session.flush()
+    from councilhound.seed import seed_member_aliases
+    assert seed_member_aliases(db_session, board) == 2
+    db_session.flush()
+    aliases = {a.alias for a in db_session.query(EntityAlias).filter_by(entity_id=pat.id)}
+    assert "Patrick S. Herrity" in aliases or "Patrick Herrity" in aliases
+    assert resolve_entity(db_session, "person", "Patrick S. Herrity", create=False).id == pat.id
