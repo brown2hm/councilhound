@@ -550,6 +550,43 @@ def purge_entity_cmd(slugs, apply_):
             session.commit()
 
 
+@cli.command("purge-boilerplate")
+@click.option("--apply", "apply_", is_flag=True, help="delete (default: dry-run print of what would go)")
+def purge_boilerplate_cmd(apply_):
+    """Delete the agenda-furniture topics made before the extractor learned
+    to refuse them (procedural.is_not_a_topic: the ADA accommodation notice,
+    the moment of silence, the roll call, a bare district name). They are
+    already hidden from the directory and feeds; this removes their pages.
+    People and official project records are never touched."""
+    from councilhound.db.session import get_session
+    from councilhound.dedupe import purge_boilerplate
+
+    with get_session() as session:
+        purged = purge_boilerplate(session, apply=apply_)
+        for slug, entity_type, counts in purged:
+            click.echo(f"{'purged' if apply_ else 'would purge'} {slug} [{entity_type}]: {counts}")
+        if apply_:
+            session.commit()
+        click.echo(f"{len(purged)} topic(s) {'purged' if apply_ else 'would be purged (use --apply)'}")
+
+
+@cli.command("retype-places")
+@click.option("--apply", "apply_", is_flag=True, help="retype (default: dry-run print)")
+def retype_places_cmd(apply_):
+    """Make project entities that are a bare school name ("Daniels Run
+    Elementary School") locations, so their status moves leave the Briefing."""
+    from councilhound.db.session import get_session
+    from councilhound.dedupe import retype_places
+
+    with get_session() as session:
+        hits = retype_places(session, apply=apply_)
+        for slug, name in hits:
+            click.echo(f"{'retyped' if apply_ else 'would retype'} {slug} ({name}) -> location")
+        if apply_:
+            session.commit()
+        click.echo(f"{len(hits)} entit(ies) {'retyped' if apply_ else 'would be retyped (use --apply)'}")
+
+
 @cli.command("delete-meeting")
 @click.option("--clip-id", required=True, help="the meeting to remove, by Granicus clip_id")
 @click.option("--replaced-by", default=None,

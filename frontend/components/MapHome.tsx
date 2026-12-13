@@ -230,6 +230,8 @@ interface MeetingMention {
   watch_url: string | null;
 }
 interface EntityRecord {
+  // set when this entity's page is a project's (a companion case)
+  project_home?: string;
   timeline: MeetingMention[];
   upcoming: { event_id: string; title: string; starts_at: string | null }[];
 }
@@ -251,7 +253,11 @@ function useProjectRecord(slug: string, entitySlug: string | null) {
         .catch(() => null);
     Promise.all([
       get<ProjectRecord>(`/development/${encodeURIComponent(slug)}`),
-      entitySlug ? get<EntityRecord>(`/entities/${encodeURIComponent(entitySlug)}`) : Promise.resolve(null),
+      entitySlug
+        ? get<EntityRecord>(`/entities/${encodeURIComponent(entitySlug)}`).then((e) =>
+            e?.project_home ? get<EntityRecord>(`/entities/${encodeURIComponent(e.project_home)}`) : e,
+          )
+        : Promise.resolve(null),
     ]).then(([r, e]) => {
       if (!live) return;
       setRecord(r);

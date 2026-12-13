@@ -259,6 +259,38 @@ bodies:
     color: 3
     default_meeting_type: prab_meeting
     upcoming: {contains: [prab, park and recreation, parks and recreation]}
+    roster:
+      # The minutes record votes by surname and the agendas list the
+      # liaisons, so the roster is pinned. Members and dates from the PRAB
+      # minutes (Oct 2024 to Jul 2026) and agendas (to Dec 2026). Liaisons
+      # who also sit elsewhere are named as their other body has them, so
+      # one person carries both records (Matthew T. Rice, Amit Hickman).
+      parser: static
+      surname_aliases: false
+      roles:
+        chair: {title: PRAB Chair}
+        vice_chair: {title: PRAB Vice Chair}
+        member: {title: PRAB Member}
+      static:
+        - {name: Sarah Ross, role: chair}
+        - {name: Kelly O'Brien, role: vice_chair, aliases: ["Kelly O’Brien"]}
+        - {name: Chuck Paceley, role: member}
+        - {name: Matthew T. Rice, role: member, aliases: [Matt Rice]}
+        - {name: Douglas Stewart, role: member}
+        - {name: Diana Gibson, role: member}
+        - {name: Yolanda Ortiz, role: member}
+        - {name: Rob Knowles, role: member}
+        - {name: Amit Hickman, role: member}
+        - {name: Laurie Curtin, role: member}
+        - {name: Susan Kuiler, role: member}
+        - {name: Pat Zook, role: member}
+        - {name: Anne McMorrow, role: member}
+      former:
+        - {name: Rusty Russell, role: member, served_until: 2026-07-09}
+        - {name: Cheryl Neway, role: member, served_until: 2026-02-12}
+        - {name: Matt Hoffert, role: member, served_until: 2025-06-12}
+        - {name: Kelsey Sandoval, role: member, served_until: 2025-02-13}
+        - {name: Rachel M. McQuillen, role: member, served_until: 2024-12-12}
   - key: hhcab
     label: Housing and Healthy Communities Advisory Board
     short: housing board
@@ -271,6 +303,35 @@ bodies:
       - {contains: committee, type: hhcab_committee}
     default_meeting_type: hhcab_meeting
     upcoming: {contains: [hhcab, housing and healthy communities]}
+    roster:
+      # The agendas name no one; the minutes' attendance tables do (Feb 2025
+      # to Jun 2026, 17 appointed members). Committee votes resolve against
+      # the same roster; the Home Sharing committee's guests from Fairfax
+      # Village in the City (Agee, Raiger) are not members and stay unmatched.
+      parser: static
+      surname_aliases: false
+      roles:
+        chair: {title: HHCAB Chair}
+        vice_chair: {title: HHCAB Vice Chair}
+        member: {title: HHCAB Member}
+      static:
+        - {name: Mark W. Light, role: chair}
+        - {name: Susan LaCroix, role: vice_chair}
+        - {name: Angelica Delboy, role: member}
+        - {name: Ashley Anderson, role: member}
+        - {name: Dominic Bonaiuto, role: member}
+        - {name: Eleanor M. Vincent, role: member}
+        - {name: Emily S. Ihara, role: member}
+        - {name: Eric H. Jensen, role: member}
+        - {name: Erika Wilber, role: member}
+        - {name: Gabriel Derosier, role: member}
+        - {name: Ginny G. Atwood, role: member}
+        - {name: James Gillespie, role: member, aliases: [Jim Gillespie]}
+        - {name: John E. Napolitano, role: member}
+        - {name: Judith Cabelli, role: member}
+        - {name: Lauren Cattaneo, role: member}
+        - {name: Lesley W. Hatch, role: member}
+        - {name: Seth Opoku-Yeboah, role: member}
 
 projects:
   adapter: fairfaxva_opencities

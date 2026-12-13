@@ -36,7 +36,9 @@ def test_city_registry_matches_the_old_literals():
         "chairman ", "chair ", "commissioner "}
     assert reg.title_prefixes()[0] == "school board member "  # longest first
     assert reg.role_order() == {"Mayor": 0, "Councilmember": 1, "Chair": 2, "Vice-Chair": 3,
-                                "Commissioner": 4, "School Board Chair": 5, "School Board Member": 6}
+                                "Commissioner": 4, "School Board Chair": 5, "School Board Member": 6,
+                                "PRAB Chair": 7, "PRAB Vice Chair": 8, "PRAB Member": 9,
+                                "HHCAB Chair": 10, "HHCAB Vice Chair": 11, "HHCAB Member": 12}
     assert {(t, b) for _p, t, b in reg.title_roles()} >= {
         ("Mayor", "city_council"), ("Commissioner", "planning_commission"),
         ("School Board Chair", "school_board")}
