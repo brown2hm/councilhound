@@ -290,7 +290,7 @@ def test_briefing_reads_as_decisions_not_a_wall(db_session, monkeypatch):
     m = _meeting(s, 9)
     plaza = resolve_entity(s, "project", "Courthouse Plaza")
     rezoning = resolve_entity(s, "case_number", "Z-26-00137")
-    school = resolve_entity(s, "project", "Providence Elementary School")
+    school = resolve_entity(s, "project", "Providence Elementary School Renovation")
     school.current_status = "approved"
     street = resolve_entity(s, "location", "10300 Willard Way")
     room = resolve_entity(s, "location", "Work Session Room 111")
@@ -336,7 +336,7 @@ def test_briefing_reads_as_decisions_not_a_wall(db_session, monkeypatch):
     assert "[9]" not in text and "[11b]" not in text
     # discussion is listed by name, never as a status change
     assert "STATUS CHANGES" not in text
-    assert "ALSO DISCUSSED (no vote)" in text and "Providence Elementary School" in text
+    assert "ALSO DISCUSSED (no vote)" in text and "Providence Elementary School Renovation" in text
     # the site footer's chase scene, from the public site, at its display size
     html = outbox.html[0]
     assert 'src="https://councilhound.net/brand/email/hunting.png" width="150"' in html
