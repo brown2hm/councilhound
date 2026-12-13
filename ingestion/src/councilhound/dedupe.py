@@ -398,6 +398,24 @@ def purge_entity(session: Session, slug: str, apply: bool = False) -> dict:
     return counts
 
 
+def purge_boilerplate(session: Session, apply: bool = False) -> list[tuple[str, str, dict]]:
+    """Purge the agenda-furniture topics made before the extractor refused
+    them (procedural.is_not_a_topic: the ADA accommodation notice, the
+    moment of silence, the roll call, a bare district name). People and
+    official project records' entities are never touched. Returns
+    (slug, entity_type, counts) per entity; dry-run by default."""
+    from councilhound.db.models import CityProject
+    from councilhound.procedural import is_not_a_topic
+
+    official = set(session.scalars(
+        select(CityProject.entity_id).where(CityProject.entity_id.isnot(None))))
+    doomed = [e for e in session.scalars(
+        select(Entity).where(Entity.entity_type != "person").order_by(Entity.name))
+        if is_not_a_topic(e.name) and e.id not in official and e.canonical_slug]
+    return [(e.canonical_slug, e.entity_type, purge_entity(session, e.canonical_slug, apply=apply))
+            for e in doomed]
+
+
 def delete_meeting(session: Session, meeting_id: int, replaced_by: int | None = None,
                    apply: bool = False) -> dict:
     """Remove a meeting that should never have been ingested — a recording the

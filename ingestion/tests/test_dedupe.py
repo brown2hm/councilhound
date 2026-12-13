@@ -441,3 +441,35 @@ def test_delete_meeting_without_replacement_clears_references(db_session):
     s.commit()
     assert s.get(Meeting, bad.id) is None
     assert s.get(Entity, e.id).first_seen_meeting_id is None
+
+
+def test_purge_boilerplate_takes_only_the_never_a_topic_names(db_session):
+    from councilhound.db.models import CityProject, Entity
+    from councilhound.dedupe import purge_boilerplate
+
+    def entity(name, kind="topic"):
+        e = Entity(entity_type=kind, name=name,
+                   canonical_slug=name.lower().replace(" ", "-"))
+        db_session.add(e)
+        db_session.flush()
+        return e
+
+    entity("Americans with Disabilities Act")
+    entity("Moment of Silence")
+    entity("Proclamations")  # procedural, but can be news: kept
+    entity("Housing Strategy")
+    entity("Roll Call", kind="person")  # people are never purged
+    official = entity("Pledge of Allegiance Plaza Adjournment", kind="project")
+    db_session.add(CityProject(external_slug="plaza", name="Plaza", detail_url="u",
+                               entity_id=official.id))
+    db_session.commit()
+
+    preview = purge_boilerplate(db_session)
+    assert [slug for slug, _, _ in preview] == [
+        "americans-with-disabilities-act", "moment-of-silence"]
+    assert db_session.scalar(select(func.count(Entity.id))) == 6  # dry run
+
+    purge_boilerplate(db_session, apply=True)
+    db_session.commit()
+    assert sorted(db_session.scalars(select(Entity.canonical_slug))) == [
+        "housing-strategy", "pledge-of-allegiance-plaza-adjournment", "proclamations", "roll-call"]
