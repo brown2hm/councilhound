@@ -3,7 +3,8 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, LngLatBoundsLike, Map as MLMap, Marker, Popup } from "maplibre-gl";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import ImpactHeat, { HeatContext } from "@/components/ImpactHeat";
 import { useJurisdiction } from "@/components/JurisdictionProvider";
 import type { DistrictMap, DistrictSeat, ProjectChangeItem } from "@/lib/api";
 import corridorData from "@/lib/corridors.json";
@@ -171,6 +172,7 @@ interface ProjectRecord {
   division: string | null;
   documents: { label: string; url: string }[];
   official_timeline: string[];
+  has_evaluation?: boolean;
   council_decision?: { status: "approved" | "denied"; date: string; meeting_id: number } | null;
 }
 interface MeetingMention {
@@ -251,6 +253,8 @@ const applicantOf = (c: ProjectChangeItem) => {
 function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose: () => void }) {
   const { record, entity, loading } = useProjectRecord(change.slug, change.entity_slug);
   const [moreAbout, setMoreAbout] = useState(false);
+  const heat = useContext(HeatContext);
+  const heatOn = !!heat?.picked.includes(change.slug);
   const corridor = corridorOf(change.slug);
   const docs = record?.documents ?? [];
   const meetings = (entity?.timeline ?? []).slice(0, 4);
@@ -434,6 +438,16 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
         <Link href={`/ask?q=${encodeURIComponent(`What's the latest on ${change.name}?`)}`} className="py-1.5 text-ink underline underline-offset-2 hover:text-body">
           Ask about it
         </Link>
+        {heat && record?.has_evaluation && (
+          <button
+            type="button"
+            aria-pressed={heatOn}
+            onClick={() => (heatOn ? heat.hide() : heat.show(change.slug))}
+            className="py-1.5 text-ink underline underline-offset-2 hover:text-body"
+          >
+            {heatOn ? "Hide spending heat" : "Show spending heat"}
+          </button>
+        )}
         <button type="button" onClick={onClose} className="ml-auto py-1.5 text-muted underline underline-offset-2 hover:text-ink">
           Close
         </button>
@@ -581,6 +595,23 @@ export default function MapHome({
   const [showDistricts, setShowDistricts] = useState(false);
   const [districtMap, setDistrictMap] = useState<DistrictMap | null>(null);
   const [districtsFailed, setDistrictsFailed] = useState(false);
+  // spending heat from the impact analyses: one project, or several added together
+  const [heatOpen, setHeatOpen] = useState(false);
+  const [heatPicked, setHeatPicked] = useState<string[]>([]);
+  const heatControls = useMemo(
+    () =>
+      j.features.impact
+        ? {
+            picked: heatOpen ? heatPicked : [],
+            show: (slug: string) => {
+              setHeatPicked([slug]);
+              setHeatOpen(true);
+            },
+            hide: () => setHeatOpen(false),
+          }
+        : null,
+    [j.features.impact, heatOpen, heatPicked],
+  );
   const districtPopup = useRef<Popup | null>(null);
   const districtsRef = useRef<DistrictMap | null>(null);
   districtsRef.current = districtMap;
@@ -1035,6 +1066,7 @@ export default function MapHome({
   const tourLabel = n > tourStops.length ? `Tour the ${tourStops.length} newest` : "Tour the changes";
 
   return (
+    <HeatContext.Provider value={heatControls}>
     <div data-map-ui={ui} data-map-home className="relative flex flex-col lg:block lg:min-h-0 lg:flex-1">
       {/* wide screens: the map fills the page and the changes float over its right side */}
       <section aria-label="Map of recent project changes" className="relative h-[62vh] min-h-[420px] bg-[var(--ch-ground)] lg:absolute lg:inset-0 lg:h-auto lg:min-h-0">
@@ -1047,7 +1079,7 @@ export default function MapHome({
         )}
 
         {/* the intro steps aside once a change is picked: on a narrow map it sat on top of the selected pin */}
-        <div className={`pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 transition-opacity duration-300 lg:block ${selected || explored ? "opacity-0" : "opacity-100"}`} aria-hidden={selected || explored ? true : undefined}>
+        <div className={`pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 transition-opacity duration-300 lg:block ${selected || explored || heatOpen ? "opacity-0" : "opacity-100"}`} aria-hidden={selected || explored || heatOpen ? true : undefined}>
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--ch-panel-text)]">{j.name}</p>
           <h1 className="mt-1.5 font-display text-[30px] font-medium leading-[1.1] text-[color:var(--ch-panel-strong)]">
             See what changed, where it changed
@@ -1056,6 +1088,10 @@ export default function MapHome({
             {feedCopy.intro ?? <>Updates from the city&apos;s project pages, pinned to the street they affect. Pick a change to fly there.</>}
           </p>
         </div>
+
+        {heatOpen && (
+          <ImpactHeat mapRef={mapRef} ready={ready} picked={heatPicked} onPick={setHeatPicked} onClose={() => setHeatOpen(false)} />
+        )}
 
         <div className="pointer-events-none absolute inset-x-4 bottom-9 flex flex-wrap items-end justify-between gap-3 lg:right-[456px] xl:right-[516px]">
           <div className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] px-3 py-2 text-[12px] text-[color:var(--ch-panel-text)] sm:px-4 sm:py-3 sm:text-[13px]">
@@ -1115,6 +1151,21 @@ export default function MapHome({
             >
               Whole {noun()}
             </button>
+            {j.features.impact && (
+              <button
+                type="button"
+                onClick={() => setHeatOpen((v) => !v)}
+                aria-pressed={heatOpen}
+                className={`min-h-[46px] rounded-2xl border px-4 text-[14px] font-semibold ${
+                  heatOpen
+                    ? "border-transparent bg-[var(--ch-tour-bg)] text-[color:var(--ch-tour-text)]"
+                    : "border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] text-[color:var(--ch-panel-strong)]"
+                }`}
+                title="Where each project's new spending would land, from the impact analyses"
+              >
+                {heatOpen ? "Hide spending heat" : "Spending heat"}
+              </button>
+            )}
             {j.districts && (
               <button
                 type="button"
@@ -1257,5 +1308,6 @@ export default function MapHome({
         </p>
       </aside>
     </div>
+    </HeatContext.Provider>
   );
 }

@@ -5,6 +5,13 @@
 From a design review of both live sites: give the map the screen, make every
 page read as one design, and break up the long record pages.
 
+- **Spending heat on the home map.** A "Spending heat" button (and a link
+  on each analysed project's card) lays the impact analyses' new-spending
+  estimates over the map. Every project is drawn on one fixed scale, dollars
+  a year per acre from $1k to $1M, so projects compare honestly and any set
+  can be added together: all approved, all under construction, or a
+  hand-picked few, with the combined total shown. Fed by one compact
+  endpoint, `GET /development/impact-heat`. Cities with impact analysis only.
 - **Home band.** The agendas and the question box are one slim row above the
   map (about 80px, down from 195px). Each meeting is a ticket with a date
   stub in its body's tint and the agenda on one line; on phones the tickets
