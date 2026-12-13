@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import (
-    meetings, entities, ask, development, districts, election, jurisdiction, members, search,
+    meetings, entities, ask, auth, development, districts, election, jurisdiction, members, search,
     status, subscriptions,
 )
 from councilhound.config import JURISDICTION
@@ -29,20 +29,25 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title=f"CouncilHound API — {JURISDICTION.identity.short_name}", lifespan=lifespan)
 
-# Comma-separated origins; "*" only for local dev. Only the Ask page calls
-# the API from the browser — everything else is server-to-server.
+# Comma-separated origins; "*" only for local dev. The Ask and account pages
+# call the API from the browser with the sign-in cookie, so credentials are
+# allowed; with "*" (dev) any origin is echoed back, since a credentialed
+# response can't use a literal "*".
 _origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_origins,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_origins=[] if "*" in _origins else _origins,
+    allow_origin_regex=".*" if "*" in _origins else None,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "X-Turnstile-Token"],
 )
 
 app.include_router(meetings.router, prefix="/meetings", tags=["meetings"])
 app.include_router(entities.router, prefix="/entities", tags=["entities"])
 app.include_router(development.router, prefix="/development", tags=["development"])
 app.include_router(ask.router, prefix="/ask", tags=["ask"])
+app.include_router(auth.router, prefix="/auth", tags=["auth"])
 app.include_router(members.router, prefix="/members", tags=["members"])
 if JURISDICTION.features.election:
     app.include_router(election.router, prefix="/election", tags=["election"])

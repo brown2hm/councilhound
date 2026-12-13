@@ -35,6 +35,8 @@ from urllib.parse import urlparse
 from councilhound.config import ANTHROPIC_API_KEY
 from councilhound.embeddings.embed import embed_query, embed_texts
 
+from app import usage
+
 log = logging.getLogger(__name__)
 
 WEB_MODEL = os.environ.get("ASK_WEB_MODEL", "claude-haiku-4-5")
@@ -161,6 +163,7 @@ def _call(client, model: str, system: str, tool: dict, query: str, **extra):
     for _ in range(MAX_CONTINUATIONS + 1):
         response = client.beta.messages.create(
             model=model, max_tokens=4000, system=system, tools=[tool], messages=messages, **extra)
+        usage.record(model, response)
         if response.stop_reason == "refusal":
             return []
         blocks.extend(response.content)
