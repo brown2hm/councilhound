@@ -67,15 +67,20 @@ def list_meetings(
 
 
 # housekeeping items never make the list page: minutes, the agenda itself,
-# remote-participation approvals, roll calls, adjournment
+# remote-participation approvals, roll calls, adjournment, the pledge, and
+# the motion to go into a closed meeting (what comes out of one still counts)
 _PROCEDURAL = re.compile(
-    r"\b(minutes|remote participation|adoption of (the )?agenda|adjourn|roll call)\b|call .*to order",
+    r"\b(minutes|remote participation|adoption of (the )?agenda|agenda adoption|adjourn|roll call"
+    r"|pledge of allegiance|changes (in|to) the agenda|convene (a |in |into )?closed)\b|call .*to order"
+    r"|^(breakfast|lunch|dinner)\b",
     re.I)
 _NO_DECISIONS = {"decisions": [], "discussed": [], "votes_passed": 0, "votes_failed": 0, "votes_denied": 0}
 
 
 def _tally(d: dict, outcome: str) -> None:
-    if outcome in ("approved", "deferred", "withdrawn"):
+    # a deferral or withdrawal is not something the body passed; the list
+    # says "2 deferred" from the decisions themselves
+    if outcome == "approved":
         d["votes_passed"] += 1
     elif outcome == "denied":
         d["votes_denied"] += 1

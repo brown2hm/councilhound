@@ -164,6 +164,8 @@ export interface MeetingDetail extends Omit<MeetingSummary, "agenda_item_count" 
 export interface EntityOfficialCard {
   slug: string;
   official_status: string | null;
+  /** approved | denied when a deciding body has ruled and the official page lags */
+  decided_status?: string | null;
   project_type: string | null;
   address: string | null;
   image_url: string | null;
@@ -247,6 +249,7 @@ export interface NearbyResult {
   official: {
     slug: string;
     official_status: string | null;
+    decided_status?: string | null;
     project_type: string | null;
     image_url: string | null;
     has_evaluation: boolean;

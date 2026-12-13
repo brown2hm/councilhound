@@ -58,7 +58,7 @@ export default function ChapterBar({
         )}
       </div>
       <p className="text-[13px] text-muted-soft">
-        {fmtTime(durationSeconds)} total — hover for items, click a segment to watch that part.
+        {fmtTime(durationSeconds)} total. Each segment is an agenda item: tap or click one to watch that part.
       </p>
     </div>
   );

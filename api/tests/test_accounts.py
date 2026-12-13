@@ -137,6 +137,42 @@ def test_turnstile_guards_anonymous_questions_only(client, db, monkeypatch):
     assert len(seen) == n  # signed in: no check
 
 
+def test_the_test_token_skips_the_person_check_but_not_the_budget(client, db, monkeypatch):
+    token = "t" * 32
+    monkeypatch.setenv("TURNSTILE_SECRET", "s3cret")
+    monkeypatch.setenv("ASK_TEST_TOKEN", token)
+    monkeypatch.setattr("app.turnstile.requests.post", lambda *a, **k: SimpleNamespace(
+        json=lambda: {"success": False}))
+    monkeypatch.setattr(usage, "TEST_PER_DAY", 2)
+    monkeypatch.setattr(usage, "ANON_PER_DAY", 0)
+    ask_with = lambda t: client.post("/ask/", json={"question": "Any news?"},
+                                     headers={"X-Ask-Test-Token": t})
+    assert ask_with("wrong").status_code == 403  # a wrong token is an ordinary visitor
+    assert ask_with(token).status_code == 200
+    assert ask_with(token).status_code == 200
+    resp = ask_with(token)
+    assert resp.status_code == 429 and resp.json()["detail"]["code"] == "test_limit"
+    # its questions are rows like any other, under their own visitor
+    assert db.scalar(select(func.count()).select_from(AskUsage)
+                     .where(AskUsage.visitor == usage.TEST_VISITOR)) == 2
+    # and the site's dollar cap still closes the door
+    monkeypatch.setattr(usage, "TEST_PER_DAY", 50)
+    monkeypatch.setattr(usage, "DAILY_BUDGET_USD", 0.0)
+    assert ask_with(token).json()["detail"]["code"] == "site_limit"
+
+
+def test_an_unset_or_short_test_token_opens_nothing(client, db, monkeypatch):
+    monkeypatch.setenv("TURNSTILE_SECRET", "s3cret")
+    monkeypatch.setattr("app.turnstile.requests.post", lambda *a, **k: SimpleNamespace(
+        json=lambda: {"success": False}))
+    monkeypatch.delenv("ASK_TEST_TOKEN", raising=False)
+    assert client.post("/ask/", json={"question": "Any news?"},
+                       headers={"X-Ask-Test-Token": ""}).status_code == 403
+    monkeypatch.setenv("ASK_TEST_TOKEN", "short")
+    assert client.post("/ask/", json={"question": "Any news?"},
+                       headers={"X-Ask-Test-Token": "short"}).status_code == 403
+
+
 def test_the_stream_is_refused_before_it_starts(client, db, monkeypatch):
     monkeypatch.setattr(usage, "ANON_PER_DAY", 0)
     resp = client.post("/ask/stream", json={"question": "Anything new?"})

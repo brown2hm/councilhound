@@ -40,9 +40,19 @@ function loadScript(): Promise<void> {
 /** Returns [needsClick, getToken]. needsClick is true while Cloudflare is
  * showing its box and waiting on a tick, so the page can point to it. Each token is good for one
  * request, so getToken runs a fresh check every time. The widget lives in
- * its own box pinned to the bottom of the window (it only shows when
- * Cloudflare wants a click), so the page can re-render freely around it. */
+ * its own box outside the page's tree, so the page can re-render freely
+ * around it. It stays out of sight until Cloudflare wants a click; then it
+ * comes up as a labelled card in the middle of the window, where it can't
+ * be missed or sit on top of the footer. */
+
+const HIDDEN = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50";
+const SHOWN =
+  "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:50;" +
+  "background:#fff;border:1px solid rgba(0,0,0,.15);border-radius:12px;padding:16px 18px;" +
+  "box-shadow:0 12px 40px rgba(0,0,0,.25);max-width:calc(100vw - 24px)";
+
 export function useTurnstile(siteKey: string | null | undefined) {
+  const card = useRef<HTMLDivElement | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
   const widget = useRef<string | null>(null);
   const waiting = useRef<((token: string | null, err?: Error) => void) | null>(null);
@@ -52,10 +62,18 @@ export function useTurnstile(siteKey: string | null | undefined) {
     if (!siteKey) return;
     let gone = false;
     if (!box.current) {
+      // an outer card (restyled when a click is needed) around the element
+      // Cloudflare renders into, which is never moved or re-created
       const el = document.createElement("div");
-      el.style.cssText = "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:50";
+      el.style.cssText = HIDDEN;
+      const label = document.createElement("p");
+      label.textContent = "One quick check: confirm you're a person.";
+      label.style.cssText = "display:none;margin:0 0 10px;font-size:14px;font-weight:600;color:#1f2a24";
+      const inner = document.createElement("div");
+      el.append(label, inner);
       document.body.appendChild(el);
-      box.current = el;
+      card.current = el;
+      box.current = inner;
     }
     loadScript()
       .then(() => {
@@ -84,9 +102,22 @@ export function useTurnstile(siteKey: string | null | undefined) {
     };
   }, [siteKey]);
 
+  // bring the card to the middle of the window while a click is wanted
+  useEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    el.style.cssText = needsClick ? SHOWN : HIDDEN;
+    el.setAttribute("role", needsClick ? "dialog" : "presentation");
+    if (needsClick) el.setAttribute("aria-label", "Confirm you're a person");
+    else el.removeAttribute("aria-label");
+    const label = el.firstElementChild as HTMLElement | null;
+    if (label) label.style.display = needsClick ? "block" : "none";
+  }, [needsClick]);
+
   useEffect(
     () => () => {
-      box.current?.remove();
+      card.current?.remove();
+      card.current = null;
       box.current = null;
       widget.current = null;
     },

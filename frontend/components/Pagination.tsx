@@ -8,11 +8,14 @@ export default function Pagination({
   hasMore,
   basePath,
   params,
+  labels = ["Newer", "Older"],
 }: {
   page: number;
   hasMore: boolean;
   basePath: string;
   params: Record<string, string | undefined>;
+  /** [back, forward]; lists not sorted by date pass ["Previous", "Next"] */
+  labels?: [string, string];
 }) {
   if (page === 1 && !hasMore) return null;
 
@@ -33,21 +36,21 @@ export default function Pagination({
     <nav className="mt-4 flex items-center justify-between gap-3" aria-label="Pagination">
       {page > 1 ? (
         <Link href={href(page - 1)} className={linkClass} rel="prev">
-          ← Newer
+          ← {labels[0]}
         </Link>
       ) : (
         <span className={disabledClass} aria-disabled="true">
-          ← Newer
+          ← {labels[0]}
         </span>
       )}
       <span className="text-[13px] text-muted">Page {page}</span>
       {hasMore ? (
         <Link href={href(page + 1)} className={linkClass} rel="next">
-          Older →
+          {labels[1]} →
         </Link>
       ) : (
         <span className={disabledClass} aria-disabled="true">
-          Older →
+          {labels[1]} →
         </span>
       )}
     </nav>

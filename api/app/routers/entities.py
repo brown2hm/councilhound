@@ -26,12 +26,13 @@ _ID = JURISDICTION.identity
 
 from app.db import db_session
 from app.decisions import (
-    companions, companions_by_lead, council_decision, entity_home,
+    companions, companions_by_lead, council_decision, decided_by_record, entity_home,
     entity_homes, filed_cases, project_for_entity, project_for_record,
 )
 from app.item_decisions import direction_of
 from app.links import clip_link
 from app.ratelimit import check_geocode_rate
+from app import text as text_helpers
 from app.wiki import entity_has_wiki, wiki_payload
 
 router = APIRouter()
@@ -72,6 +73,7 @@ def map_locations(session: Session = Depends(db_session)):
         .outerjoin(EntityProfile, EntityProfile.entity_id == Entity.id)
         .where(EntityGeocode.status == "ok")
     ).all()
+    decided = decided_by_record(session)
     out = []
     for entity, geo, city_project, profile in rows:
         related = [r for r in _related_entities(session, entity, top=4)
@@ -85,11 +87,13 @@ def map_locations(session: Session = Depends(db_session)):
             "lng": float(geo.lng),
             "matched_address": geo.matched_address,
             "address": city_project.address if city_project else geo.matched_address,
-            "current_status": entity.current_status,
+            "current_status": ((decided.get(city_project.id) if city_project else None)
+                               or entity.current_status),
             "official_status": city_project.official_status if city_project else None,
             "summary": (city_project.description if city_project else
                         profile.summary if profile else None),
-            "status_hint": related[0]["current_status"] if related else entity.current_status,
+            "status_hint": ((decided.get(city_project.id) if city_project else None)
+                            or (related[0]["current_status"] if related else entity.current_status)),
             "related": related,
         })
     return out
@@ -206,12 +210,13 @@ def list_entities(
     synthesized = _synthesized_project_ids(session)
     wiki_ids = _wiki_entity_ids(session)
     by_lead = companions_by_lead(session)
+    decided = decided_by_record(session)
     return [
         {
             "slug": e.canonical_slug,
             "name": e.name,
             "entity_type": e.entity_type,
-            "current_status": e.current_status,
+            "current_status": (decided.get(cp.id) if cp else None) or e.current_status,
             "update_count": n or 0,
             "last_seen": last.isoformat() if last else None,
             "first_seen": first.isoformat() if first else None,
@@ -222,6 +227,7 @@ def list_entities(
             "official": {
                 "slug": cp.external_slug,
                 "official_status": cp.official_status,
+                "decided_status": decided.get(cp.id),
                 "project_type": cp.project_type,
                 "address": cp.address,
                 "image_url": cp.image_url,
@@ -405,6 +411,7 @@ def near(
         .where(or_(EntityGeocode.id.isnot(None), CityProject.lat.isnot(None)))
     ).all()
     synthesized = _synthesized_project_ids(session)
+    decided = decided_by_record(session)
     out = []
     for entity, geo, cp, profile, n, last in rows:
         plat = cp.lat if cp and cp.lat is not None else (geo.lat if geo else None)
@@ -418,7 +425,7 @@ def near(
             "slug": entity.canonical_slug,
             "name": entity.name,
             "entity_type": entity.entity_type,
-            "current_status": entity.current_status,
+            "current_status": (decided.get(cp.id) if cp else None) or entity.current_status,
             "distance_m": round(d),
             "lat": float(plat),
             "lng": float(plng),
@@ -431,6 +438,7 @@ def near(
             "official": {
                 "slug": cp.external_slug,
                 "official_status": cp.official_status,
+                "decided_status": decided.get(cp.id),
                 "project_type": cp.project_type,
                 "image_url": cp.image_url,
                 "has_evaluation": cp.id in synthesized,
@@ -449,6 +457,7 @@ def near(
             "address": cp.address, "summary": cp.description,
             "update_count": 0, "last_seen": None,
             "official": {"slug": cp.external_slug, "official_status": cp.official_status,
+                         "decided_status": decided.get(cp.id),
                          "project_type": cp.project_type, "image_url": cp.image_url,
                          "has_evaluation": cp.id in synthesized},
         })
@@ -689,14 +698,7 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
     }
 
 
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z\d])")
-
-
-def _lead(text: str | None, n: int = 2) -> str | None:
-    """The first n sentences of a profile summary."""
-    if not text:
-        return None
-    return " ".join(_SENTENCE_END.split(text.strip())[:n])
+_lead = text_helpers.lead
 
 
 def _threads(session: Session, entity, timeline, timeline_out) -> list[dict]:

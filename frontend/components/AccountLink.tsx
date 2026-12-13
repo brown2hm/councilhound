@@ -36,13 +36,13 @@ export default function AccountLink({ mobile = false }: { mobile?: boolean }) {
       href="/account"
       aria-label={label}
       title={label}
-      className={`flex shrink-0 items-center whitespace-nowrap rounded-full text-sm font-medium ${tone} h-9 w-9 justify-center xl:h-auto xl:w-auto xl:px-3.5 xl:py-2`}
+      className={`flex shrink-0 items-center whitespace-nowrap rounded-full text-sm font-medium ${tone} h-9 w-9 justify-center min-[1440px]:h-auto min-[1440px]:w-auto min-[1440px]:px-3.5 min-[1440px]:py-2`}
     >
-      <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" className="xl:hidden">
+      <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" className="min-[1440px]:hidden">
         <circle cx="10" cy="7" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
         <path d="M3.5 17c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
-      <span className="hidden xl:inline">{label}</span>
+      <span className="hidden min-[1440px]:inline">{label}</span>
     </Link>
   );
 }

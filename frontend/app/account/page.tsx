@@ -93,7 +93,7 @@ function SignInBox({ config, next, failed }: { config: AuthConfig | null; next: 
             className={input}
           />
           <button disabled={state === "sending"} className={primary}>
-            {needsClick ? "Confirm below" : state === "sending" ? "Sending…" : "Email me a link"}
+            {needsClick ? "Confirm in the box" : state === "sending" ? "Sending…" : "Email me a link"}
           </button>
         </form>
       )}
