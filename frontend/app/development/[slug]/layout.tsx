@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import CompanionCases from "@/components/CompanionCases";
 import CouncilDecisionBadge from "@/components/CouncilDecisionBadge";
 import ProjectTabs from "@/components/ProjectTabs";
 import { getJurisdiction } from "@/lib/jurisdiction";
@@ -23,6 +25,8 @@ export default async function DevelopmentProjectLayout({
   params: { slug: string };
 }) {
   const [project, j] = await Promise.all([requireRecord(getProject(params.slug)), getJurisdiction()]);
+  // a companion case (the County's FDP beside its RZ): the lead's page is the project's
+  if (project.lead_slug) redirect(`/development/${project.lead_slug}`);
 
   const meta = [project.division, project.address]
     .filter(Boolean)
@@ -80,6 +84,7 @@ export default async function DevelopmentProjectLayout({
               </>
             )}
           </p>
+          <CompanionCases cases={project.companions} className="mt-1.5" />
         </div>
         {project.image_url && (
           // the city's own project rendering/photo; plain <img> since the host is external

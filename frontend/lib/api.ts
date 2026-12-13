@@ -359,6 +359,9 @@ export interface DiscussionPoint {
 export interface EntityDetail {
   slug: string;
   name: string;
+  /** set when this is a companion case (the County files one development as several):
+   * the project's topic page is the page, and nothing else is sent */
+  project_home?: string;
   entity_type: string;
   current_status: string | null;
   status_source: StatusSource | null;
@@ -403,8 +406,19 @@ export interface CouncilDecision {
   estimated?: boolean;
 }
 
+/** Another case the same development is filed under (a companion zoning
+ * case); the lead's page carries its history. */
+export interface CompanionCase {
+  slug: string;
+  name: string;
+  official_status: string | null;
+  detail_url: string;
+  entity_slug: string | null;
+}
+
 export interface CityProjectOfficial {
   council_decision?: CouncilDecision | null;
+  companions?: CompanionCase[];
   slug: string;
   has_evaluation: boolean;
   name: string;
@@ -453,12 +467,16 @@ export interface CityProjectSummary {
   no_analysis_reason?: string | null;
   has_wiki: boolean;
   wiki_pushed_at: string | null;
+  companions?: CompanionCase[];
 }
 
 /** GET /development/{slug} — the tab-shell payload: the full official record
  * plus which views (wiki / analysis / documents) exist for the project. */
 export interface CityProjectDetail {
   council_decision?: CouncilDecision | null;
+  /** a companion case: the lead record's slug, whose page this is */
+  lead_slug?: string | null;
+  companions?: CompanionCase[];
   slug: string;
   name: string;
   entity_slug: string | null;

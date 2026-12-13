@@ -25,7 +25,10 @@ from councilhound.notify import SITE_BASE_URL
 _ID = JURISDICTION.identity
 
 from app.db import db_session
-from app.decisions import council_decision, filed_cases, project_for_entity
+from app.decisions import (
+    companions, companions_by_lead, council_decision, entity_home,
+    entity_homes, filed_cases, project_for_entity, project_for_record,
+)
 from app.item_decisions import direction_of
 from app.links import clip_link
 from app.ratelimit import check_geocode_rate
@@ -186,6 +189,12 @@ def list_entities(
     if not q and not include_procedural:
         query = query.where(or_(Entity.entity_type == "person",
                                 not_(Entity.name.op("~*")(PROCEDURAL_TOPIC_PATTERN))))
+    if not q:
+        # companion cases and case numbers a project owns list under the
+        # project (a search still finds them; their pages lead to it)
+        homed = list(entity_homes(session))
+        if homed:
+            query = query.where(Entity.id.not_in(homed))
     if q:
         needle = f"%{q}%"
         query = query.where(or_(
@@ -196,6 +205,7 @@ def list_entities(
     rows = session.execute(query.limit(limit).offset(offset)).all()
     synthesized = _synthesized_project_ids(session)
     wiki_ids = _wiki_entity_ids(session)
+    by_lead = companions_by_lead(session)
     return [
         {
             "slug": e.canonical_slug,
@@ -217,6 +227,7 @@ def list_entities(
                 "image_url": cp.image_url,
                 "description": cp.description,
                 "has_evaluation": cp.id in synthesized,
+                "companions": by_lead.get(cp.id, []),
             } if cp else None,
         }
         for e, n, last, first, bodies, cp, lat, lng in rows
@@ -230,7 +241,10 @@ def entity_counts(session: Session = Depends(db_session)):
     shows beside its sections (official projects, people) so a reader can
     see the shape of the record without paging through it."""
     uc = _update_counts()
-    tracked = select(Entity.id, Entity.entity_type, uc.c.n).join(uc, Entity.id == uc.c.entity_id).subquery()
+    # companion cases and owned case numbers count under their project
+    homed = list(entity_homes(session)) or [-1]
+    tracked = (select(Entity.id, Entity.entity_type, uc.c.n).join(uc, Entity.id == uc.c.entity_id)
+               .where(Entity.id.not_in(homed)).subquery())
     by_type = {
         t: n for t, n in session.execute(
             select(tracked.c.entity_type, func.count()).group_by(tracked.c.entity_type))
@@ -536,6 +550,7 @@ def _city_record(session: Session, entity: Entity) -> dict | None:
         "division": row.division,
         "official_status": row.official_status,
         "council_decision": council_decision(session, row.id),
+        "companions": companions(session, project_for_record(session, row.id)),
         "description": row.description,
         "requests": row.requests,
         "address": row.address,
@@ -568,6 +583,11 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
     entity = _resolve_entity(session, slug)
     if entity is None:
         raise HTTPException(404, "entity not found")
+    # a companion case: the project's page
+    # is the page (the frontend redirects)
+    home = entity_home(session, entity.id)
+    if home is not None:
+        return {"slug": entity.canonical_slug, "name": entity.name, "project_home": home}
 
     # a project's page also carries the history the meetings filed under its
     # case numbers (the project record owns them; app.decisions)

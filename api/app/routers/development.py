@@ -19,7 +19,10 @@ from councilhound.config import JURISDICTION
 from councilhound.db.models import CityProject, Entity, ProjectEvaluation, WikiPage
 
 from app.db import db_session
-from app.decisions import council_decision
+from app.decisions import (
+    companion_record_ids, companions, companions_by_lead, council_decision, lead_record_slug,
+    project_for_record,
+)
 from app.project_feed import recent_changes
 from app.wiki import entity_has_wiki, wiki_payload
 
@@ -181,12 +184,17 @@ def list_development_projects(
         select(WikiPage.entity_id, func.max(WikiPage.pushed_at))
         .where(WikiPage.kind == "concept")
         .group_by(WikiPage.entity_id)).all())
+    # a companion case lists under its lead (one development, one entry)
+    hidden = companion_record_ids(session)
+    by_lead = companions_by_lead(session)
     items = [
-        _serialize(row, entity, _IMPACT and eval_status == "synthesized",
-                   no_analysis_reason=_no_analysis_reason(row, eval_status),
-                   has_wiki=row.entity_id in wiki_by_entity,
-                   wiki_pushed_at=wiki_by_entity.get(row.entity_id))
+        {**_serialize(row, entity, _IMPACT and eval_status == "synthesized",
+                      no_analysis_reason=_no_analysis_reason(row, eval_status),
+                      has_wiki=row.entity_id in wiki_by_entity,
+                      wiki_pushed_at=wiki_by_entity.get(row.entity_id)),
+         "companions": by_lead.get(row.id, [])}
         for row, entity, eval_status in session.execute(query).all()
+        if row.id not in hidden
     ]
 
     # project entities surfaced from MEETING context (agendas/minutes/
@@ -326,6 +334,8 @@ def get_project(slug: str, session: Session = Depends(db_session)):
         select(CityProject).where(CityProject.external_slug == slug))
     if row is None:
         raise HTTPException(status_code=404, detail="unknown project")
+    # a companion case's page is its lead's (the frontend redirects)
+    lead_slug = lead_record_slug(session, row.id)
     entity = session.get(Entity, row.entity_id) if row.entity_id else None
     eval_row = session.execute(
         select(ProjectEvaluation.status,
@@ -366,4 +376,6 @@ def get_project(slug: str, session: Session = Depends(db_session)):
         "evaluation_status": eval_status,
         "has_evaluation": _IMPACT and eval_status == "synthesized" and bool(has_report),
         "no_analysis_reason": _no_analysis_reason(row, eval_status),
+        "lead_slug": lead_slug,
+        "companions": companions(session, project_for_record(session, row.id)) if lead_slug is None else [],
     }

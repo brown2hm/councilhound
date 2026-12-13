@@ -46,7 +46,7 @@ function SignInBox({ config, next, failed }: { config: AuthConfig | null; next: 
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [message, setMessage] = useState("");
-  const [, getToken] = useTurnstile(config?.turnstile_site_key);
+  const [needsClick, getToken] = useTurnstile(config?.turnstile_site_key);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -93,7 +93,7 @@ function SignInBox({ config, next, failed }: { config: AuthConfig | null; next: 
             className={input}
           />
           <button disabled={state === "sending"} className={primary}>
-            {state === "sending" ? "Sending…" : "Email me a link"}
+            {needsClick ? "Confirm below" : state === "sending" ? "Sending…" : "Email me a link"}
           </button>
         </form>
       )}

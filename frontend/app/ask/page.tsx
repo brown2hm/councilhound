@@ -337,7 +337,7 @@ function AskInner() {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [count, setCount] = useState<AskCount | null>(null);
   const [needSignIn, setNeedSignIn] = useState(false);
-  const [, getToken] = useTurnstile(signedIn === false ? config?.turnstile_site_key : null);
+  const [needsClick, getToken] = useTurnstile(signedIn === false ? config?.turnstile_site_key : null);
   const autoSubmitted = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const loading = pending !== null;
@@ -470,7 +470,7 @@ function AskInner() {
         <div className="text-sm text-muted">
           <div className="flex items-center gap-2.5">
             <Image src="/brand/hound.png" alt="" width={32} height={28} className="h-7 w-auto" />
-            Sniffing through the record…
+            {needsClick ? "One quick check first: confirm you're a person in the box below." : "Sniffing through the record…"}
           </div>
           {steps.length > 0 && (
             <ol className="ml-[42px] mt-1.5 space-y-0.5 text-[13px]">
@@ -551,7 +551,7 @@ function AskInner() {
         disabled={loading || draft.trim().length < 3}
         className="shrink-0 rounded-[9px] bg-ink px-[18px] py-2.5 text-sm font-semibold leading-none text-white hover:bg-ink-active disabled:opacity-60"
       >
-        {loading ? "Searching…" : "Ask"}
+        {needsClick ? "Confirm below" : loading ? "Searching…" : "Ask"}
       </button>
     </form>
   );

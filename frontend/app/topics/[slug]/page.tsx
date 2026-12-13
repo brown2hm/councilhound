@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getJurisdiction } from "@/lib/jurisdiction";
 import { cache } from "react";
 import BodyTag from "@/components/BodyTag";
+import CompanionCases from "@/components/CompanionCases";
 import CouncilDecisionBadge from "@/components/CouncilDecisionBadge";
 import DiscussionSparkline from "@/components/DiscussionSparkline";
 import FollowTopic from "@/components/FollowTopic";
@@ -27,6 +29,7 @@ const KIND_LABELS: Record<string, string> = {
 
 export async function generateMetadata({ params }: { params: { slug: string } }) {
   const [entity, j] = await Promise.all([requireRecord(getEntity(params.slug)), getJurisdiction()]);
+  if (entity.project_home) redirect(`/topics/${entity.project_home}`);
   const summary = entity.profile?.summary;
   return {
     title: entity.name,
@@ -144,6 +147,8 @@ function Thread({ thread, entity }: { thread: EntityThread; entity: EntityDetail
 export default async function TopicDetail({ params }: { params: { slug: string } }) {
   const j = await getJurisdiction();
   const entity = await requireRecord(getEntity(params.slug));
+  // a companion case: one project, one page
+  if (entity.project_home) redirect(`/topics/${entity.project_home}`);
   const profile = entity.profile;
   const threads = entity.threads ?? [];
   const threaded = new Set(threads.flatMap((t) => t.rows));
@@ -202,6 +207,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
         )}
       </div>
       {entity.official.description && <p className="mb-3 text-sm leading-[1.6] text-body">{entity.official.description}</p>}
+      <CompanionCases cases={entity.official.companions} className="mb-3" historyHere />
       <div className="grid gap-3 text-[13px] text-muted sm:grid-cols-2">
         {entity.official.address && <div><span className="font-semibold text-body">Location:</span> {entity.official.address}</div>}
         {entity.official.applicant && <div><span className="font-semibold text-body">Applicant:</span> {entity.official.applicant}</div>}

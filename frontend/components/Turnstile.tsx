@@ -4,7 +4,7 @@
 // never see it; a suspicious one gets a one-click box. With no site key
 // configured (local dev) getToken() resolves to null and the API skips the
 // check too.
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type TurnstileApi = {
   render: (el: HTMLElement, opts: Record<string, unknown>) => string;
@@ -37,7 +37,8 @@ function loadScript(): Promise<void> {
   return loading;
 }
 
-/** Returns [an element to mount, getToken]. Each token is good for one
+/** Returns [needsClick, getToken]. needsClick is true while Cloudflare is
+ * showing its box and waiting on a tick, so the page can point to it. Each token is good for one
  * request, so getToken runs a fresh check every time. The widget lives in
  * its own box pinned to the bottom of the window (it only shows when
  * Cloudflare wants a click), so the page can re-render freely around it. */
@@ -45,6 +46,7 @@ export function useTurnstile(siteKey: string | null | undefined) {
   const box = useRef<HTMLDivElement | null>(null);
   const widget = useRef<string | null>(null);
   const waiting = useRef<((token: string | null, err?: Error) => void) | null>(null);
+  const [needsClick, setNeedsClick] = useState(false);
 
   useEffect(() => {
     if (!siteKey) return;
@@ -62,8 +64,17 @@ export function useTurnstile(siteKey: string | null | undefined) {
           sitekey: siteKey,
           execution: "execute",
           appearance: "interaction-only",
-          callback: (token: string) => waiting.current?.(token),
-          "error-callback": () => waiting.current?.(null, new Error("The person check failed. Try again.")),
+          callback: (token: string) => {
+            setNeedsClick(false);
+            waiting.current?.(token);
+          },
+          "error-callback": () => {
+            setNeedsClick(false);
+            waiting.current?.(null, new Error("The person check failed. Try again."));
+          },
+          // interaction-only: these fire when the box appears and goes away
+          "before-interactive-callback": () => setNeedsClick(true),
+          "after-interactive-callback": () => setNeedsClick(false),
           "expired-callback": () => widget.current && window.turnstile?.reset(widget.current),
         });
       })
@@ -93,6 +104,7 @@ export function useTurnstile(siteKey: string | null | undefined) {
     return new Promise((resolve, reject) => {
       waiting.current = (token, err) => {
         waiting.current = null;
+        setNeedsClick(false);
         if (err || !token) reject(err ?? new Error("The person check failed. Try again."));
         else resolve(token);
       };
@@ -100,5 +112,5 @@ export function useTurnstile(siteKey: string | null | undefined) {
     });
   }, [siteKey]);
 
-  return [null, getToken] as const;
+  return [needsClick, getToken] as const;
 }
