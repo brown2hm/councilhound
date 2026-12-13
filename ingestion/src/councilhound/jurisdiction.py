@@ -242,6 +242,11 @@ class Roster(BaseModel):
     # the noun in a member's district alias ("Sully District Supervisor",
     # "Braddock District Commissioner"); defaults to the role's first alias
     district_title: str | None = None
+    # seed bare-surname aliases ("Read") for members. Off for advisory
+    # boards: seventeen residents' surnames ("Light", "Hatch") would become
+    # names any topic or speaker resolves to. Their votes still match:
+    # vote_casts compares surnames among the body's own members.
+    surname_aliases: bool = True
 
 
 class TermSeat(BaseModel):

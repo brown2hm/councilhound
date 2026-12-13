@@ -15,7 +15,8 @@ def test_jurisdiction_payload_shape():
     assert {b["color"] for b in j["bodies"]} == {0, 1, 2, 3, 4}
     assert [b["key"] for b in j["bodies"] if b["hot"]] == ["city_council", "planning_commission"]
     assert j["bodies"][1]["recommends"] is True
-    assert j["bodies"][0]["roles"] == ["Mayor", "Councilmember"] and j["bodies"][3]["roles"] == []
+    assert j["bodies"][0]["roles"] == ["Mayor", "Councilmember"] and j["bodies"][3]["roles"] == [
+        "PRAB Chair", "PRAB Vice Chair", "PRAB Member"]
     assert j["display"]["map_center"] == [38.8462, -77.3064]
     assert j["features"] == {"impact": True, "projects": True, "election": True,
                               "project_changes": True}

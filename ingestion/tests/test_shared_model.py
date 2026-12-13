@@ -295,3 +295,41 @@ def test_former_member_keeps_a_closed_seat(db_session):
     build_memberships(s, SimpleNamespace(bodies={"planning_commission": pc}))
     seat = s.query(Membership).filter_by(person_entity_id=carter.id).one()
     assert (seat.current, seat.last_seen, seat.district) == (False, D(2026, 7, 31), "Hunter Mill")
+
+
+def test_advisory_board_votes_credit_their_members(db_session):
+    """The Housing and Parks boards' minutes vote by surname. Their pinned
+    rosters credit each cast to the member, a surname a Council member also
+    answers to ("Ross") lands on the board's own member, a guest stays
+    unmatched, and no bare-surname alias is seeded for residents."""
+    from councilhound.db.models import EntityAlias, Vote, VoteCast
+    from councilhound.entities import add_alias, resolve_entity
+    from councilhound.memberships import build_memberships
+    from councilhound.seed import seed_people
+    from councilhound.vote_casts import sync_vote_casts
+
+    s = db_session
+    council_ross = resolve_entity(s, "person", "D. Thomas Ross")
+    add_alias(s, council_ross, "Ross")
+    for i, body in enumerate(("prab", "hhcab")):
+        m = Meeting(granicus_clip_id=str(90 + i), granicus_view_id="v", body=body,
+                    meeting_type=f"{body}_meeting", meeting_date=D(2026, 4, 9), title=body)
+        s.add(m)
+        s.flush()
+        s.add(Document(meeting_id=m.id, doc_type="agenda", source_url=f"https://x.test/a{i}",
+                       raw_text="1. Call to order"))
+        s.add(Vote(meeting_id=m.id, description="Motion to adopt the agenda", motion_result="passed",
+                   vote_breakdown={"Ross": "yes", "O'Brien": "yes", "Rice": "absent"} if body == "prab"
+                   else {"Light": "yes", "LaCroix": "yes", "Lacroix": "yes", "Agee": "yes"}))
+    s.flush()
+    seed_people(s)
+    build_memberships(s)
+    sync_vote_casts(s)
+    casts = {(c.raw_name): (s.get(Entity, c.person_entity_id).name if c.person_entity_id else c.match)
+             for c in s.query(VoteCast)}
+    assert casts == {"Ross": "Sarah Ross", "O'Brien": "Kelly O'Brien", "Rice": "Matthew Rice",
+                     "Light": "Mark Light", "LaCroix": "Susan LaCroix", "Lacroix": "Susan LaCroix",
+                     "Agee": "unmatched"}
+    light = s.query(Entity).filter_by(entity_type="person", name="Mark Light").one()
+    assert "Light" not in {a.alias for a in s.query(EntityAlias).filter_by(entity_id=light.id)}
+    assert resolve_entity(s, "person", "Ross").id == council_ross.id

@@ -47,7 +47,9 @@ MIN_PRINT_MEETINGS = 2
 DISAGREE_SCORE = 0.75
 # bodies with a roster of members to learn voices for (the City's Council,
 # Planning Commission and School Board; the County's Board and Commission)
-VOICE_BODIES = {b.key for b in REGISTRY.bodies.values() if b.roster}
+# boards with no recording (the Parks and Housing boards) have rosters for
+# their minutes' votes, but no voices to match
+VOICE_BODIES = {b.key for b in REGISTRY.bodies.values() if b.roster and b.recorded}
 
 
 class Voiceprints:

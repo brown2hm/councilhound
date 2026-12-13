@@ -170,6 +170,13 @@ def shared_surnames(body: Body) -> set[str]:
     return {surname for surname, n in counts.items() if n > 1}
 
 
+def all_surnames(body: Body) -> set[str]:
+    """Every pinned member's surname forms (lowercased): a body that seeds
+    no surname aliases skips them all."""
+    members = [*body.roster.static, *body.roster.former] if body.roster else []
+    return {f.lower() for m in members for f in surname_forms(m.name)}
+
+
 def drop_ambiguous_surname_aliases(session: Session, body: Body) -> int:
     """Remove surname aliases ("Thomas", "Commissioner Thomas") already
     seeded for roster members whose surname is now shared; the first
@@ -333,6 +340,8 @@ def seed_former_members(session: Session, body: Body) -> int:
     if not body.roster or not body.roster.former:
         return 0
     taken = {f.lower() for m in body.roster.static for f in surname_forms(m.name)}
+    if not body.roster.surname_aliases:
+        taken |= {f.lower() for m in body.roster.former for f in surname_forms(m.name)}
     for m in body.roster.former:
         _seed_person(session, m.name, body.seed_titles(m.role), None, skip_surnames=taken)
     return len(body.roster.former)
@@ -380,7 +389,7 @@ def seed_people(session: Session) -> dict:
         if body is None or body.roster is None:
             continue
         districts = {m.name: m.district for m in body.roster.static if m.district}
-        shared = shared_surnames(body)
+        shared = shared_surnames(body) if body.roster.surname_aliases else all_surnames(body)
         for role_key, names in parse_roster(doc.raw_text, body).items():
             titles = body.seed_titles(role_key)
             for name in names:
