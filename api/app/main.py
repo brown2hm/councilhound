@@ -40,7 +40,7 @@ app.add_middleware(
     allow_origin_regex=".*" if "*" in _origins else None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-Turnstile-Token"],
+    allow_headers=["Content-Type", "X-Turnstile-Token", "X-Ask-Test-Token"],
 )
 
 app.include_router(meetings.router, prefix="/meetings", tags=["meetings"])

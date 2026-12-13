@@ -1,0 +1,19 @@
+{
+  "city": {
+    "api": "https://api.councilhound.net",
+    "questions": [
+      {"q": "What happened with Gallery at City Center?", "expect": ["denied", "4-2|4–2"]},
+      {"q": "What did the council decide about the 1% sales tax for schools and transit?", "expect": ["sales"]},
+      {"q": "Who was elected Mayor on November 3?", "expect": ["Lockhart"]},
+      {"q": "What's happening with the Fairfax Circle Small Area Plan?", "expect": ["Fairfax Circle"]}
+    ]
+  },
+  "county": {
+    "api": "https://api-fairfaxcounty.councilhound.net",
+    "questions": [
+      {"q": "How did the Board vote on the 2027 State and Federal Legislative Program?", "expect": ["9-1|9–1", "Herrity"]},
+      {"q": "What has the Board of Supervisors decided about data centers this year?", "expect": []},
+      {"q": "What did the Planning Commission recommend on accessory living units?", "expect": ["accessory living"]}
+    ]
+  }
+}

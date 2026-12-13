@@ -15,10 +15,17 @@ The caps (admit):
     ASK_DAILY_BUDGET_USD dollars a day
 Days run midnight to midnight Eastern. The counters are rows in Postgres, so
 deploys and restarts don't reset them.
+
+Scripted checks (scripts/ask_check.py) send X-Ask-Test-Token. When it
+matches ASK_TEST_TOKEN the question skips the person check and the burst
+limit and counts against its own ASK_TEST_PER_DAY cap; the site-wide
+question and dollar caps still apply, and its cost is recorded like any
+other. With no ASK_TEST_TOKEN set the header does nothing.
 """
 import contextlib
 import datetime
 import hashlib
+import hmac
 import os
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -36,6 +43,8 @@ from app import ratelimit, turnstile
 ANON_PER_DAY = int(os.environ.get("ASK_ANON_PER_DAY", "5"))
 USER_PER_DAY = int(os.environ.get("ASK_USER_PER_DAY", "30"))
 DAILY_BUDGET_USD = float(os.environ.get("ASK_DAILY_BUDGET_USD", "25"))
+TEST_PER_DAY = int(os.environ.get("ASK_TEST_PER_DAY", "100"))
+TEST_VISITOR = "ask-test"
 
 EASTERN = ZoneInfo("America/New_York")
 
@@ -145,12 +154,24 @@ def limit_for(user: User | None) -> int:
     return USER_PER_DAY if user else ANON_PER_DAY
 
 
+def is_test_request(request: Request) -> bool:
+    """A scripted check carrying the server's ASK_TEST_TOKEN. Short or unset
+    tokens never match, so a blank secret can't open the door."""
+    secret = os.environ.get("ASK_TEST_TOKEN") or ""
+    sent = request.headers.get("x-ask-test-token") or ""
+    return len(secret) >= 24 and hmac.compare_digest(sent.encode(), secret.encode())
+
+
 def admit(request: Request, session: Session, user: User | None) -> int:
     """Let one question through or raise 429/403; returns the new
     ask_usage row's id, which already counts against today's caps."""
-    ratelimit.check_ask_rate(request)
-    visitor = visitor_key(request)
-    if user is None and not turnstile.verify(request.headers.get("x-turnstile-token"),
+    test = is_test_request(request)
+    if test:
+        user = None
+    else:
+        ratelimit.check_ask_rate(request)
+    visitor = TEST_VISITOR if test else visitor_key(request)
+    if not test and user is None and not turnstile.verify(request.headers.get("x-turnstile-token"),
                                              ratelimit.client_ip(request)):
         raise _limited("challenge", "Please confirm you're a person and ask again.", status=403)
     # one visitor's questions are admitted one at a time, so two at once
@@ -159,8 +180,11 @@ def admit(request: Request, session: Session, user: User | None) -> int:
                     {"k": f"ask:{user.id if user else visitor}"})
     since = day_start()
     used = used_today(session, user, visitor)
-    limit = limit_for(user)
+    limit = TEST_PER_DAY if test else limit_for(user)
     if used >= limit:
+        if test:
+            raise _limited("test_limit", f"The test token has asked {limit} questions today.",
+                           limit=limit)
         if user:
             raise _limited("user_limit", f"You've asked {limit} questions today, the most for one "
                            "account. Questions open again at midnight.", limit=limit)

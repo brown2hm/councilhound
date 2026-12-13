@@ -147,8 +147,35 @@ Everything city-specific is environment config (`.env`, see `.env.example`):
 | `ANTHROPIC_API_KEY` | For the structuring pass, topic profiles, and Q&A |
 
 API-only knobs: `ALLOWED_ORIGINS` (CORS), `ASK_RATE_PER_MINUTE` /
-`ASK_RATE_GLOBAL_PER_DAY` (defaults 6 and 500). Ingestion-only:
+`ASK_RATE_GLOBAL_PER_DAY` (defaults 6 and 500), and Ask's person check and
+test hooks below. Ingestion-only:
 `TRANSCRIBE_BACKEND` (`mlx` / `faster-whisper`) and `WHISPER_MODEL`.
+
+### Testing Ask
+
+Anonymous Ask questions sit behind Cloudflare Turnstile
+(`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` on the API). Two ways to test
+without a person clicking a box:
+
+- **The page flow, locally or on a preview deploy.** Leave both variables
+  unset and the check is skipped. To exercise the widget too, use
+  Cloudflare's published always-pass test keys:
+  `TURNSTILE_SITE_KEY=1x00000000000000000000AA` and
+  `TURNSTILE_SECRET=1x0000000000000000000000000000000AA`. To see the
+  "confirm you're a person" card, use the forced-interaction site key
+  `3x00000000000000000000FF`. Never set these in production.
+- **Answers on the live sites, by script.** Set a long random
+  `ASK_TEST_TOKEN` secret on each API app (24+ characters; shorter values
+  are ignored). `scripts/ask_check.py` sends it as `X-Ask-Test-Token`,
+  which skips the person check and the per-minute limit. Those questions
+  have their own cap (`ASK_TEST_PER_DAY`, default 100) and still count
+  toward `ASK_DAILY_BUDGET_USD`. Questions and the words each answer must
+  contain live in `scripts/ask_questions.json`.
+
+```bash
+fly secrets set ASK_TEST_TOKEN="$(openssl rand -hex 24)" -a <api app>
+ASK_TEST_TOKEN=... python3 scripts/ask_check.py city
+```
 
 ## Local dev (no Docker needed for ingestion)
 
