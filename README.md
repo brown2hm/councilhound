@@ -175,6 +175,8 @@ without a person clicking a box:
 ```bash
 fly secrets set ASK_TEST_TOKEN="$(openssl rand -hex 24)" -a <api app>
 ASK_TEST_TOKEN=... python3 scripts/ask_check.py city
+# any question, with follow-ups that carry the earlier turns
+ASK_TEST_TOKEN=... python3 scripts/ask_check.py county --ask "..." --ask "..."
 ```
 
 ## Local dev (no Docker needed for ingestion)
