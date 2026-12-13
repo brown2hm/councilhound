@@ -152,7 +152,53 @@ function TransitionNote({ list, election }: { list: MemberSummary[]; election: b
 
 function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
   return (
-    <div className="overflow-x-auto">
+    <>
+    {/* phones: one stacked entry per member; a six-column table can't be read at that width */}
+    <ul className="divide-y divide-hairline border-b border-hairline md:hidden">
+      {list.map((m) => (
+        <li key={m.slug} className="py-3.5">
+          <Link href={`/members/${m.slug}`} className="text-base font-semibold underline-offset-2 hover:underline">
+            <span aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-full ${dot}`} />
+            {m.name}
+          </Link>
+          <div className="text-[12px] text-muted">
+            {[...m.roles, seatLabel(m.district)].filter(Boolean).join(" · ")}
+            {isMayor(m) && <span className="text-muted-soft"> · votes only to break a tie</span>}
+          </div>
+          {electionNote(m) && <div className="mt-0.5 text-[12px] leading-snug text-body">{electionNote(m)}</div>}
+          <div className="mt-2 flex items-baseline gap-x-4 text-[13px] text-body">
+            <span>
+              <span className="text-[15px] font-semibold tabular-nums text-ink">{m.votes_cast}</span> votes
+              {(m.votes_estimated ?? 0) > 0 && (
+                <span className="text-muted"> ({m.votes_estimated === m.votes_cast ? "all" : m.votes_estimated} estimated)</span>
+              )}
+            </span>
+            {m.with_outcome_pct !== null && (
+              <span>
+                <span className="text-[15px] font-semibold tabular-nums text-ink">{m.with_outcome_pct}%</span> with the outcome
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 max-w-[320px]">
+            <SplitBar m={m} />
+          </div>
+          <div className="mt-1.5 text-[13px] leading-snug">
+            <span className="text-muted">Last no vote: </span>
+            {m.last_no ? (
+              <Link href={`/meetings/${m.last_no.meeting_id}`} className="underline-offset-2 hover:underline">
+                <span className="tabular-nums">{formatDate(m.last_no.date)}</span>
+                {" · "}
+                {subjectOf(m.last_no.subject)}
+                {m.last_no.estimated && <span className="text-muted"> (estimated)</span>}
+              </Link>
+            ) : (
+              <span className="text-muted-soft">none on record</span>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+    <div className="hidden overflow-x-auto md:block">
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr>
@@ -213,6 +259,7 @@ function RecordTable({ list, dot }: { list: MemberSummary[]; dot: string }) {
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -235,7 +282,7 @@ export default async function MembersPage() {
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-8">
-      <h1 className="mb-1 text-[32px] font-medium tracking-[-0.5px]">Members</h1>
+      <h1 className="font-display mb-1 text-[32px] font-medium tracking-[-0.4px]">Members</h1>
       <p className="mb-7 max-w-[76ch] text-sm text-muted">
         Voting records and recorded positions, parsed from meeting minutes and rosters. Where the official record
         isn&apos;t posted yet, votes are estimated from the meeting recording and marked &ldquo;estimated&rdquo;.
@@ -253,7 +300,7 @@ export default async function MembersPage() {
 
       <section className="mb-10">
         <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-[22px] font-semibold tracking-[-0.3px]">
+          <h2 className="flex items-center gap-2 font-display text-[22px] font-medium tracking-[-0.2px]">
             <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${bodyDot(legislative?.key)}`} /> {legislative?.label ?? "Council"}
           </h2>
           <Legend />
@@ -264,7 +311,7 @@ export default async function MembersPage() {
       </section>
 
       <section className="mb-10">
-        <h2 className="mb-2.5 flex items-center gap-2 text-[22px] font-semibold tracking-[-0.3px]">
+        <h2 className="mb-2.5 flex items-center gap-2 font-display text-[22px] font-medium tracking-[-0.2px]">
           <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${bodyDot(others[0]?.key)}`} /> {othersTitle}
         </h2>
         {others.map((b) => (
@@ -275,7 +322,7 @@ export default async function MembersPage() {
 
       {schoolBoard.length > 0 && (
         <section className="mb-10">
-          <h2 className="mb-2.5 flex items-center gap-2 text-[22px] font-semibold tracking-[-0.3px]">
+          <h2 className="mb-2.5 flex items-center gap-2 font-display text-[22px] font-medium tracking-[-0.2px]">
             <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-plum" /> School Board
           </h2>
           <RecordTable list={schoolBoard} dot="bg-plum" />

@@ -5,7 +5,7 @@ import WikiTrustBadges from "@/components/WikiTrust";
 import { formatDate, type CityProjectOfficial, type ImpactMetric, type ProjectWiki } from "@/lib/api";
 import { jurisdiction, getJurisdiction, publisherName } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
-import { metricsByKey, newestFirst, resolveBody, stripSection, WIKI_PAGE_LABELS } from "@/lib/wiki";
+import { foldHistory, metricsByKey, newestFirst, resolveBody, stripSection, WIKI_PAGE_LABELS } from "@/lib/wiki";
 import { getEvaluation, getProject, getWiki } from "./project";
 
 export const dynamic = "force-dynamic";
@@ -142,7 +142,8 @@ export default async function DevelopmentWikiPage({
         {wiki.pushed_at && ` Last synced ${formatDate(wiki.pushed_at.slice(0, 10))}.`}
       </p>
 
-      <nav aria-label="On this page" className="mb-8 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-semibold">
+      {/* stays under the header, so a long record can be crossed in one click */}
+      <nav aria-label="On this page" className="sticky top-16 z-[5] -mx-1 mb-8 flex flex-wrap gap-x-4 gap-y-1 border-b border-hairline-soft bg-canvas/95 px-1 py-2.5 text-[13px] font-semibold backdrop-blur-sm">
         {pages.map((p) => (
           <a
             key={p.page}
@@ -154,43 +155,48 @@ export default async function DevelopmentWikiPage({
         ))}
       </nav>
 
-      {pages.map((p) => (
-        <section
-          key={p.page}
-          id={p.page}
-          className="mb-10 scroll-mt-24 border-t-2 border-ink pt-3"
-        >
-          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-[24px] font-medium tracking-[-0.2px]">
-              {WIKI_PAGE_LABELS[p.page] ?? p.title}
-            </h2>
-            {p.timestamp && (
-              <span className="text-[12px] text-muted">
-                through {formatDate(String(p.timestamp).slice(0, 10))}
-              </span>
-            )}
-          </div>
-          <div className="mb-3">
-            <WikiTrustBadges trust={p.trust} />
-          </div>
-          <div className="text-[15px] leading-[1.65] text-body">
-            <Markdown>
-              {resolveBody(
-                p.page === "overview"
-                  ? stripSection(p.body, "In this wiki")
-                  : p.page === "history"
-                    ? newestFirst(p.body)
-                    : p.body,
-                metrics,
-                wiki.entity_slug,
-                params.slug,
-                "",
-                pageHrefs,
+      {pages.map((p) => {
+        const resolve = (body: string) => resolveBody(body, metrics, wiki.entity_slug, params.slug, "", pageHrefs);
+        // a long history opens on the latest meetings; the rest folds away
+        const history = p.page === "history" ? foldHistory(newestFirst(p.body)) : null;
+        return (
+          <section key={p.page} id={p.page} className="mb-10 scroll-mt-32 border-t-2 border-ink pt-3">
+            <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-display text-[24px] font-medium tracking-[-0.2px]">
+                {WIKI_PAGE_LABELS[p.page] ?? p.title}
+              </h2>
+              {p.timestamp && (
+                <span className="text-[12px] text-muted">
+                  through {formatDate(String(p.timestamp).slice(0, 10))}
+                </span>
               )}
-            </Markdown>
-          </div>
-        </section>
-      ))}
+            </div>
+            <div className="mb-3">
+              <WikiTrustBadges trust={p.trust} />
+            </div>
+            <div className="text-[15px] leading-[1.65] text-body">
+              <Markdown>
+                {resolve(history ? history.head : p.page === "overview" ? stripSection(p.body, "In this wiki") : p.body)}
+              </Markdown>
+              {history && history.count > 0 && (
+                <details className="group mt-5 border-t border-hairline pt-3">
+                  <summary className="flex min-h-[40px] cursor-pointer list-none items-center gap-2 text-[14px] font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                    <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">›</span>
+                    <span className="group-open:hidden">
+                      Show {history.count} earlier meeting{history.count === 1 ? "" : "s"}
+                      {history.since && `, back to ${history.since}`}
+                    </span>
+                    <span className="hidden group-open:inline">Earlier meetings</span>
+                  </summary>
+                  <div className="mt-3">
+                    <Markdown>{resolve(history.rest)}</Markdown>
+                  </div>
+                </details>
+              )}
+            </div>
+          </section>
+        );
+      })}
 
       {project.has_evaluation && (
         <p className="mb-8">

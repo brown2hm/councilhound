@@ -89,7 +89,7 @@ function NoVotesByMatter({ member }: { member: MemberDetail }) {
   }
   return (
     <section className="border-t-2 border-ink pt-4">
-      <h2 className="text-[22px] font-semibold tracking-[-0.3px]">
+      <h2 className="font-display text-[22px] font-medium tracking-[-0.2px]">
         The {nos.length} no {nos.length === 1 ? "vote" : "votes"}
       </h2>
       <p className="mb-2 mt-1 text-[13px] text-muted">
@@ -182,7 +182,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
   const categories = r.comparisons && member.categories.length >= 2 && (
     <section className="border-t-2 border-ink pt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[22px] font-semibold tracking-[-0.3px]">Where the no votes fall</h2>
+        <h2 className="font-display text-[22px] font-medium tracking-[-0.2px]">Where the no votes fall</h2>
         <span className="text-[11px] text-muted">
           <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-[3px] bg-forest opacity-20" />
           votes cast
@@ -198,7 +198,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
   const mattersShown = member.matters.filter((m) => m.n >= 2);
   const matters = mattersShown.length >= 3 && (
     <section className="border-t-2 border-ink pt-4">
-      <h2 className="text-[22px] font-semibold tracking-[-0.3px]">The matters {first} has voted on most</h2>
+      <h2 className="font-display text-[22px] font-medium tracking-[-0.2px]">The matters {first} has voted on most</h2>
       <p className="mb-2 mt-1 text-[13px] text-muted">
         Every motion links to the topic it was about. Several motions on one night count separately.
       </p>
@@ -208,7 +208,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
 
   const commentary = member.commentary.length > 0 && (
     <section className="border-t-2 border-ink pt-4">
-      <h2 className="text-[22px] font-semibold tracking-[-0.3px]">On the record</h2>
+      <h2 className="font-display text-[22px] font-medium tracking-[-0.2px]">On the record</h2>
       <p className="mb-1.5 mt-1 text-[13px] text-muted">
         What the minutes and transcripts record {first} saying, by topic. {member.commentary.length} topics.
       </p>
@@ -241,7 +241,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
       <div className="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-8">
           <div>
-            <h1 className="mb-2.5 text-[36px] font-medium leading-[1.1] tracking-[-0.7px]">{member.name}</h1>
+            <h1 className="font-display mb-2.5 text-[36px] font-medium leading-[1.1] tracking-[-0.4px]">{member.name}</h1>
             <p className="max-w-[70ch] text-[19px] leading-[1.45] tracking-[-0.2px] text-body-strong">{lede(member)}</p>
             {upcoming && <div className="mt-6">{upcoming}</div>}
           </div>
@@ -250,7 +250,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
           {matters}
           {commentary}
           <section className="border-t-2 border-ink pt-4">
-            <h2 className="mb-3 text-[22px] font-semibold tracking-[-0.3px]">Voting record</h2>
+            <h2 className="mb-3 font-display text-[22px] font-medium tracking-[-0.2px]">Voting record</h2>
             <MemberLedger votes={member.votes} possessive={`${first}’s`} />
           </section>
         </div>

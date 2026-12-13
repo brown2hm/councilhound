@@ -10,7 +10,7 @@ export default async function PrivacyPage() {
   const j = await getJurisdiction();
   return (
     <div className="mx-auto max-w-[720px] px-4 pb-16 pt-10 sm:px-8">
-      <h1 className="mb-6 text-[32px] font-medium tracking-[-0.5px]">Privacy</h1>
+      <h1 className="font-display mb-6 text-[32px] font-medium tracking-[-0.4px]">Privacy</h1>
       <div className="space-y-5 text-[15px] leading-relaxed text-body [&_h2]:mt-8 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:text-ink">
         <p>
           CouncilHound is a free guide to public meetings in {j.identity.short_name}. You can read everything on it

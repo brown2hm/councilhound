@@ -28,7 +28,7 @@ export default function Error({
           height={72}
           className="mx-auto mb-4 h-[72px] w-auto"
         />
-        <h1 className="mb-2 text-2xl font-medium tracking-[-0.4px]">The hound lost the scent.</h1>
+        <h1 className="font-display mb-2 text-2xl font-medium tracking-[-0.4px]">The hound lost the scent.</h1>
         <p className="mb-6 text-sm leading-[1.6] text-body">
           This page couldn&apos;t load its data. That usually means the record service is
           briefly unreachable — not that anything is missing from the archive.

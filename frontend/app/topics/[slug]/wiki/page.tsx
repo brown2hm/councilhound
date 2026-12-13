@@ -43,7 +43,7 @@ export default async function TopicWikiPage({
       <div className="mb-1 mt-4 text-xs font-semibold uppercase tracking-[1.5px] text-muted">
         Wiki · beta
       </div>
-      <h1 className="mb-2 text-[32px] font-medium tracking-[-0.5px]">{wiki.name}</h1>
+      <h1 className="font-display mb-2 text-[32px] font-medium tracking-[-0.4px]">{wiki.name}</h1>
       <p className="mb-6 text-[13px] text-muted">
         A maintained knowledge base built from public meetings —
         updated as new meetings land.

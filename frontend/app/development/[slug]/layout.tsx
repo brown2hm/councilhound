@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import CompanionCases from "@/components/CompanionCases";
+import LocatorMap from "@/components/LocatorMap";
 import CouncilDecisionBadge from "@/components/CouncilDecisionBadge";
 import ProjectTabs from "@/components/ProjectTabs";
 import { getJurisdiction } from "@/lib/jurisdiction";
@@ -37,7 +38,7 @@ export default async function DevelopmentProjectLayout({
       <Link href="/topics?official=true" className="text-sm font-semibold text-muted hover:text-ink">
         ← Projects & topics
       </Link>
-      <div className="mt-5 flex flex-col-reverse gap-6 pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mt-5 flex flex-col-reverse gap-6 pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0 flex-1">
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-[1.5px] text-hound">
             {project.project_type ?? "Development project"}
@@ -86,14 +87,29 @@ export default async function DevelopmentProjectLayout({
           </p>
           <CompanionCases cases={project.companions} className="mt-1.5" />
         </div>
-        {project.image_url && (
-          // the city's own project rendering/photo; plain <img> since the host is external
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={project.image_url}
-            alt={`${project.name}, as pictured in the ${j.identity.noun}'s project record`}
-            className="aspect-[16/10] w-full rounded-md object-cover sm:w-[320px] sm:shrink-0"
-          />
+        {(project.image_url || project.lat !== null) && (
+          // what it looks like and where it is, side by side: the photo is the
+          // city's own; the map is the home page's, tilted over the site
+          <div className="flex w-full shrink-0 gap-3 sm:w-auto">
+            {project.image_url && (
+              // plain <img> since the host is external
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={project.image_url}
+                alt={`${project.name}, as pictured in the ${j.identity.noun}'s project record`}
+                className="aspect-[16/10] min-w-0 flex-1 rounded-md bg-card object-cover sm:w-[260px] sm:flex-none"
+              />
+            )}
+            {project.lat !== null && project.lng !== null && (
+              <LocatorMap
+                lat={project.lat}
+                lng={project.lng}
+                label={project.name}
+                kind={/private/i.test(project.project_type ?? "") ? "private" : "city"}
+                className={`aspect-[16/10] min-w-0 flex-1 sm:flex-none ${project.image_url ? "sm:w-[260px]" : "sm:w-[360px]"}`}
+              />
+            )}
+          </div>
         )}
       </div>
 

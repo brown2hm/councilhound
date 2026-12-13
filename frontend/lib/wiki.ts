@@ -85,6 +85,23 @@ export function newestFirst(body: string): string {
   return preamble + sections.map((x) => (x.text.endsWith("\n\n") ? x.text : x.text + "\n")).join("");
 }
 
+/** Split a newest-first meeting history after its first `keep` dated entries,
+ * so a long record opens on what happened lately and folds the rest away.
+ * A history that isn't a run of dated sections comes back whole. */
+export function foldHistory(body: string, keep = 4): { head: string; rest: string; count: number; since: string | null } {
+  const parts = body.split(/^(?=## )/m);
+  const preamble = parts[0].startsWith("## ") ? "" : parts.shift() ?? "";
+  const dated = /^## (\d{4})-\d{2}-\d{2}\b/;
+  if (parts.length <= keep + 1 || !parts.every((part) => dated.test(part))) return { head: body, rest: "", count: 0, since: null };
+  const rest = parts.slice(keep);
+  return {
+    head: preamble + parts.slice(0, keep).join(""),
+    rest: rest.join(""),
+    count: rest.length,
+    since: dated.exec(rest[rest.length - 1])?.[1] ?? null,
+  };
+}
+
 export const WIKI_PAGE_LABELS: Record<string, string> = {
   overview: "Overview",
   history: "Meeting history",

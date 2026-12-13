@@ -152,7 +152,7 @@ export default async function SearchPage({
 
   return (
     <div className="mx-auto max-w-[820px] px-4 pb-16 pt-12 sm:px-8">
-      <h1 className="mb-1 text-[32px] font-medium tracking-[-0.5px]">Search the record</h1>
+      <h1 className="font-display mb-1 text-[32px] font-medium tracking-[-0.4px]">Search the record</h1>
       <p className="mb-6 text-sm text-muted">
         Every transcribed word and agenda item, with links to the moment on video, and the official project records.
       </p>

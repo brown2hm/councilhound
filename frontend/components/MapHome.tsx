@@ -8,6 +8,7 @@ import { useJurisdiction } from "@/components/JurisdictionProvider";
 import type { DistrictMap, DistrictSeat, ProjectChangeItem } from "@/lib/api";
 import corridorData from "@/lib/corridors.json";
 import { bodyLabel, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
+import { paintPaper } from "@/lib/mapPaper";
 import tokens from "@/lib/tokens.json";
 
 const C = tokens.color;
@@ -29,61 +30,6 @@ const THEMES: Record<MapTheme, { style: string; ui: "light" | "dark" }> = {
 const isTheme = (v: string | null | undefined): v is MapTheme => !!v && v in THEMES;
 const DEFAULT_THEME: MapTheme = isTheme(process.env.NEXT_PUBLIC_MAP_THEME) ? process.env.NEXT_PUBLIC_MAP_THEME : "paper";
 
-// Positron's layers, repainted in the site's palette (lib/tokens.json):
-// cream ground, sage parks, a muted sky-grey for water, warm hairline roads,
-// ink labels on a canvas halo.
-const PAPER_PAINT: [string, string, string][] = [
-  ["background", "background-color", C.canvas],
-  ["park", "fill-color", C["tint-sage"]],
-  ["landcover_wood", "fill-color", C["tint-sage"]],
-  ["landuse_residential", "fill-color", C.soft],
-  ["water", "fill-color", C["map-water"]],
-  ["waterway", "line-color", C["map-water"]],
-  ["building", "fill-color", C.card],
-  ["building", "fill-outline-color", C.hairline],
-  ["road_area_pier", "fill-color", C.canvas],
-  ["road_pier", "line-color", C.canvas],
-  ["highway_path", "line-color", C.hairline],
-  ["highway_minor", "line-color", C.hairline],
-  ["highway_major_casing", "line-color", C.strong],
-  ["highway_major_inner", "line-color", C["map-road"]],
-  ["highway_major_subtle", "line-color", C.hairline],
-  ["highway_motorway_casing", "line-color", C.strong],
-  ["highway_motorway_inner", "line-color", C["map-road"]],
-  ["highway_motorway_subtle", "line-color", C.hairline],
-  ["highway_motorway_bridge_casing", "line-color", C.strong],
-  ["highway_motorway_bridge_inner", "line-color", C["map-road"]],
-  ["tunnel_motorway_casing", "line-color", C.strong],
-  ["tunnel_motorway_inner", "line-color", C.soft],
-  ["railway", "line-color", C.strong],
-  ["railway_transit", "line-color", C.strong],
-  ["railway_service", "line-color", C.strong],
-  ["boundary_2", "line-color", C["muted-soft"]],
-  ["boundary_3", "line-color", C["muted-soft"]],
-  ["water_name_point_label", "text-color", C.sky],
-  ["water_name_line_label", "text-color", C.sky],
-  ["waterway_line_label", "text-color", C.sky],
-  ["highway-name-path", "text-color", C.muted],
-  ["highway-name-minor", "text-color", C.muted],
-  ["highway-name-major", "text-color", C.body],
-  ["label_other", "text-color", C.muted],
-  ["label_village", "text-color", C.ink],
-  ["label_town", "text-color", C.ink],
-  ["label_city", "text-color", C.ink],
-];
-const PAPER_HALOS = ["water_name_point_label", "water_name_line_label", "waterway_line_label", "highway-name-path",
-  "highway-name-minor", "highway-name-major", "label_other", "label_village", "label_town", "label_city"];
-
-function paint(map: MLMap, theme: MapTheme) {
-  if (theme !== "paper") return;
-  for (const [layer, prop, value] of PAPER_PAINT) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if (map.getLayer(layer)) map.setPaintProperty(layer, prop as any, value);
-  }
-  for (const layer of PAPER_HALOS) {
-    if (map.getLayer(layer)) map.setPaintProperty(layer, "text-halo-color", C.canvas);
-  }
-}
 // A tilted camera over a whole county shows the horizon (Winchester,
 // Gaithersburg) more than the county; past a few miles across, look straight down.
 const WIDE_EXTENT_DEG = 0.12;
@@ -96,6 +42,11 @@ const kindName = (kind: "city" | "private") =>
   jurisdiction()?.display.map_feed?.kind_labels?.[kind] ?? (kind === "city" ? "City project" : "Private development");
 const Noun = () => noun().charAt(0).toUpperCase() + noun().slice(1);
 const TOUR_STEP_MS = 7000;
+// a long feed (the County's) tours and lists its newest changes first
+const TOUR_STOPS = 10;
+const FEED_FOLD = 10;
+// the pulse marks this week's changes; in a quiet week, the newest one
+const PULSE_DAYS = 7;
 
 type Range = 30 | 90;
 type Kind = "all" | "city" | "private";
@@ -519,7 +470,7 @@ function ChangeCard({
       src={change.image_url}
       alt=""
       loading="lazy"
-      className={open ? "aspect-[16/9] w-full rounded-xl bg-card object-cover" : "aspect-[4/3] w-[104px] shrink-0 rounded-xl bg-card object-cover"}
+      className={open ? "h-[170px] w-full rounded-xl bg-card object-cover" : "aspect-[4/3] w-[104px] shrink-0 rounded-xl bg-card object-cover"}
     />
   ) : open || jurisdiction()?.display.map_feed?.no_photo === "" ? null : (
     <span className="flex aspect-[4/3] w-[104px] shrink-0 items-center justify-center rounded-xl bg-card text-center text-[11px] text-muted">
@@ -531,7 +482,7 @@ function ChangeCard({
       ref={cardRef}
       id={`change-${change.slug}`}
       className={`scroll-mt-4 rounded-3xl bg-white p-3.5 transition-shadow ${
-        open ? "shadow-[0_0_0_2px_theme(colors.ink)]" : "shadow-[0_0_0_1px_theme(colors.hairline)]"
+        open ? "shadow-[0_0_0_1.5px_theme(colors.forest)]" : "shadow-[0_0_0_1px_theme(colors.hairline)] hover:shadow-[0_0_0_1px_theme(colors.muted-soft)]"
       }`}
     >
       {open && picture && <div className="mb-3">{picture}</div>}
@@ -542,7 +493,7 @@ function ChangeCard({
           onClick={onPick}
           aria-expanded={open}
           aria-controls={`change-detail-${change.slug}`}
-          className="flex min-h-[84px] min-w-0 flex-1 flex-col gap-1.5 text-left"
+          className={`flex min-w-0 flex-1 flex-col gap-1.5 text-left ${open ? "" : "min-h-[78px]"}`}
         >
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
             <PinBadge kind={change.kind} number={number} size={20} />
@@ -621,6 +572,10 @@ export default function MapHome({
   const [stage, setStage] = useState<string>("all");
   const [selected, setSelected] = useState<string | null>(null);
   const [touring, setTouring] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const arrived = useRef(false);
+  // the intro card steps aside once the reader takes hold of the map
+  const [explored, setExplored] = useState(false);
   const [ready, setReady] = useState(false);
   const [theme, setTheme] = useState<MapTheme>(DEFAULT_THEME);
   const ui = THEMES[theme].ui;
@@ -656,6 +611,17 @@ export default function MapHome({
     [changes, standing, stageView, stage, range, kind],
   );
   const numberOf = useMemo(() => new Map(visible.map((c, i) => [c.slug, i + 1])), [visible]);
+  // which pins pulse: this week's changes, or the single newest in a quiet week
+  const pulsing = useMemo(() => {
+    const dated = visible.filter((c) => c.change_kind !== "standing");
+    const recent = dated.filter((c) => daysAgo(c.date) <= PULSE_DAYS);
+    const newest = dated.reduce<ProjectChangeItem | null>((a, c) => (!a || c.date > a.date ? c : a), null);
+    return new Set((recent.length ? recent : newest ? [newest] : []).map((c) => c.slug));
+  }, [visible]);
+  const dense = visible.length > 14;
+  const tourStops = useMemo(() => visible.slice(0, TOUR_STOPS), [visible]);
+  const folded = !showAll && visible.length > FEED_FOLD + 2;
+  const listed = folded ? visible.slice(0, FEED_FOLD) : visible;
   const current = visible.find((c) => c.slug === selected) ?? null;
 
   const pick = useCallback((slug: string, fromTour = false) => {
@@ -690,7 +656,7 @@ export default function MapHome({
         });
         map.on("load", () => {
           if (!map) return;
-          paint(map, theme);
+          if (theme === "paper") paintPaper(map);
           const light = THEMES[theme].ui === "light";
           const firstSymbol = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
           const vectorSource = Object.entries(map.getStyle().sources).find(([, s]) => s.type === "vector")?.[0];
@@ -701,7 +667,7 @@ export default function MapHome({
                 type: "fill-extrusion",
                 source: vectorSource,
                 "source-layer": "building",
-                minzoom: 14,
+                minzoom: 13,
                 paint: {
                   "fill-extrusion-color": light ? C.strong : C["map-panel"],
                   "fill-extrusion-height": ["coalesce", ["get", "render_height"], 6],
@@ -754,12 +720,17 @@ export default function MapHome({
               "line-width": ["case", ["get", "selected"], 7, 4.5],
             },
           });
+          map.on("dragstart", () => setExplored(true));
+          map.on("wheel", () => setExplored(true));
           map.on("click", "ch-corridor", (e) => {
             const slug = e.features?.[0]?.properties?.slug;
             if (slug) pickRef.current(String(slug));
           });
           map.on("mouseenter", "ch-corridor", () => map && (map.getCanvas().style.cursor = "pointer"));
           map.on("mouseleave", "ch-corridor", () => map && (map.getCanvas().style.cursor = ""));
+          // the arrival: start higher and flat; the first fit below eases down
+          // into the tilted view (skipped for reduced motion)
+          if (!prefersReducedMotion()) map.jumpTo({ zoom: map.getZoom() - 1.3, pitch: 0, bearing: 0 });
           mapRef.current = map;
           setReady(true);
         });
@@ -881,7 +852,7 @@ export default function MapHome({
         const el = document.createElement("button");
         el.type = "button";
         const on = c.slug === selectedRef.current;
-        el.className = `ch-pin ch-pin--${c.kind}${c.fresh ? " ch-pin--fresh" : ""}${on ? " ch-pin--selected" : ""}`;
+        el.className = `ch-pin ch-pin--${c.kind}${pulsing.has(c.slug) ? " ch-pin--fresh" : ""}${dense ? " ch-pin--dense" : ""}${on ? " ch-pin--selected" : ""}`;
         el.setAttribute("aria-pressed", on ? "true" : "false");
         el.setAttribute("aria-label", `${n}. ${c.title ?? c.name}, ${(c.project_type ?? kindName(c.kind)).toLowerCase()}`);
         el.innerHTML = `<span class="ch-pin__shape"><span class="ch-pin__num">${n}</span></span><span class="ch-pin__label"></span>`;
@@ -907,7 +878,7 @@ export default function MapHome({
           })),
       });
     }
-  }, [ready, visible, numberOf]);
+  }, [ready, visible, numberOf, pulsing, dense]);
 
   // ---- selection: pin state, corridor emphasis, camera, feed scroll ------
   const wholeCity = useCallback(() => {
@@ -927,7 +898,15 @@ export default function MapHome({
       [Math.min(...lngs), Math.min(...lats)],
       [Math.max(...lngs), Math.max(...lats)],
     ];
-    map.fitBounds(bounds, { padding: cameraPadding(), maxZoom: 15, ...tilt(bounds), duration: 1400 });
+    const first = !arrived.current;
+    arrived.current = true;
+    map.fitBounds(bounds, {
+      padding: cameraPadding(),
+      maxZoom: 15,
+      ...tilt(bounds),
+      duration: first ? 2600 : 1400,
+      ...(first ? { easing: (t: number) => 1 - Math.pow(1 - t, 3) } : {}),
+    });
   }, [visible, homeBounds]);
 
   useEffect(() => {
@@ -1002,35 +981,48 @@ export default function MapHome({
     } else {
       card.scrollIntoView({ behavior, block: "nearest" });
     }
-  }, [selected]);
+  }, [selected, showAll]);
+
+  // a pin picked past the fold opens the rest of the list, so its card exists
+  useEffect(() => {
+    if (selected && !showAll && visible.findIndex((c) => c.slug === selected) >= FEED_FOLD) setShowAll(true);
+  }, [selected, showAll, visible]);
 
   // a selection the filters hide is dropped
   useEffect(() => {
     if (selected && !visible.some((c) => c.slug === selected)) setSelected(null);
   }, [visible, selected]);
 
-  // ---- the tour: every visible change in order, map and feed together ----
+  // ---- the tour: the newest changes in order, map and feed together -----
+  const tourTo = useCallback(
+    (step: number) => {
+      const at = tourStops.findIndex((c) => c.slug === selectedRef.current);
+      const next = tourStops[(at === -1 ? 0 : at + step + tourStops.length) % tourStops.length];
+      if (next) pick(next.slug, true);
+    },
+    [tourStops, pick],
+  );
   useEffect(() => {
     if (!touring) return;
-    if (!visible.length) {
+    if (!tourStops.length) {
       setTouring(false);
       return;
     }
-    const at = visible.findIndex((c) => c.slug === selected);
+    const at = tourStops.findIndex((c) => c.slug === selected);
     if (at === -1) {
-      pick(visible[0].slug, true);
+      pick(tourStops[0].slug, true);
       return;
     }
     const timer = window.setTimeout(() => {
-      if (at + 1 >= visible.length) {
+      if (at + 1 >= tourStops.length) {
         setTouring(false);
         setSelected(null);
       } else {
-        pick(visible[at + 1].slug, true);
+        pick(tourStops[at + 1].slug, true);
       }
     }, TOUR_STEP_MS);
     return () => window.clearTimeout(timer);
-  }, [touring, selected, visible, pick]);
+  }, [touring, selected, tourStops, pick]);
 
   const toggleTour = () => {
     if (touring) {
@@ -1042,7 +1034,8 @@ export default function MapHome({
   };
 
   const n = visible.length;
-  const tourPosition = touring && current ? `${numberOf.get(current.slug)} of ${n}` : null;
+  const tourPosition = touring && current ? `${numberOf.get(current.slug)} of ${tourStops.length}` : null;
+  const tourLabel = n > tourStops.length ? `Tour the ${tourStops.length} newest` : "Tour the changes";
 
   return (
     <div data-map-ui={ui} className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
@@ -1056,7 +1049,7 @@ export default function MapHome({
         )}
 
         {/* the intro steps aside once a change is picked: on a narrow map it sat on top of the selected pin */}
-        <div className={`pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 transition-opacity duration-300 lg:block ${selected ? "opacity-0" : "opacity-100"}`} aria-hidden={selected ? true : undefined}>
+        <div className={`pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 transition-opacity duration-300 lg:block ${selected || explored ? "opacity-0" : "opacity-100"}`} aria-hidden={selected || explored ? true : undefined}>
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--ch-panel-text)]">{j.name}</p>
           <h1 className="mt-1.5 font-display text-[30px] font-medium leading-[1.1] text-[color:var(--ch-panel-strong)]">
             See what changed, where it changed
@@ -1087,7 +1080,7 @@ export default function MapHome({
             )}
             <span className="hidden items-center gap-2 sm:flex">
               <span aria-hidden="true" className="h-[12px] w-[12px] rounded-full border-2 border-[color:var(--ch-panel-text)]" />
-              Pulsing: changed in the last 30 days
+              Pulsing: newest changes
             </span>
           </div>
           <div className="pointer-events-auto flex flex-wrap gap-2">
@@ -1101,8 +1094,18 @@ export default function MapHome({
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
                 {touring ? <path d="M3 2 H6 V12 H3 Z M8 2 H11 V12 H8 Z" fill="currentColor" /> : <path d="M3 1.5 L12 7 L3 12.5 Z" fill="currentColor" />}
               </svg>
-              {touring ? `Pause tour${tourPosition ? ` (${tourPosition})` : ""}` : "Tour the changes"}
+              {touring ? `Pause tour${tourPosition ? ` (${tourPosition})` : ""}` : tourLabel}
             </button>
+            {touring && tourStops.length > 1 && (
+              <span className="flex overflow-hidden rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] text-[color:var(--ch-panel-strong)]">
+                <button type="button" onClick={() => tourTo(-1)} aria-label="Previous stop" className="min-h-[46px] px-3.5 text-[18px] leading-none hover:bg-[var(--ch-ground)]">
+                  ‹
+                </button>
+                <button type="button" onClick={() => tourTo(1)} aria-label="Next stop" className="min-h-[46px] border-l border-[color:var(--ch-panel-border)] px-3.5 text-[18px] leading-none hover:bg-[var(--ch-ground)]">
+                  ›
+                </button>
+              </span>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -1136,9 +1139,7 @@ export default function MapHome({
       <aside
         ref={feedRef}
         aria-label="Recent changes"
-        className={`flex flex-col gap-4 bg-soft px-4 pb-8 pt-6 sm:px-6 lg:shrink-0 lg:overflow-y-auto lg:transition-[width] lg:duration-300 ${
-          selected ? "lg:w-[580px]" : "lg:w-[460px]"
-        }`}
+        className={`flex flex-col gap-4 bg-soft px-4 pb-8 pt-6 sm:px-6 lg:w-[440px] lg:shrink-0 lg:overflow-y-auto xl:w-[500px]`}
       >
         <div className="flex flex-col gap-1.5">
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">
@@ -1214,7 +1215,7 @@ export default function MapHome({
         )}
 
         <ol className="flex flex-col gap-3">
-          {visible.map((c) => (
+          {listed.map((c) => (
             <li key={c.slug}>
               <ChangeCard
                 change={c}
@@ -1229,6 +1230,15 @@ export default function MapHome({
             </li>
           ))}
         </ol>
+        {folded && (
+          <button
+            type="button"
+            onClick={() => setShowAll(true)}
+            className="min-h-[44px] rounded-full border border-hairline bg-white px-4 text-[14px] font-semibold text-ink hover:border-ink"
+          >
+            Show all {n} changes
+          </button>
+        )}
 
         <p className="text-[14px] leading-relaxed text-body">
           <Link href="/topics?official=true" className="font-semibold text-ink underline underline-offset-2">

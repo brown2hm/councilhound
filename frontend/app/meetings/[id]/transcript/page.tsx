@@ -33,7 +33,7 @@ export default async function TranscriptPage({
       <div className="mb-1 mt-4 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[1.5px] text-muted">
         <BodyTag body={transcript.body} /> <span>· {formatDate(transcript.date)}</span>
       </div>
-      <h1 className="mb-2 text-[32px] font-medium leading-[1.15] tracking-[-0.5px]">
+      <h1 className="font-display mb-2 text-[32px] font-medium leading-[1.15] tracking-[-0.4px]">
         {transcript.title}
       </h1>
       <p className="mb-6 max-w-[620px] text-sm leading-[1.6] text-muted">

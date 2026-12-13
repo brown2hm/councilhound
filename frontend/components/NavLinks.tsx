@@ -64,14 +64,16 @@ export default function NavLinks() {
       {/* the full row needs about 1,260px with the logo and switcher; below
           that it clipped ("ear me"), so narrower windows get the menu button */}
       <div className="hidden min-w-0 flex-1 items-center justify-end gap-3 xl:flex">
-        <nav className="flex gap-1">
+        {/* the links never shrink; the search box gives up width first, so a
+            1280px page column in a wide window doesn't clip "Map" and "Near me" */}
+        <nav className="flex shrink-0 gap-1">
           {nav().map((n) => (
             <Link key={n.href} href={n.href} className={linkClasses(n.href, pathname)}>
               {n.label}
             </Link>
           ))}
         </nav>
-        {pathname !== "/search" && <SearchBox className="w-[180px] shrink-0 min-[1440px]:w-[300px]" />}
+        {pathname !== "/search" && <SearchBox className="w-[150px] min-w-[150px] max-w-[300px] flex-1" />}
         <AccountLink />
       </div>
 

@@ -24,7 +24,7 @@ export default async function MetricMethodsPage() {
       <div className="mb-1 mt-4 text-xs font-semibold uppercase tracking-[1.5px] text-muted">
         Impact analysis methodology
       </div>
-      <h1 className="text-[32px] font-medium tracking-[-0.5px]">Metric methods</h1>
+      <h1 className="font-display text-[32px] font-medium tracking-[-0.4px]">Metric methods</h1>
       <p className="mb-7 mt-2 max-w-[760px] text-[13px] leading-[1.55] text-muted">
         General calculation methods and model inputs used across development impact analyses.
         Project-specific values and sensitivity ranges are reported on each development page.

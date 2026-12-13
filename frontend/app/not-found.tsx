@@ -21,7 +21,7 @@ export default function NotFound() {
           height={409}
           className="mx-auto mb-4 h-[72px] w-auto"
         />
-        <h1 className="mb-2 text-2xl font-medium tracking-[-0.4px]">Nothing at this address.</h1>
+        <h1 className="font-display mb-2 text-2xl font-medium tracking-[-0.4px]">Nothing at this address.</h1>
         <p className="mb-6 text-sm leading-[1.6] text-body">
           The page may have moved, or a topic may have been merged into a related one as the
           record grew. Try searching the archive, or start from one of these.
