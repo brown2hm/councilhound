@@ -258,6 +258,72 @@ def development_changes(
     return recent_changes(session, days=days, kind=kind)
 
 
+# which point layer carries a project's dollars, and under which property:
+# a development's captured resident spending, or the new spending a trail or
+# bike corridor brings to businesses along it. All are dollars a year at a
+# business, so they share one scale and can be added across projects.
+_HEAT_LAYERS = (
+    ("capture_points", "capture_usd", "development"),
+    ("trail_capture_points", "trail_usd", "trail"),
+    ("bike_capture_points", "bike_new_usd", "bike"),
+)
+
+
+@router.get("/impact-heat")
+def impact_heat(session: Session = Depends(db_session)):
+    """Every published impact analysis's spending points in one compact
+    payload, for the map home page's heat layer. Projects share most of
+    their businesses, so coordinates are stored once in `points` and each
+    project lists [point index, dollars a year] pairs. One scale for every
+    project is the point: the page can show any one of them, or the sum of
+    a chosen set, against the same legend."""
+    if not _IMPACT:
+        return {"points": [], "projects": []}
+    rows = session.execute(
+        select(CityProject, ProjectEvaluation)
+        .join(ProjectEvaluation, ProjectEvaluation.city_project_id == CityProject.id)
+        .where(ProjectEvaluation.status == "synthesized",
+               ProjectEvaluation.report_markdown.is_not(None))
+        .order_by(CityProject.name)
+    ).all()
+    index: dict[tuple[float, float], int] = {}
+    points: list[list[float]] = []
+    projects = []
+    for project, evaluation in rows:
+        if not evaluation.report_markdown:
+            continue
+        layers = evaluation.map_layers or {}
+        totals: dict[int, int] = {}
+        kind = None
+        for layer, prop, layer_kind in _HEAT_LAYERS:
+            for feature in (layers.get(layer) or {}).get("features") or []:
+                geometry = feature.get("geometry") or {}
+                usd = (feature.get("properties") or {}).get(prop)
+                coords = geometry.get("coordinates")
+                if geometry.get("type") != "Point" or not coords or not usd or usd <= 0:
+                    continue
+                key = (round(float(coords[0]), 6), round(float(coords[1]), 6))
+                at = index.get(key)
+                if at is None:
+                    at = index[key] = len(points)
+                    points.append([key[0], key[1]])
+                totals[at] = totals.get(at, 0) + round(usd)
+                kind = kind or layer_kind
+        if not totals:
+            continue
+        projects.append({
+            "slug": project.external_slug,
+            "name": project.name,
+            "official_status": project.official_status,
+            "kind": kind,
+            "lat": float(project.lat) if project.lat is not None else None,
+            "lng": float(project.lng) if project.lng is not None else None,
+            "total_usd": sum(totals.values()),
+            "values": sorted(totals.items()),
+        })
+    return {"points": points, "projects": projects}
+
+
 @router.get("/{slug}/wiki")
 def get_wiki(slug: str, session: Session = Depends(db_session)):
     """The project's OKF wiki (mirrored from the knowledge bundle)."""

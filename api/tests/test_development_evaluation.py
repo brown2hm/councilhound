@@ -110,3 +110,42 @@ def test_list_has_evaluation_flag(client, db):
     assert rows["without-eval"]["has_evaluation"] is False
     assert rows["without-eval"]["has_wiki"] is True
     assert rows["without-eval"]["wiki_pushed_at"] is not None
+
+
+def _points(prop, rows):
+    return {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lng, lat]},
+         "properties": {prop: usd}} for lng, lat, usd in rows]}
+
+
+def test_impact_heat_shares_points_and_one_dollar_unit(client, db):
+    """The heat payload stores each business once and gives every project its
+    dollars at that business, so the page can add projects together."""
+    first = _project(db, "circle-gateway")
+    evaluation = _synthesized(db, first)
+    evaluation.map_layers = {"capture_points": _points(
+        "capture_usd", [(-77.3, 38.85, 1000), (-77.31, 38.86, 250), (-77.32, 38.87, 0)])}
+    second = _project(db, "pickett-trail")
+    trail = _synthesized(db, second)
+    trail.map_layers = {"trail_capture_points": _points(
+        "trail_usd", [(-77.3, 38.85, 400)])}
+    unsynthesized = _project(db, "draft")
+    db.add(ProjectEvaluation(city_project_id=unsynthesized.id, status="confirmed",
+                             spec={"name": "x"}))
+    db.commit()
+
+    body = client.get("/development/impact-heat").json()
+    assert body["points"] == [[-77.3, 38.85], [-77.31, 38.86]]
+    by_slug = {p["slug"]: p for p in body["projects"]}
+    assert set(by_slug) == {"circle-gateway", "pickett-trail"}
+    assert by_slug["circle-gateway"]["values"] == [[0, 1000], [1, 250]]
+    assert by_slug["circle-gateway"]["total_usd"] == 1250
+    assert by_slug["circle-gateway"]["kind"] == "development"
+    assert by_slug["pickett-trail"]["values"] == [[0, 400]]
+    assert by_slug["pickett-trail"]["kind"] == "trail"
+
+
+def test_impact_heat_is_empty_without_evaluations(client, db):
+    _project(db)
+    db.commit()
+    assert client.get("/development/impact-heat").json() == {"points": [], "projects": []}
