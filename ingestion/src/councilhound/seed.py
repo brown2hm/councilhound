@@ -338,6 +338,23 @@ def seed_former_members(session: Session, body: Body) -> int:
     return len(body.roster.former)
 
 
+def seed_member_aliases(session: Session, body: Body) -> int:
+    """Other full names a pinned member goes by in the record
+    (roster.static[].aliases), so a roll call that spells the name out
+    differently still resolves to the member."""
+    added = 0
+    for m in (body.roster.static if body.roster else []):
+        if not m.aliases:
+            continue
+        entity = resolve_entity(session, "person", m.name, create=False)
+        if entity is None:
+            continue
+        for alias in m.aliases:
+            add_alias(session, entity, alias)
+            added += 1
+    return added
+
+
 def district_alias(district: str | None, noun: str | None) -> str | None:
     """"Sully District Supervisor" for a district seat — the record says
     "Supervisor Smith, Sully District" and "the Sully District Supervisor"
@@ -374,6 +391,7 @@ def seed_people(session: Session) -> dict:
                 seen_names.add(name)
     for body in REGISTRY.bodies.values():
         seed_former_members(session, body)
+        seed_member_aliases(session, body)
         drop_ambiguous_surname_aliases(session, body)
         move_district_aliases(session, body)
     session.commit()

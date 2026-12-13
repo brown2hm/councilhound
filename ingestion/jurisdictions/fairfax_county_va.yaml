@@ -140,7 +140,8 @@ bodies:
         - {name: Andres F. Jimenez, role: supervisor, district: Mason}
         - {name: Daniel G. Storck, role: supervisor, district: Mount Vernon}
         - {name: Dalia A. Palchik, role: supervisor, district: Providence}
-        - {name: Pat Herrity, role: supervisor, district: Springfield}
+        # the Clerk's summaries from Aug 2026 spell him "Patrick S. Herrity"
+        - {name: Pat Herrity, role: supervisor, district: Springfield, aliases: [Patrick S. Herrity, Patrick Herrity]}
       district_title: Supervisor
       roles:
         chairman: {title: Chairman, aliases: [Chairman, Chair]}
