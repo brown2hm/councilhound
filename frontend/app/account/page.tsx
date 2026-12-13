@@ -388,7 +388,7 @@ function AccountInner() {
 export default function AccountPage() {
   return (
     <div className="mx-auto max-w-[680px] px-4 pb-16 pt-10 sm:px-8">
-      <h1 className="mb-6 text-[32px] font-medium tracking-[-0.5px]">Your account</h1>
+      <h1 className="font-display mb-6 text-[32px] font-medium tracking-[-0.4px]">Your account</h1>
       <Suspense fallback={<p className="text-sm text-muted">Loading…</p>}>
         <AccountInner />
       </Suspense>

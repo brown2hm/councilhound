@@ -463,7 +463,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
       <div className="mb-1 mt-4 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[1.5px] text-muted">
         <BodyTag body={meeting.body} /> <span>· {formatDate(meeting.date)}</span>
       </div>
-      <h1 className="mb-3.5 text-[36px] font-medium leading-[1.1] tracking-[-0.7px]">{meeting.title}</h1>
+      <h1 className="font-display mb-3.5 text-[36px] font-medium leading-[1.1] tracking-[-0.4px]">{meeting.title}</h1>
       <div className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-2">
         {meeting.video_url && (
           <a href={meeting.video_url} target="_blank" className="rounded-xl bg-ink px-4 py-[9px] text-[13px] font-semibold leading-none text-white hover:bg-ink-active">
@@ -492,7 +492,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
         <div className="min-w-0">
           {decided.length > 0 && (
             <section>
-              <h2 className="mb-1.5 text-[20px] font-semibold tracking-[-0.3px]">What was decided</h2>
+              <h2 className="mb-1.5 font-display text-[20px] font-medium tracking-[-0.2px]">What was decided</h2>
               <ul>
                 {decided.map((it) => (
                   <DecisionRow key={it.id} item={it} meetingId={params.id} />
@@ -502,7 +502,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
           )}
           {presented.length > 0 && (
             <section className={decided.length ? "mt-7" : ""}>
-              <h2 className="mb-1.5 text-[20px] font-semibold tracking-[-0.3px]">{decided.length ? "Presented" : "Discussed"}</h2>
+              <h2 className="mb-1.5 font-display text-[20px] font-medium tracking-[-0.2px]">{decided.length ? "Presented" : "Discussed"}</h2>
               <ul>
                 {presented.map((it) => (
                   <PresentedRow key={it.id} item={it} meetingId={params.id} tint={tints.get(it.id) ?? UNCHAPTERED_TINT} />
@@ -517,7 +517,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
           )}
           {meeting.other_discussion.length > 0 && (
             <section className="mt-7">
-              <h2 className="mb-0.5 text-[20px] font-semibold tracking-[-0.3px]">Also raised</h2>
+              <h2 className="mb-0.5 font-display text-[20px] font-medium tracking-[-0.2px]">Also raised</h2>
               <p className="mb-2 text-[13px] text-muted">
                 Brought up outside the numbered agenda, in member comments, reports or public comment.
               </p>
@@ -550,7 +550,7 @@ export default async function MeetingPage({ params }: { params: { id: string } }
           )}
           {named.length > 0 && (
             <section className="mt-7">
-              <h2 className="mb-0.5 text-[20px] font-semibold tracking-[-0.3px]">Named in discussion</h2>
+              <h2 className="mb-0.5 font-display text-[20px] font-medium tracking-[-0.2px]">Named in discussion</h2>
               <p className="mb-1 max-w-[62ch] text-[13px] text-muted">
                 Tracked topics the transcript names that no agenda item is filed under. Their own pages and wikis do not
                 yet record this meeting; the passages below are the only trace.

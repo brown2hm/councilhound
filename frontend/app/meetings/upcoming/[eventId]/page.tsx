@@ -42,7 +42,7 @@ export default async function UpcomingMeetingPage({
         {event.body && <BodyTag body={event.body} />}
         <span>· Pre-meeting brief</span>
       </div>
-      <h1 className="mb-1 text-[28px] font-medium tracking-[-0.5px]">{event.title}</h1>
+      <h1 className="font-display mb-1 text-[28px] font-medium tracking-[-0.4px]">{event.title}</h1>
       <p className="mb-5 text-sm text-muted">
         {event.in_progress ? (
           <span className="font-semibold text-tint-rust-text">● Happening now</span>

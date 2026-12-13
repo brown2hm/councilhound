@@ -146,7 +146,7 @@ export default async function NearbyPage({
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-8">
-      <h1 className="mb-1 text-[32px] font-medium tracking-[-0.5px]">Near me</h1>
+      <h1 className="font-display mb-1 text-[32px] font-medium tracking-[-0.4px]">Near me</h1>
       <p className="mb-5 max-w-[720px] text-sm text-muted">
         Projects and named places {j.identity.short_name}&apos;s public bodies have taken up near an
         address, nearest first{j.districts ? `, and the ${j.districts.label.toLowerCase()} it is in` : ""}. Addresses are

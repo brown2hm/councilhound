@@ -18,7 +18,7 @@ export default async function MapPage({ searchParams }: { searchParams: { focus?
     <div className="mx-auto max-w-[1280px] px-4 pb-10 pt-8 sm:px-8">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div>
-          <h1 className="text-[32px] font-medium tracking-[-0.5px]">Around the {j.identity.noun}</h1>
+          <h1 className="font-display text-[32px] font-medium tracking-[-0.4px]">Around the {j.identity.noun}</h1>
           <p className="mt-1 max-w-[70ch] text-sm text-muted">
             {locations.length} places and projects named in {j.identity.record_phrase}. Pin color follows the
             project&apos;s status; open decisions are the loud ones.

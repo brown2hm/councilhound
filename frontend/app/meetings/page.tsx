@@ -261,7 +261,7 @@ export default async function MeetingsPage({
     <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-8">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div>
-          <h1 className="text-[32px] font-medium tracking-[-0.5px]">Meetings</h1>
+          <h1 className="font-display text-[32px] font-medium tracking-[-0.4px]">Meetings</h1>
           <p className="mt-1 text-sm text-muted">Every archived meeting, newest first, with what each one decided.</p>
         </div>
         <div className="flex flex-col items-start gap-2.5 sm:items-end">

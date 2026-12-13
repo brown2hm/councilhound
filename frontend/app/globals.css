@@ -103,7 +103,7 @@
 }
 
 /* ---- map home: numbered pins (diamonds = city projects, circles = private
-   development), pulsing when the change is under 30 days old ---- */
+   development), pulsing on the newest changes ---- */
 .ch-pin {
   position: relative;
   display: flex;
@@ -137,6 +137,9 @@
   border: 2px solid currentColor;
   animation: ch-ping 2.2s ease-out infinite;
 }
+/* a crowded map (the County's month): smaller pins, so fewer sit on each other */
+.ch-pin--dense:not(.ch-pin--selected) .ch-pin__shape { width: 21px; height: 21px; }
+.ch-pin--dense:not(.ch-pin--selected) .ch-pin__num { font-size: 11px; }
 .ch-pin--city { color: var(--ch-city); }
 .ch-pin--private { color: var(--ch-private); }
 .ch-pin--selected .ch-pin__shape { box-shadow: 0 0 0 3px var(--ch-ring), 0 0 0 6px var(--ch-ring-selected); }

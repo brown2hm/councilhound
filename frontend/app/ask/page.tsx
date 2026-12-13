@@ -524,7 +524,7 @@ function AskInner() {
   const heading = (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
       <Image src="/brand/hound.png" alt="" width={34} height={30} className="h-[30px] w-auto" />
-      <h1 className="text-lg font-semibold tracking-[-0.3px]">Ask the hound</h1>
+      <h1 className="font-display text-lg font-semibold tracking-[-0.3px]">Ask the hound</h1>
       <span className="text-[13px] text-muted">Answers only from the public record, with sources you can check.</span>
     </div>
   );

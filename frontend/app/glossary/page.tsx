@@ -15,7 +15,7 @@ export default async function GlossaryPage() {
   const entries = [...glossaryFor(j).entries].sort((a, b) => a.term.localeCompare(b.term));
   return (
     <div className="mx-auto max-w-[860px] px-4 pb-16 pt-8 sm:px-8">
-      <h1 className="mb-1 text-[32px] font-medium tracking-[-0.5px]">Glossary</h1>
+      <h1 className="font-display mb-1 text-[32px] font-medium tracking-[-0.4px]">Glossary</h1>
       <p className="mb-6 text-sm text-muted">
         What the words on an agenda actually mean. Terms in agenda items and summaries across
         the site carry these definitions on hover.
