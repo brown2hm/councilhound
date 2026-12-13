@@ -447,12 +447,15 @@ function ChangeCard({
   change,
   number,
   open,
+  dimmed,
   onPick,
   cardRef,
 }: {
   change: ProjectChangeItem;
   number: number;
   open: boolean;
+  /** another card is open: fade this one back so the open one stands out */
+  dimmed?: boolean;
   onPick: () => void;
   cardRef: (el: HTMLElement | null) => void;
 }) {
@@ -481,9 +484,9 @@ function ChangeCard({
     <article
       ref={cardRef}
       id={`change-${change.slug}`}
-      className={`scroll-mt-4 rounded-3xl bg-white p-3.5 transition-shadow ${
+      className={`scroll-mt-4 rounded-3xl bg-white p-3.5 transition-[box-shadow,opacity] duration-200 ${
         open ? "shadow-[0_0_0_1.5px_theme(colors.forest)]" : "shadow-[0_0_0_1px_theme(colors.hairline)] hover:shadow-[0_0_0_1px_theme(colors.muted-soft)]"
-      }`}
+      } ${dimmed ? "opacity-60 hover:opacity-100 focus-within:opacity-100" : ""}`}
     >
       {open && picture && <div className="mb-3">{picture}</div>}
       <div className="flex items-start gap-3.5">
@@ -1221,6 +1224,7 @@ export default function MapHome({
                 change={c}
                 number={numberOf.get(c.slug)!}
                 open={selected === c.slug}
+                dimmed={!!selected && selected !== c.slug}
                 onPick={() => pick(c.slug)}
                 cardRef={(el) => {
                   if (el) cards.current.set(c.slug, el);
