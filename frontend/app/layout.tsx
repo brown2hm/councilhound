@@ -96,6 +96,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   Glossary
                 </Link>
                 {" · "}
+                <Link href="/privacy" className="font-semibold underline underline-offset-2 hover:text-ink">
+                  Privacy
+                </Link>
+                {" · "}
                 <a
                   href={`${PUBLIC_API_URL}/entities/changes.atom`}
                   className="font-semibold underline underline-offset-2 hover:text-ink"

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import AccountLink from "@/components/AccountLink";
 import SearchBox from "@/components/SearchBox";
 import { electionAheadNow, electionInNewsNow } from "@/lib/election";
 import { jurisdiction } from "@/lib/jurisdiction";
@@ -45,7 +46,7 @@ function isActive(href: string, pathname: string) {
 function linkClasses(href: string, pathname: string, mobile = false) {
   const active = isActive(href, pathname);
   const isAsk = href === "/ask";
-  const shape = mobile ? "block rounded-xl px-4 py-3 text-[15px]" : "whitespace-nowrap rounded-full px-3.5 py-2 text-sm";
+  const shape = mobile ? "block rounded-xl px-4 py-3 text-[15px]" : "whitespace-nowrap rounded-full px-3 py-2 text-sm xl:px-3.5";
   if (isAsk) return `${shape} font-semibold text-hound ${active ? "bg-card" : "hover:bg-soft"}`;
   if (active) return `${shape} bg-card font-medium text-ink`;
   return `${shape} font-medium text-muted hover:text-ink`;
@@ -69,6 +70,7 @@ export default function NavLinks() {
           ))}
         </nav>
         {pathname !== "/search" && <SearchBox className="w-[240px] xl:w-[300px]" />}
+        <AccountLink />
       </div>
 
       <button
@@ -95,6 +97,7 @@ export default function NavLinks() {
               {n.label}
             </Link>
           ))}
+          <AccountLink mobile />
         </nav>
       )}
     </>

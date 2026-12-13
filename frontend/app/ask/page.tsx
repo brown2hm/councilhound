@@ -5,10 +5,12 @@ import Link from "next/link";
 import { Suspense, useEffect, useRef, useState, type MouseEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import FollowTopic from "@/components/FollowTopic";
+import { useTurnstile } from "@/components/Turnstile";
 import Markdown from "@/components/Markdown";
 import StatusBadge from "@/components/StatusBadge";
 import { askSuggestions } from "@/lib/docket";
 import { ELECTION_QUESTION, electionAheadNow } from "@/lib/election";
+import { authConfig, getMe, type AskCount, type AuthConfig } from "@/lib/account";
 import { jurisdiction } from "@/lib/jurisdiction";
 import { formatDate, type AskMember, type AskResponse, type AskStreamEvent, type Citation } from "@/lib/api";
 
@@ -330,6 +332,12 @@ function AskInner() {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [steps, setSteps] = useState<string[]>([]);
+  // today's count against the cap, and whether a sign-in would lift it
+  const [config, setConfig] = useState<AuthConfig | null>(null);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [count, setCount] = useState<AskCount | null>(null);
+  const [needSignIn, setNeedSignIn] = useState(false);
+  const [, getToken] = useTurnstile(signedIn === false ? config?.turnstile_site_key : null);
   const autoSubmitted = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const loading = pending !== null;
@@ -341,26 +349,42 @@ function AskInner() {
     setPending(q);
     setDraft("");
     setError(null);
+    setNeedSignIn(false);
     setSteps([]);
     try {
-      // newline-delimited JSON: a line per lookup the hound makes, then the answer
-      const resp = await fetch(`${API}/ask/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          question: q,
-          history: earlier.slice(-HISTORY_TURNS).map((t) => ({
-            question: t.question,
-            answer: t.result.answer.slice(0, HISTORY_ANSWER_CHARS),
-          })),
-        }),
-      });
+      // newline-delimited JSON: a line per lookup the hound makes, then the answer.
+      // Anonymous questions carry a fresh person check; signed-in ones the cookie.
+      const send = async () => {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        const token = signedIn ? null : await getToken();
+        if (token) headers["X-Turnstile-Token"] = token;
+        return fetch(`${API}/ask/stream`, {
+          method: "POST",
+          credentials: "include",
+          headers,
+          body: JSON.stringify({
+            question: q,
+            history: earlier.slice(-HISTORY_TURNS).map((t) => ({
+              question: t.question,
+              answer: t.result.answer.slice(0, HISTORY_ANSWER_CHARS),
+            })),
+          }),
+        });
+      };
+      let resp = await send();
       if (!resp.ok || !resp.body) {
-        let detail = "";
+        let detail: string | { code?: string; message?: string } = "";
         try {
           detail = (await resp.json()).detail ?? "";
         } catch {}
-        throw new Error(detail || `The hound hit a snag (error ${resp.status}). Try again in a minute.`);
+        const code = typeof detail === "object" ? detail.code : undefined;
+        // a check that went stale gets one fresh try
+        if (code === "challenge") resp = await send();
+        if (!resp.ok || !resp.body) {
+          if (code === "anon_limit") setNeedSignIn(true);
+          const message = typeof detail === "string" ? detail : detail.message;
+          throw new Error(message || `The hound hit a snag (error ${resp.status}). Try again in a minute.`);
+        }
       }
       const reader = resp.body.getReader();
       const decoder = new TextDecoder();
@@ -385,6 +409,7 @@ function AskInner() {
       if (!answer) throw new Error("The answer was cut off. Try again in a minute.");
       const result: AskResponse = answer;
       setTurns([...earlier, { question: q, result }]);
+      setCount((c) => (c ? { ...c, used: c.used + 1 } : c));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
       // hand the question back so it can be sent again, unless a new one was started
@@ -404,13 +429,24 @@ function AskInner() {
   }
 
   useEffect(() => {
+    authConfig().then(setConfig).catch(() => {});
+    getMe()
+      .then((me) => {
+        setSignedIn(me.signed_in);
+        setCount(me.ask);
+      })
+      .catch(() => setSignedIn(false));
+  }, []);
+
+  // a ?q= link asks right away, once we know whether this is a signed-in visit
+  useEffect(() => {
     const q = searchParams.get("q");
-    if (q && !autoSubmitted.current) {
+    if (q && signedIn !== null && !autoSubmitted.current) {
       autoSubmitted.current = true;
       submit(q);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [signedIn]);
 
   // a follow-up, and then its answer, start at the top of the window
   useEffect(() => {
@@ -447,9 +483,38 @@ function AskInner() {
           )}
         </div>
       )}
-      {error && <p className="text-sm text-tint-rust-text">{error}</p>}
+      {error && (
+        <p className="text-sm text-tint-rust-text">
+          {error}
+          {needSignIn && (
+            <>
+              {" "}
+              <Link href="/account?next=/ask" className="font-semibold underline underline-offset-2">
+                Sign in
+              </Link>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
+  // how many questions are left today; for anonymous visitors, the way to more
+  const left = count ? Math.max(0, count.limit - count.used) : null;
+  const allowance =
+    left === null || (signedIn && left > 5) ? null : (
+      <p className="mt-2 text-[12px] text-muted">
+        {left} of {count!.limit} questions left today
+        {!signedIn && config && (
+          <>
+            {" · "}
+            <Link href="/account?next=/ask" className="font-semibold underline underline-offset-2 hover:text-ink">
+              Sign in
+            </Link>{" "}
+            for {config.ask.user_per_day} a day
+          </>
+        )}
+      </p>
+    );
   // only the latest answer's suggestions: earlier ones have been moved past
   const suggestions = turns.at(-1)?.result.follow_ups ?? [];
   // an answer drawing on candidate sources points to the full ballot guide
@@ -496,6 +561,7 @@ function AskInner() {
       <div className="mx-auto max-w-[760px] px-4 pb-16 pt-12 sm:px-8">
         <div className="mb-2">{heading}</div>
         {composer}
+        {allowance}
         {status}
         {!error && (
           <div className="mt-5 flex flex-wrap gap-2">
@@ -584,6 +650,7 @@ function AskInner() {
         <div className="h-6 bg-gradient-to-t from-canvas to-transparent" />
         <div className="pointer-events-auto bg-canvas pb-[max(1rem,env(safe-area-inset-bottom))]">
           {composer}
+          {allowance}
         </div>
       </div>
     </div>
