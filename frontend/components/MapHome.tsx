@@ -92,16 +92,15 @@ function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Room for the overlays: the title card (wide screens) and the legend row. */
+/** Room for the overlays: the title card and the floating change cards (wide
+ * screens, where the map runs under them) and the legend row. */
 function cameraPadding() {
   const wide = typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
-  // the title card is ~360px wide; on a narrow map keep at most a third for it
-  const mapWidth = wide
-    ? document.querySelector('[aria-label="Map of recent project changes"]')?.clientWidth ?? window.innerWidth - 460
-    : 0;
-  return wide
-    ? { top: 70, right: 70, bottom: 110, left: Math.min(390, Math.round(mapWidth / 3)) }
-    : { top: 50, right: 50, bottom: 130, left: 50 };
+  if (!wide) return { top: 50, right: 50, bottom: 130, left: 50 };
+  const mapWidth = document.querySelector('[aria-label="Map of recent project changes"]')?.clientWidth ?? window.innerWidth;
+  const feedWidth = document.querySelector('aside[aria-label="Recent changes"]')?.clientWidth ?? 460;
+  // the title card is ~360px wide; on a narrow map keep at most a third of the open part for it
+  return { top: 70, right: feedWidth + 40, bottom: 110, left: Math.min(390, Math.round((mapWidth - feedWidth) / 3)) };
 }
 
 /** The pin's shape: a diamond for a city project, a circle for private development. */
@@ -481,9 +480,7 @@ function ChangeCard({
     <article
       ref={cardRef}
       id={`change-${change.slug}`}
-      className={`scroll-mt-4 rounded-3xl bg-white p-3.5 transition-shadow ${
-        open ? "shadow-[0_0_0_1.5px_theme(colors.forest)]" : "shadow-[0_0_0_1px_theme(colors.hairline)] hover:shadow-[0_0_0_1px_theme(colors.muted-soft)]"
-      }`}
+      className={`ch-float scroll-mt-4 rounded-3xl p-3.5 ${open ? "ch-float--open" : "ch-float--card"}`}
     >
       {open && picture && <div className="mb-3">{picture}</div>}
       <div className="flex items-start gap-3.5">
@@ -1038,8 +1035,9 @@ export default function MapHome({
   const tourLabel = n > tourStops.length ? `Tour the ${tourStops.length} newest` : "Tour the changes";
 
   return (
-    <div data-map-ui={ui} className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
-      <section aria-label="Map of recent project changes" className="relative h-[62vh] min-h-[420px] bg-[var(--ch-ground)] lg:h-auto lg:flex-1">
+    <div data-map-ui={ui} data-map-home className="relative flex flex-col lg:block lg:min-h-0 lg:flex-1">
+      {/* wide screens: the map fills the page and the changes float over its right side */}
+      <section aria-label="Map of recent project changes" className="relative h-[62vh] min-h-[420px] bg-[var(--ch-ground)] lg:absolute lg:inset-0 lg:h-auto lg:min-h-0">
         {/* inline: maplibre's own .maplibregl-map class sets position: relative */}
         <div ref={container} style={{ position: "absolute", inset: 0 }} />
         {mapFailed && (
@@ -1059,7 +1057,7 @@ export default function MapHome({
           </p>
         </div>
 
-        <div className="pointer-events-none absolute inset-x-4 bottom-9 flex flex-wrap items-end justify-between gap-3">
+        <div className="pointer-events-none absolute inset-x-4 bottom-9 flex flex-wrap items-end justify-between gap-3 lg:right-[456px] xl:right-[516px]">
           <div className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] px-3 py-2 text-[12px] text-[color:var(--ch-panel-text)] sm:px-4 sm:py-3 sm:text-[13px]">
             {splitKinds ? (
               <>
@@ -1139,8 +1137,10 @@ export default function MapHome({
       <aside
         ref={feedRef}
         aria-label="Recent changes"
-        className={`flex flex-col gap-4 bg-soft px-4 pb-8 pt-6 sm:px-6 lg:w-[440px] lg:shrink-0 lg:overflow-y-auto xl:w-[500px]`}
+        // the gaps between the floating cards let clicks and drags through to the map
+        className="ch-feed flex flex-col gap-4 bg-soft px-4 pb-8 pt-6 sm:px-6 lg:pointer-events-none lg:absolute lg:inset-y-0 lg:right-0 lg:w-[440px] lg:gap-3 lg:overflow-y-auto lg:bg-transparent lg:px-4 lg:py-4 xl:w-[500px] lg:[&>*]:pointer-events-auto"
       >
+        <div className="ch-float flex flex-col gap-3 lg:rounded-3xl lg:p-4">
         <div className="flex flex-col gap-1.5">
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">
             {stageView ? "Projects by stage" : "Recent changes"}
@@ -1202,14 +1202,15 @@ export default function MapHome({
             </div>
           )}
         </div>
+        </div>
 
         {unavailable && (
-          <p className="rounded-3xl bg-white p-5 text-[14px] leading-normal text-body">
+          <p className="ch-float ch-float--card rounded-3xl p-5 text-[14px] leading-normal text-body">
             The project record is unavailable right now. Try again in a minute.
           </p>
         )}
         {!unavailable && n === 0 && (
-          <p className="rounded-3xl bg-white p-5 text-[14px] leading-normal text-body">
+          <p className="ch-float ch-float--card rounded-3xl p-5 text-[14px] leading-normal text-body">
             No changes match these filters. Try 90 days, or all project types.
           </p>
         )}
@@ -1234,13 +1235,13 @@ export default function MapHome({
           <button
             type="button"
             onClick={() => setShowAll(true)}
-            className="min-h-[44px] rounded-full border border-hairline bg-white px-4 text-[14px] font-semibold text-ink hover:border-ink"
+            className="ch-float ch-float--card min-h-[44px] rounded-full px-4 text-[14px] font-semibold text-ink"
           >
             Show all {n} changes
           </button>
         )}
 
-        <p className="text-[14px] leading-relaxed text-body">
+        <p className="ch-float text-[14px] leading-relaxed text-body lg:rounded-2xl lg:px-4 lg:py-3">
           <Link href="/topics?official=true" className="font-semibold text-ink underline underline-offset-2">
             Browse every project
           </Link>
