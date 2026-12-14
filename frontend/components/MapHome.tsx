@@ -101,7 +101,8 @@ function cameraPadding() {
   const mapWidth = document.querySelector('[aria-label="Map of recent project changes"]')?.clientWidth ?? window.innerWidth;
   const feedWidth = document.querySelector('aside[aria-label="Recent changes"]')?.clientWidth ?? 460;
   // the title card is ~360px wide; on a narrow map keep at most a third of the open part for it
-  return { top: 70, right: feedWidth + 40, bottom: 110, left: Math.min(390, Math.round((mapWidth - feedWidth) / 3)) };
+  // past the card column by a pin's width and some air, so no pin touches the cards
+  return { top: 70, right: feedWidth + 76, bottom: 110, left: Math.min(390, Math.round((mapWidth - feedWidth) / 3)) };
 }
 
 /** The pin's shape: a diamond for a city project, a circle for private development. */

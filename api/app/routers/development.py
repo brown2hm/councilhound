@@ -23,7 +23,7 @@ from app.decisions import (
     companion_record_ids, companions, companions_by_lead, council_decision, lead_record_slug,
     project_for_record,
 )
-from app.project_feed import recent_changes
+from app.project_feed import project_kind, recent_changes
 from app.wiki import entity_has_wiki, wiki_payload
 
 router = APIRouter()
@@ -420,6 +420,9 @@ def get_project(slug: str, session: Session = Depends(db_session)):
         "entity_slug": entity.canonical_slug if entity else None,
         "entity_status": entity.current_status if entity else None,
         "project_type": row.project_type,
+        # "city" (a government project) or "private": the pin shape and
+        # colour the maps draw, by the same rule as the home page feed
+        "kind": project_kind(row),
         "division": row.division,
         "official_status": row.official_status,
         "council_decision": council_decision(session, row.id),

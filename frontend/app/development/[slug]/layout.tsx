@@ -105,7 +105,7 @@ export default async function DevelopmentProjectLayout({
                 lat={project.lat}
                 lng={project.lng}
                 label={project.name}
-                kind={/private/i.test(project.project_type ?? "") ? "private" : "city"}
+                kind={project.kind ?? (/^city/i.test(project.project_type ?? "") ? "city" : "private")}
                 className={`aspect-[16/10] min-w-0 flex-1 sm:flex-none ${project.image_url ? "sm:w-[260px]" : "sm:w-[360px]"}`}
               />
             )}
