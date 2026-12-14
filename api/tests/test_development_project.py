@@ -84,3 +84,17 @@ def test_mid_pipeline_evaluation(client, db):
     assert body["evaluation_status"] == "confirmed"
     assert body["has_evaluation"] is False
     assert body["no_analysis_reason"] == "analysis in preparation"
+
+
+def test_record_names_its_map_pin_kind(client, db):
+    """Project pages draw the same pin as the home map: a government
+    project is "city", everything else "private"."""
+    _project(db, project_type="City Project")
+    db.commit()
+    assert client.get("/development/circle-gateway").json()["kind"] == "city"
+
+
+def test_record_without_a_type_is_a_private_pin(client, db):
+    _project(db, project_type=None)
+    db.commit()
+    assert client.get("/development/circle-gateway").json()["kind"] == "private"

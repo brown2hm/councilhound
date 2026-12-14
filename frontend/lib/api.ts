@@ -480,6 +480,8 @@ export interface CityProjectDetail {
   /** a companion case: the lead record's slug, whose page this is */
   lead_slug?: string | null;
   companions?: CompanionCase[];
+  /** the map pin's kind, by the home feed's rule (absent from an older API) */
+  kind?: "city" | "private";
   slug: string;
   name: string;
   entity_slug: string | null;
