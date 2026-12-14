@@ -1,0 +1,475 @@
+name: Fairfax County, Virginia
+fips:
+  state: '51'
+  county: '059'
+crs_projected: EPSG:2283
+# impact keys stay unpinned: features.impact is off for this jurisdiction
+projects_index_url: https://www.fairfaxcounty.gov/planning-development/
+
+identity:
+  short_name: Fairfax County
+  noun: county
+  state_abbr: VA
+  timezone: America/New_York
+  # the Census one-line geocoder under-matches with a county name; anchor to
+  # the state and reject matches outside the county's box instead
+  geocode_suffix: VA
+  geocode_bbox: [38.60, -77.55, 39.06, -77.03]
+  self_names: [Fairfax County, County of Fairfax, "Fairfax County, Virginia", Fairfax County Government, the County]
+  self_prefixes: ["fairfax county ", "county of fairfax "]
+  other_body_names:
+    - Board of Zoning Appeals
+    - BZA
+    - Fairfax County Redevelopment and Housing Authority
+    - FCRHA
+    - Fairfax County Park Authority
+    - Park Authority
+    - Audit Committee
+    - Budget Policy Committee
+    - Economic Initiatives Committee
+    - Environmental Committee
+    - Health and Human Services Committee
+    - Housing Committee
+    - Land Use Policy Committee
+    - Legislative Committee
+    - Personnel and Reorganization Committee
+    - Public Safety Committee
+    - Safety and Security Committee
+    - Transportation Committee
+    - Architectural Review Board
+    - History Commission
+    - Wetlands Board
+    - Board of Equalization
+    - Electoral Board
+  legislative_body_label: Board of Supervisors
+  record_phrase: county board business
+  activity_noun: Board
+
+site:
+  site_base_url: https://fairfaxcounty.councilhound.net
+  api_base_url: https://api-fairfaxcounty.councilhound.net
+  uid_domain: fairfaxcounty.councilhound.net
+  mail_from: CouncilHound <hound@councilhound.net>
+  okf_bundle_name: councilhound-fairfax-county
+  ics_filename: councilhound-fairfax-county.ics
+  fly_app_prefix: councilhound-fxco
+
+granicus:
+  base_url: https://video.fairfaxcounty.gov
+  media_host_slug: fairfaxva   # the County's Granicus tenant slug, confusingly
+  views:
+    # one view per body, one "Archived Videos" section each
+    - {view_id: "7", layout: single, body: board_of_supervisors}
+    - {view_id: "10", layout: single, body: planning_commission}
+    # committees: add {view_id, layout: single, body: <key>} plus a bodies[] entry
+  row:
+    clip_select: first
+    clip_label_prefer: English      # rows carry an English-captions and a Spanish-captions clip
+    # rows are named "Dec. 9, 2026 PC" / "Dec. 8, 2026 Board of Supervisors
+    # Meeting": drop the date (it has its own field) and spell out "PC"
+    title_rewrites:
+      - ['^[A-Z][a-z]{2,4}\.? \d{1,2}, \d{4}\s+', '']
+      - ['^Continuation of the Meeting of ([A-Z][a-z]{2,4}\.? \d{1,2}), \d{4} PC$', 'Planning Commission: continuation of the \1 meeting']
+      - ['^PC$', 'Planning Commission Meeting']
+      - ['^PC\b', 'Planning Commission']
+    external_archive:
+      link_text_contains: Full Meeting Archive
+      doc_type: meeting_page
+      follow_pdfs:
+        - {contains: Board Package, type: board_package}
+        - {contains: Summary, type: meeting_summary}
+      enabled: false                # the Board Package is hundreds of pages; measure first
+  documents:
+    # the Board's MinutesViewer link (empty anchor text) is the annotated
+    # agenda with per-item outcomes; formal minutes, when posted, say so
+    label_rules:
+      - {contains: minutes, type: minutes}
+    minutesviewer_default: agenda
+  media:
+    # real English captions are published per clip; the archive offers MP4
+    # only (8.5 GB for a Board meeting), so audio extraction is the fallback
+    sources: [captions, mp4_audio_extract]
+    keep_video: false
+    # Planning Commission captions arrive without '>>' speaker marks (they
+    # read as automatic captions; checked on the 2026-09-16 meeting), so
+    # the Commission's audio is diarized and its labels put on the captions
+    caption_diarize_bodies: [planning_commission]
+  canary: {min_meetings: 100, min_recent_agendas: 5, min_recent_audio: 0, min_upcoming: 1, expect_mp3: false}
+
+bodies:
+  - key: board_of_supervisors
+    label: Board of Supervisors
+    short: board
+    color: 0
+    hot: true
+    agenda_has_outcomes: true
+    meeting_types:
+      - {contains: budget, type: bos_budget}
+      - {contains: public hearing, type: bos_public_hearing}
+      - {contains: special, type: bos_special}
+    default_meeting_type: bos_meeting
+    upcoming:
+      contains: [board of supervisors]
+      default_for_view: "7"
+      # Granicus lists a meeting a week or two out; the Board's yearly
+      # schedule page has every date (a DRAFT for next year)
+      schedule_url: https://www.fairfaxcounty.gov/boardofsupervisors/%Y-board-meetings
+      schedule_title: Board of Supervisors Meeting
+    # the Clerk's "Final Summary" of each meeting: motions, movers, tallies
+    # and who was absent or voted no; it replaces votes estimated from the
+    # recording. It posts on the meeting's own page about three weeks after
+    # the meeting (on 2026-12-12 every 2026 meeting through Nov 17 had one)
+    # and only later, and not always, on the summaries index (newest there
+    # July 14; Apr 28 never copied).
+    minutes_index:
+      - url: https://www.fairfaxcounty.gov/boardofsupervisors/board-meeting-summaries
+        page_template: https://www.fairfaxcounty.gov/boardofsupervisors/{mon}-{dd}-{yyyy}-meeting
+        # "07-14-26 Final Summary.pdf", "NEW-09-15-26 Final Summary.pdf",
+        # "04-28-26_FINAL-Summary_(Accessibility-Done).pdf"; not a committee's
+        link: '/(?:new-)?(?P<m>\d{2})-(?P<d>\d{2})-(?P<y>\d{2})(?![^/]*committee)[^/]*summary[^/]*\.pdf$'
+    roster:
+      parser: bos_supervisor_lines
+      # https://www.fairfaxcounty.gov/boardofsupervisors/members-and-districts (2024-2027 term)
+      static:
+        - {name: Jeffrey C. McKay, role: chairman}
+        - {name: Kathy L. Smith, role: supervisor, district: Sully}
+        - {name: Rachna Sizemore Heizer, role: supervisor, district: Braddock}
+        - {name: "James N. Bierman, Jr.", role: supervisor, district: Dranesville}
+        - {name: Rodney L. Lusk, role: supervisor, district: Franconia}
+        - {name: Walter L. Alcorn, role: supervisor, district: Hunter Mill}
+        - {name: Andres F. Jimenez, role: supervisor, district: Mason}
+        - {name: Daniel G. Storck, role: supervisor, district: Mount Vernon}
+        - {name: Dalia A. Palchik, role: supervisor, district: Providence}
+        # the Clerk's summaries from Aug 2026 spell him "Patrick S. Herrity"
+        - {name: Pat Herrity, role: supervisor, district: Springfield, aliases: [Patrick S. Herrity, Patrick Herrity]}
+      district_title: Supervisor
+      roles:
+        chairman: {title: Chairman, aliases: [Chairman, Chair]}
+        supervisor: {title: Supervisor, aliases: [Supervisor]}
+    terms:
+      # Chairman at-large and nine district supervisors, elected together
+      # to four-year terms; no 2027 candidates had filed when checked
+      selection: elected
+      term_years: 4
+      term_ends: 2027-12-31
+      next_election: 2027-11-02
+      seats_up: Chairman and all nine district seats
+      source: https://www.fairfaxcounty.gov/boardofsupervisors/members-and-districts
+      verified: 2026-10-03
+  - key: planning_commission
+    label: Planning Commission
+    short: commission
+    color: 1
+    hot: true
+    recommends: true
+    meeting_types:
+      - {contains: work session, type: planning_commission_work_session}
+      # PC standing committees (Policy Plan, Land Use Process Review, ...) are archived on the same view
+      - {contains: committee, type: planning_commission_committee}
+    default_meeting_type: planning_commission
+    # the Commission's minutes: PRESENT/ABSENT at the top, then each motion
+    # in capitals with its tally and the members absent, opposed, abstaining
+    # or recused named. One page per year; a draft posts a few weeks after
+    # the meeting and the approved copy (often a scan, OCR'd) months later.
+    # On 2026-12-12 the 2026 page ran Jan 7 - Jul 22.
+    minutes_index:
+      - url: https://www.fairfaxcounty.gov/planningcommission/meeting-minutes-{year}
+        kind: minutes
+        link:
+          # "Minutes062426.pdf", "Minutes09102025.pdf"
+          - '/Minutes(?P<m>\d{2})(?P<d>\d{2})(?P<y>\d{2}|\d{4})\.pdf$'
+          # "Draft Minutes 4.8.26-MJ.pdf", "Signed Minutes-CD-05.14.25.pdf"
+          - 'minute[^/]*?(?P<m>\d{1,2})[.-](?P<d>\d{1,2})[.-](?P<y>\d{2})[^/\d]*\.pdf$'
+          # "01-08-25 Minutes Signed.pdf", "5-7-25 Signed Minutes MJ.pdf"
+          - '/[^/]*?(?P<m>\d{1,2})[.-](?P<d>\d{1,2})[.-](?P<y>\d{2})[^/]*minute[^/]*\.pdf$'
+    # archive rows link no agenda (the cell is commented out); regular
+    # meeting agendas are date-named PDFs on the county site (verified
+    # 2026-09-20 for 2025-10-08, 2026-07-22, 2026-09-09, 2026-09-16)
+    agenda_url_template: https://www.fairfaxcounty.gov/planningcommission/sites/planningcommission/files/Assets/calendar/%Y/%-m.%-d.%y.pdf
+    upcoming:
+      contains: [planning commission]
+      default_for_view: "10"
+      # agendas are posted about a month ahead (Jan 6, 7 and 13 2027 were up
+      # on 2026-12-12) at agenda_url_template, long before Granicus lists them
+      posted_agenda_days: 45
+    roster:
+      # PC agendas carry no roster block and the members page renders empty,
+      # so the roster is pinned from the Commission's own minutes (the
+      # PRESENT/ABSENT header of 2026-04-22 and 2026-06-24) and its member
+      # pages. Hunter Mill: Paul D. Thomas, appointed August 2026 (term to
+      # December 2029), succeeding John A. Carter — verified 2026-10-04 at
+      # https://www.fairfaxcounty.gov/planningcommission/huntermill. He and
+      # James Thomas (Springfield) share a surname, so neither is seeded as
+      # "Commissioner Thomas" (seed.shared_surnames). Update when the
+      # Commission reorganizes in January or a seat turns over:
+      # https://www.fairfaxcounty.gov/planningcommission/meeting-minutes-2026
+      # Secretary (Hancock) and Parliamentarian (Bennett) are officer posts,
+      # not roles the record addresses them by, so they seed as commissioners.
+      parser: static
+      district_title: Commissioner
+      static:
+        - {name: Phillip A. Niedzielski-Eichner, role: chair, district: At-Large}
+        - {name: Evelyn S. Spain, role: vice_chair, district: Sully}
+        - {name: Jeremy Hancock, role: commissioner, district: Providence}
+        - {name: Candice Bennett, role: commissioner, district: At-Large}
+        - {name: Alyssa Batchelor-Causey, role: commissioner, district: Dranesville}
+        - {name: Paul D. Thomas, role: commissioner, district: Hunter Mill}
+        - {name: Walter C. Clarke, role: commissioner, district: Mount Vernon}
+        - {name: Mary D. Cortina, role: commissioner, district: Braddock}
+        - {name: Chris Landgraf, role: commissioner, district: Franconia}
+        - {name: Timothy J. Sargeant, role: commissioner, district: At-Large}
+        - {name: James Thomas, role: commissioner, district: Springfield}
+        - {name: Alis Wang, role: commissioner, district: Mason}
+      # left the Commission but still named in minutes being read: John A.
+      # Carter held Hunter Mill until Paul D. Thomas was appointed in August
+      # 2026; the July 22 2026 minutes are the last that list him present
+      former:
+        - {name: John A. Carter, role: commissioner, district: Hunter Mill, served_until: 2026-07-31}
+      roles:
+        # the Commission says Chair / Vice Chair; qualified so they never
+        # collide with the Board's "Chair McKay"
+        chair: {title: Commission Chair, aliases: [Commission Chair], also: [commissioner]}
+        vice_chair: {title: Commission Vice Chair, aliases: [Commission Vice Chair, Vice Chair], also: [commissioner]}
+        commissioner: {title: Commissioner, aliases: [Commissioner]}
+    terms:
+      # appointed by the Board to staggered four-year terms running calendar
+      # year to calendar year; each member's page gives month and year of
+      # expiry (read as the month's end).
+      selection: appointed
+      appointed_by: Board of Supervisors
+      term_years: 4
+      staggered: true
+      members:
+        - {name: Phillip A. Niedzielski-Eichner, term_ends: 2027-12-31}
+        - {name: Evelyn S. Spain, term_ends: 2027-12-31}
+        - {name: Jeremy Hancock, term_ends: 2028-12-31}
+        - {name: Candice Bennett, term_ends: 2028-12-31}
+        - {name: Alyssa Batchelor-Causey, term_ends: 2028-12-31}
+        - {name: Paul D. Thomas, term_ends: 2029-12-31, note: Appointed August 2026 to the Hunter Mill seat.}
+        - {name: Walter C. Clarke, term_ends: 2029-12-31}
+        - {name: Mary D. Cortina, term_ends: 2027-12-31}
+        - {name: Chris Landgraf, term_ends: 2027-12-31}
+        - {name: Timothy J. Sargeant, term_ends: 2026-12-31}
+        - {name: James Thomas, term_ends: 2026-12-31}
+        - {name: Alis Wang, term_ends: 2026-12-31}
+      source: https://www.fairfaxcounty.gov/planningcommission/faqs
+      verified: 2026-10-03
+
+projects:
+  # Fairfax County's zoning applications (rezonings, plan amendments, special
+  # exceptions, agricultural districts) from the PLUS feature layer behind
+  # the Planning & Development Explorer. BZA cases (variances, special
+  # permits) are left out; the record set is every case still in process
+  # plus those decided in the last year. Verified 2026-09-20: 262 records.
+  adapter: arcgis_feature_layer
+  generic_name_tokens: [county, fairfax, va, application, rezoning]
+  params:
+    layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/PLUS_Zoning_Applications/FeatureServer/0
+    where: >-
+      APPTYPEALIAS NOT LIKE 'Variance%' AND APPTYPEALIAS NOT LIKE 'Special Permit%'
+      AND (RECORD_STATUS IN ('Application Accepted','In Review','Routed for Review','Staff Report Complete',
+      'PC Action','BOS Action','Active','Review In Process','Waiting for Resubmission')
+      OR (RECORD_STATUS IN ('Approved','Board Approved','Denied','Withdrawn')
+      AND RECORD_STATUS_DATE >= CURRENT_TIMESTAMP - INTERVAL '365' DAY AND RECORD_STATUS_DATE <= CURRENT_TIMESTAMP))
+    order_by: RECORD_STATUS_DATE DESC
+    fields:
+      external_slug: RECORDID
+      name: RECORDID             # the case number is how meetings name it, so it links to the extracted topic
+      project_type: APPTYPEALIAS
+      official_status: RECORD_STATUS
+      description: WORK_DESCRIPTION
+      applicant: APPLICANT
+      planner_name: STAFF_MEMBER
+      detail_url: LINK_URL
+    status_labels:
+      Application Accepted: Accepted
+      In Review: Under Review
+      Routed for Review: Under Review
+      Review In Process: Under Review
+      Staff Report Complete: Staff Report Complete
+      PC Action: Before the Planning Commission
+      BOS Action: Before the Board
+      Board Approved: Approved
+      Waiting for Resubmission: Awaiting Resubmission
+    # each case's picture: the County's newest aerial photo, cut to the case's
+    # parcels (padded, at least 160 m across). Bump the year when a new
+    # flight is published (the service lists them by year).
+    aerial:
+      image_server: https://www.fairfaxcounty.gov/gisimagery/rest/services/AerialPhotography/2026AerialPhotography3inch/ImageServer
+      padding: 1.6
+      min_width_m: 160
+      size: [480, 360]
+    # plain-English titles over the case numbers (councilhound.case_titles)
+    titles: true
+    # public projects beside the zoning cases, each layer read the same way
+    # (councilhound.scraper.arcgis_projects.layers). They carry no status
+    # dates, so `dated: false`: the first read is a silent baseline and each
+    # later stage move is dated the day it is seen. Verified 2026-12-11:
+    # FCDOT 212 spot + 319 linear projects (County- and VDOT-led), County
+    # capital projects 141; both refreshed by the County on 2026-12-01.
+    extra_layers:
+      - &fcdot
+        layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/DOT_Capital_Improvement_Spot_Projects/FeatureServer/0
+        slug_prefix: fcdot
+        kind: public
+        dated: false
+        centroid: false
+        where: "STATUS <> 'Inactive'"
+        id_fields: [ID, DPWES, PROJECT]   # ID is 0 for ~200 projects
+        fields: {name: PROJECT, project_type: PROJECT_TYPE,
+                 official_status: STATUS, description: SCOPE, detail_url: HTML}
+        type_labels:
+          Bicycle/Pedestrian: Sidewalk and trail project
+          Primary Road: Road project
+          Secondary Road: Road project
+          Interstate: Road project
+          Transit: Transit project
+          Other: Transportation project
+        status_labels:
+          Project Initiation: Getting started
+          ROW: Buying right-of-way
+          Utilities: Moving utilities
+          Bid Advertisement: Out for bids
+          Design-Build: Design-build
+          On Hold: On hold
+        notes:
+          - "Lead agency: {IMPAGENCY}."
+          - "Estimated cost: ${ESTCSTMIL:,.1f} million."
+          - "Funding: {FUNDING_TYPE}."
+        process:
+          steps: [Planning, Design, Right-of-way, Construction, Complete]
+          stages:
+            Study: 0
+            Getting started: 0
+            On hold: 0
+            Design: 1
+            Buying right-of-way: 2
+            Moving utilities: 2
+            Out for bids: 3
+            Design-build: 3
+            Construction: 3
+            Complete: 4
+            Cancelled: 0
+          outcomes: {Complete: approved, Cancelled: withdrawn}
+        # the map's stage view shows active projects only
+        standing_skip: [Complete, Cancelled, On hold]
+      - <<: *fcdot
+        layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/DOT_Capital_Improvement_Linear_Projects/FeatureServer/0
+      - layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/arcgis/rest/services/Capital_Improvement_Projects/FeatureServer/0
+        slug_prefix: cip
+        kind: public
+        dated: false
+        centroid: false
+        where: "1=1"
+        fields: {external_slug: GLOBALID, name: PROJECT, project_type: CATEGORY,
+                 official_status: STATUS, address: ADDRESS}
+        type_template: "County building: {label}"
+        notes:
+          - "Funded in the County's FY{FISCALYEAR} capital program."
+        process:
+          # named apart from the road stages on the map's stage chips
+          steps: ["Buildings: proposed", "Buildings: under way"]
+          stages: {Proposed: 0, In progress: 1}
+    # the map home page's process tracker: four steps, and which step each
+    # (labelled) status sits at; outcome statuses replace the last step
+    process:
+      # the last step is "Decision": the Board decides rezonings and special
+      # exceptions, the Planning Commission final development plans
+      steps: [Filed, Staff review, Planning Commission, Decision]
+      stages:
+        Accepted: 0
+        Under Review: 1
+        Staff Report Complete: 1
+        Awaiting Resubmission: 1
+        Active: 1
+        Before the Planning Commission: 2
+        Before the Board: 3
+        Approved: 3
+        Denied: 3
+        Withdrawn: 1
+      outcomes: {Approved: approved, Denied: denied, Withdrawn: withdrawn}
+    division_from_id:
+      regex: "-([A-Z]{2})-"
+      codes: {BR: Braddock, DR: Dranesville, FR: Franconia, HM: Hunter Mill, LE: Lee, MA: Mason,
+              MV: Mount Vernon, PR: Providence, SP: Springfield, SU: Sully}
+  # Every official record is a case, so a case number already names its
+  # project; only a stem without the record's "-002" suffix needs filing
+  # (councilhound.case_links).
+  case_links: [suffix]
+
+extraction:
+  # PC committees post no agenda: their transcripts are the record
+  structure_from_transcript: true
+  # both bodies vote by voice; per-member votes post months later (Board
+  # summaries) or only in scanned minutes (Commission), so estimate them from
+  # the recording meanwhile, labelled as estimates on the site
+  votes_from_recordings: true
+  comment_period_items: [Matters Presented by Board Members, Board Matters, Commission Matters]
+  vote_notes:
+    - 'The Planning Commission''s minutes (often OCR''d from a scan, so expect stray characters such as "8-O" for 8-0) list the commissioners PRESENT and ABSENT at the top, then record each motion as "Commissioner X MOVED THAT THE PLANNING COMMISSION ..." followed by "... seconded the motion, which carried by a vote of 10-1-1. Commissioner Y voted in opposition. Commissioner Z abstained. Commissioners A and B were absent from the meeting." Those are roll calls by exception - fill vote_breakdown for every commissioner: named "absent from the meeting" or "not present for the vote" absent, "voted in opposition" no, "abstained" or "recused" abstain, every other commissioner present yes. A motion that "failed by a vote of 3-8-1" names the opposed; the rest present voted yes. Use commissioners'' full names as the PRESENT/ABSENT list gives them (two Thomases can serve at once, so never a surname alone), and record one vote per motion, including deferrals and follow-on motions. Take each member''s vote only from the names the minutes list: a commissioner who moved or seconded a motion can still be named as voting in opposition (Mar 25 2026: Hancock seconded the Carter amendment and voted against it). The yes/no/abstain counts must equal the printed tally; recount before answering.'
+    - The Board's annotated agenda records an outcome per item ('Approved', 'Done', 'Deferred', 'Held'); a roll call is rarely printed, so record the outcome and leave vote_breakdown empty unless members' votes are listed by name.
+    - 'The Board''s meeting summary (given as the minutes) lists the members present at the top and records each motion as "carried by a vote of nine, Supervisor X being absent" or "... Supervisors Y and Z voting NAY" or "... Supervisor W abstaining". Those are roll calls by exception - fill vote_breakdown for every Board member: named absent members absent, named NAY votes no, named abstentions abstain, every other member present yes. Use members'' full names as the summary''s attendance list gives them.'
+  max_doc_chars: 160000
+  max_output_tokens: 32000
+  # agendas print cases in compounds ("RZ-2017-HM-020 (RZPA-2025-HM-00031)",
+  # "PCA-84-L-020-29/CDPA-84-L-020-10"); split them so each case links to its
+  # PLUS record. RZPA is the umbrella application PLUS files the cases under.
+  case_numbers:
+    parent_prefixes: [RZPA]
+
+display:
+  map_center: [38.85, -77.30]
+  map_zoom: {compact: 11, full: 10}
+  map_bounds: [[38.60, -77.55], [39.06, -77.03]]
+  nearby_radii_m: [1609, 3219, 8047]
+  example_address: 12000 Government Center Pkwy
+  address_strip_regex: ", (Fairfax|Herndon|Vienna|Reston|Springfield|Annandale|McLean|Alexandria|Centreville|Chantilly|Lorton|Burke)"
+  ask_suggestions:
+    - What has the Board of Supervisors decided about data centers this year?
+    - What did the Planning Commission recommend on recent rezonings in Tysons?
+    - Which items got the most discussion time at the last Board meeting?
+  ask_suggestion_labels: [Data center decisions this year, Recent Tysons rezonings, Most-discussed at the last Board meeting]
+  ask_placeholder: What has the Board decided about affordable housing?
+  boilerplate_terms: [government center, board auditorium]
+  map_feed:
+    intro: >-
+      Zoning cases and County road, trail, transit and building projects:
+      filings, decisions and stage changes, pinned to the site. Pick a change to fly there.
+    source_note: >-
+      Read daily from the County's zoning case records (PLUS), which date each
+      filing and decision, and from its transportation and capital project
+      lists, whose stage changes are dated the day CouncilHound sees them.
+      Numbers match the pins on the map.
+    kinds: true
+    kind_labels: {city: County project, private: Zoning case}
+    kind_chips: {city: County projects, private: Zoning cases}
+    no_photo: ""   # the case layer has no pictures: no placeholder
+    record_link: Open the case in PLUS
+  glossary_overrides:
+    # the County's Zoning Ordinance has no "special use permit"; its
+    # case-by-case uses are special exceptions (Board) and special permits (BZA)
+    - {slug: special-use-permit, remove: true}
+    - slug: special-exception
+      definition: A use the Zoning Ordinance allows only case by case (a data center, a school, a larger building), approved by the Board of Supervisors after a Planning Commission hearing, usually with development conditions.
+    - {slug: board-of-architectural-review, term: Architectural Review Board, aliases: [ARB]}
+    - slug: first-reading
+      remove: true
+    - slug: second-reading
+      remove: true
+
+# the nine supervisor (magisterial) districts; each member's district is in
+# bodies[].roster.static. Verified 2026-12-12: the layer's DISTRICT values
+# (upper case) match the roster's, and a Burke street point falls in Springfield.
+districts:
+  label: Supervisor District
+  layer_url: https://services1.arcgis.com/ioennV6PpG5Xodq0/ArcGIS/rest/services/Supervisor_Districts/FeatureServer/0
+  name_field: DISTRICT
+  source: https://www.fairfaxcounty.gov/boardofsupervisors/members-and-districts
+  places_layers:
+    - https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer/5
+    - https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer/4
+
+features:
+  impact: false
+  projects: true
+  project_changes: true

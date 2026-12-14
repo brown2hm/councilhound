@@ -1,14 +1,15 @@
 import Image from "next/image";
 import Link from "next/link";
-import StatusBadge from "@/components/StatusBadge";
-import { BODY_LABELS, type UpcomingAgendaTopic, type UpcomingEvent } from "@/lib/api";
-import { ASK_SUGGESTIONS, dayOf, daysBetween, type DocketEntry } from "@/lib/docket";
+import { type UpcomingAgendaTopic, type UpcomingEvent } from "@/lib/api";
+import { askSuggestions, dayOf, daysBetween, type DocketEntry } from "@/lib/docket";
+import { bodyColor, bodyLabel, jurisdiction } from "@/lib/jurisdiction";
 
-// The band above the map: the next agendas as tickets tinted by body, and the
-// question box as a search bar. Two different shapes on purpose, so the
-// meetings and the Ask box never read as one strip. The map stays the page.
+// The band above the map: one slim row, so the map keeps the screen. The next
+// agendas are tickets (a date stub tinted by body, the agenda on one line) and
+// the question box sits beside them. On phones the tickets scroll sideways and
+// the question box is left to the header, so the map starts near the top.
 
-// starts_at is the City's wall-clock time with no zone ("2026-12-14T19:00:00").
+// starts_at is the jurisdiction's wall-clock time with no zone ("2026-12-14T19:00:00").
 // Read and print it as UTC so it comes out unchanged on any server; converting
 // it to Eastern on a UTC box would shift 7 PM to 2 PM.
 const wallClock = (iso: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z");
@@ -23,106 +24,112 @@ function timeLine(e: UpcomingEvent, today: string): string {
   return gap <= 0 ? `Today · ${time}` : gap === 1 ? `Tomorrow · ${time}` : time;
 }
 
-// ticket colors by body, from the tint pairs in lib/tokens.json
-const TICKET: Record<string, { bg: string; text: string; rule: string }> = {
-  city_council: { bg: "bg-tint-sage", text: "text-tint-sage-text", rule: "border-tint-sage-text/30" },
-  planning_commission: { bg: "bg-tint-ochre", text: "text-tint-ochre-text", rule: "border-tint-ochre-text/30" },
-  school_board: { bg: "bg-tint-plum", text: "text-tint-plum-text", rule: "border-tint-plum-text/30" },
-  prab: { bg: "bg-tint-sage", text: "text-tint-sage-text", rule: "border-tint-sage-text/30" },
-  hhcab: { bg: "bg-callout", text: "text-tint-ochre-text", rule: "border-tint-ochre-text/30" },
+// ticket colors by the body's palette index (lib/jurisdiction.BODY_PALETTE),
+// from the tint pairs in lib/tokens.json
+const TICKET: { bg: string; text: string; rule: string }[] = [
+  { bg: "bg-tint-sage", text: "text-tint-sage-text", rule: "border-tint-sage-text/30" },
+  { bg: "bg-tint-ochre", text: "text-tint-ochre-text", rule: "border-tint-ochre-text/30" },
+  { bg: "bg-tint-plum", text: "text-tint-plum-text", rule: "border-tint-plum-text/30" },
+  { bg: "bg-tint-sage", text: "text-tint-sage-text", rule: "border-tint-sage-text/30" },
+  { bg: "bg-callout", text: "text-tint-ochre-text", rule: "border-tint-ochre-text/30" },
+];
+const ticketOf = (body: string | null) => {
+  const i = bodyColor(body);
+  return i === null ? { bg: "bg-card", text: "text-ink", rule: "border-hairline" } : TICKET[i % TICKET.length];
 };
-const ticketOf = (body: string | null) => (body && TICKET[body]) || { bg: "bg-card", text: "text-ink", rule: "border-hairline" };
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const meetingHref = (e: UpcomingEvent) => `/meetings/upcoming/${encodeURIComponent(e.event_id)}`;
 
-// short labels for the sample-question chips, in ASK_SUGGESTIONS order
-const SUGGESTION_LABELS = ["Affordable housing decisions this year", "Accessory dwelling units", "Fairfax Circle Small Area Plan"];
 
+/** The agenda on one line: hearings first, then the rest, then how many more. */
 function Topics({ entry }: { entry: DocketEntry }) {
   const topics = [...entry.hearings, ...entry.rest];
   const shown = topics.slice(0, 3);
   const more = topics.length - shown.length;
   if (shown.length === 0) {
     return (
-      <p className="mt-1 text-[13px] text-body">
+      <p className="truncate text-[13px] text-muted">
         {entry.detail && !entry.detail.has_agenda_text ? "Agenda not posted yet" : "Nothing tracked on this agenda"}
       </p>
     );
   }
   return (
-    <ul className="mt-1 text-[13px] leading-snug">
-      {shown.map((t: UpcomingAgendaTopic) => (
-        <li key={t.slug} className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 py-[2px]">
-          <Link
-            href={`/topics/${t.slug}`}
-            className={`min-w-0 text-body-strong underline-offset-2 hover:text-ink hover:underline ${t.hearing ? "font-semibold" : ""}`}
-          >
-            {t.name}
-          </Link>
-          {t.hearing ? (
-            <span className="shrink-0 rounded-full bg-tint-rust px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.5px] text-tint-rust-text">
-              hearing
-            </span>
-          ) : (
-            t.current_status && <StatusBadge status={t.current_status} variant="outline" />
-          )}
-        </li>
-      ))}
+    <p className="flex min-w-0 items-baseline gap-x-1.5 text-[13px] leading-snug text-body">
+      <span className="min-w-0 truncate">
+        {shown.map((t: UpcomingAgendaTopic, i) => (
+          <span key={t.slug}>
+            {i > 0 && <span aria-hidden="true"> · </span>}
+            <Link
+              href={`/topics/${t.slug}`}
+              className={`underline-offset-2 hover:text-ink hover:underline ${t.hearing ? "font-semibold text-tint-rust-text" : ""}`}
+              title={t.hearing ? "Public hearing" : t.current_status ?? undefined}
+            >
+              {t.name}
+              {t.hearing && <span className="sr-only"> (public hearing)</span>}
+            </Link>
+          </span>
+        ))}
+      </span>
       {more > 0 && (
-        <li className="py-[2px]">
-          <Link href={meetingHref(entry.event)} className="text-[12px] font-semibold underline underline-offset-2 hover:text-ink">
-            and {more} more
-          </Link>
-        </li>
+        <Link href={meetingHref(entry.event)} className="shrink-0 text-[12px] font-semibold text-muted underline underline-offset-2 hover:text-ink">
+          +{more} more
+        </Link>
       )}
-    </ul>
+    </p>
   );
 }
 
 export default function HomeBand({ docket, today }: { docket: DocketEntry[]; today: string }) {
   return (
-    <div className="grid gap-x-8 gap-y-3 border-b border-hairline bg-canvas px-4 py-3 sm:px-6 lg:grid-cols-[minmax(0,1fr)_440px]">
-      <section aria-labelledby="coming-up" className="min-w-0">
-        <div className="mb-1.5 flex items-baseline justify-between gap-3">
-          <h2 id="coming-up" className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">
-            Next on the agendas
+    <div className="grid items-center gap-x-6 gap-y-2 border-b border-hairline bg-canvas px-4 py-2.5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,400px)]">
+      <section aria-label="Next on the agendas" className="flex min-w-0 items-center gap-3">
+        <div className="hidden shrink-0 flex-col gap-0.5 xl:flex">
+          <h2 className="text-[11px] font-semibold uppercase leading-tight tracking-[0.08em] text-muted">
+            Next on
+            <br />
+            the agendas
           </h2>
           <Link href="/meetings" className="text-[12px] font-semibold text-muted underline underline-offset-2 hover:text-ink">
             All meetings
           </Link>
         </div>
         {docket.length === 0 ? (
-          <p className="text-[14px] text-body">No council or commission meetings in the next three weeks.</p>
+          <p className="text-[14px] text-body">
+            No upcoming meetings of the tracked bodies have been posted yet.{" "}
+            <Link href="/meetings" className="font-semibold underline underline-offset-2">All meetings</Link>
+          </p>
         ) : (
-          // stacked on phones so every meeting shows; a row from md up
-          <ul className="grid gap-2 md:flex md:gap-2.5">
+          // one row at every width: it scrolls sideways on a phone
+          <ul className="-mx-4 flex min-w-0 flex-1 snap-x gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
             {docket.map((entry) => {
               const e = entry.event;
               const t = ticketOf(e.body);
-              const name = e.body ? BODY_LABELS[e.body] ?? e.body : e.title;
+              const name = e.body ? bodyLabel(e.body) : e.title;
               return (
-                <li key={e.event_id} className={`flex min-w-0 rounded-lg md:flex-1 ${t.bg} ${t.text}`}>
+                <li key={e.event_id} className="flex w-[82%] min-w-0 shrink-0 snap-start overflow-hidden rounded-lg border border-hairline bg-white sm:w-auto sm:flex-1 sm:shrink">
                   <Link
                     href={meetingHref(e)}
                     aria-label={`${name}${e.starts_at ? `, ${fmt(e.starts_at, { weekday: "long", month: "long", day: "numeric" })}` : ""}`}
-                    className={`flex w-[58px] shrink-0 flex-col items-center justify-center border-r-2 border-dashed ${t.rule} py-2 text-center`}
+                    className={`flex w-[50px] shrink-0 flex-col items-center justify-center py-1.5 text-center ${t.bg} ${t.text}`}
                   >
                     {e.starts_at ? (
                       <>
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">{fmt(e.starts_at, { weekday: "short" })}</span>
-                        <span className="font-display text-[24px] font-medium leading-none">{fmt(e.starts_at, { day: "numeric" })}</span>
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">{fmt(e.starts_at, { month: "short" })}</span>
+                        <span className="text-[10px] font-semibold uppercase leading-none tracking-[0.08em]">{fmt(e.starts_at, { weekday: "short" })}</span>
+                        <span className="font-display text-[21px] font-medium leading-[1.05]">{fmt(e.starts_at, { day: "numeric" })}</span>
+                        <span className="text-[10px] font-semibold uppercase leading-none tracking-[0.08em]">{fmt(e.starts_at, { month: "short" })}</span>
                       </>
                     ) : (
                       <span className="text-[11px] font-semibold">TBA</span>
                     )}
                   </Link>
-                  <div className="min-w-0 flex-1 px-3 py-2">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-                      <Link href={meetingHref(e)} className="text-[13px] font-bold underline-offset-2 hover:underline">
+                  <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-3 py-1.5">
+                    <div className="flex min-w-0 items-baseline justify-between gap-x-2">
+                      <Link href={meetingHref(e)} className="min-w-0 truncate text-[13px] font-bold text-ink underline-offset-2 hover:underline">
                         {name}
                       </Link>
-                      <span className={`text-[12px] font-semibold ${e.in_progress ? "text-tint-rust-text" : ""}`}>{timeLine(e, today)}</span>
+                      <span className={`shrink-0 text-[12px] font-semibold ${e.in_progress ? "text-tint-rust-text" : "text-muted"}`}>{timeLine(e, today)}</span>
                     </div>
                     <Topics entry={entry} />
                   </div>
@@ -133,39 +140,34 @@ export default function HomeBand({ docket, today }: { docket: DocketEntry[]; tod
         )}
       </section>
 
-      <section aria-labelledby="ask-home" className="flex min-w-0 flex-col justify-center">
+      {/* phones reach Ask from the header menu; here it would push the map down */}
+      <section aria-labelledby="ask-home" className="hidden min-w-0 lg:block">
         <h2 id="ask-home" className="sr-only">
           Ask the hound
         </h2>
         <form
           action="/ask"
           method="get"
-          className="flex h-14 items-center gap-2 rounded-full border-2 border-forest bg-white pl-3 pr-1.5 shadow-[0_2px_10px_rgba(28,42,34,0.08)] focus-within:shadow-[0_0_0_4px_rgba(38,61,50,0.15)]"
+          className="flex h-11 items-center gap-2 rounded-full border border-forest bg-white pl-3 pr-1 focus-within:shadow-[0_0_0_3px_rgba(38,61,50,0.15)]"
         >
-          <Image src="/brand/hound.png" alt="" width={34} height={30} className="h-7 w-auto shrink-0" />
+          <Image src="/brand/hound.png" alt="" width={34} height={30} className="h-6 w-auto shrink-0" />
           <input
             name="q"
             required
-            aria-label="Ask the hound a question about the city"
-            placeholder="Ask the hound about anything the City decided…"
-            className="min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-muted-soft"
+            list="ask-home-ideas"
+            aria-label={`Ask the hound a question about the ${jurisdiction()?.identity.noun ?? "city"}`}
+            placeholder={`Ask what the ${cap(jurisdiction()?.identity.noun ?? "city")} decided…`}
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-muted-soft"
           />
-          <button className="h-10 shrink-0 rounded-full bg-forest px-5 text-sm font-semibold text-canvas hover:bg-forest-deep">
+          <datalist id="ask-home-ideas">
+            {askSuggestions().map((q) => (
+              <option key={q} value={q} />
+            ))}
+          </datalist>
+          <button className="h-9 shrink-0 rounded-full bg-forest px-4 text-sm font-semibold text-canvas hover:bg-forest-deep">
             Ask
           </button>
         </form>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className="text-[12px] text-muted">Try:</span>
-          {SUGGESTION_LABELS.map((label, i) => (
-            <Link
-              key={label}
-              href={`/ask?q=${encodeURIComponent(ASK_SUGGESTIONS[i])}`}
-              className="rounded-full border border-hairline bg-soft px-2.5 py-1 text-[12px] text-body hover:border-forest hover:text-ink"
-            >
-              {label}
-            </Link>
-          ))}
-        </div>
       </section>
     </div>
   );

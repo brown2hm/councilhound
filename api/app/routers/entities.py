@@ -18,13 +18,21 @@ from councilhound.db.models import (
 from councilhound.hot_topics import MIN_VARIANT_LEN
 from councilhound.hot_topics import entity_discussion_series, hot_topics
 from councilhound.changes import recent_changes as compute_recent_changes, status_words
+from councilhound.config import JURISDICTION
 from councilhound.procedural import PROCEDURAL_TOPIC_PATTERN
 from councilhound.notify import SITE_BASE_URL
 
+_ID = JURISDICTION.identity
+
 from app.db import db_session
-from app.decisions import council_decision
+from app.decisions import (
+    companions, companions_by_lead, council_decision, decided_by_record, entity_home,
+    entity_homes, filed_cases, project_for_entity, project_for_record,
+)
+from app.item_decisions import direction_of
 from app.links import clip_link
 from app.ratelimit import check_geocode_rate
+from app import text as text_helpers
 from app.wiki import entity_has_wiki, wiki_payload
 
 router = APIRouter()
@@ -65,6 +73,7 @@ def map_locations(session: Session = Depends(db_session)):
         .outerjoin(EntityProfile, EntityProfile.entity_id == Entity.id)
         .where(EntityGeocode.status == "ok")
     ).all()
+    decided = decided_by_record(session)
     out = []
     for entity, geo, city_project, profile in rows:
         related = [r for r in _related_entities(session, entity, top=4)
@@ -78,11 +87,13 @@ def map_locations(session: Session = Depends(db_session)):
             "lng": float(geo.lng),
             "matched_address": geo.matched_address,
             "address": city_project.address if city_project else geo.matched_address,
-            "current_status": entity.current_status,
+            "current_status": ((decided.get(city_project.id) if city_project else None)
+                               or entity.current_status),
             "official_status": city_project.official_status if city_project else None,
             "summary": (city_project.description if city_project else
                         profile.summary if profile else None),
-            "status_hint": related[0]["current_status"] if related else entity.current_status,
+            "status_hint": ((decided.get(city_project.id) if city_project else None)
+                            or (related[0]["current_status"] if related else entity.current_status)),
             "related": related,
         })
     return out
@@ -141,16 +152,21 @@ def list_entities(
                CityProject,
                func.coalesce(CityProject.lat, geo.c.lat).label("lat"),
                func.coalesce(CityProject.lng, geo.c.lng).label("lng"))
-        .join(uc, Entity.id == uc.c.entity_id)
+        # official records are listed even before any meeting mentions them
+        # (a new jurisdiction's cases have no history yet), so the activity
+        # rollup is an outer join for that view; the meeting-derived
+        # directory keeps its inner join (an entity IS its updates there)
+        .join(uc, Entity.id == uc.c.entity_id, isouter=official is True)
         .outerjoin(CityProject, CityProject.entity_id == Entity.id)
         .outerjoin(geo, geo.c.entity_id == Entity.id)
     )
+    n_updates = func.coalesce(uc.c.n, 0)
     if sort == "active":
-        query = query.order_by(uc.c.n.desc(), uc.c.last_date.desc(), Entity.name)
+        query = query.order_by(n_updates.desc(), uc.c.last_date.desc().nulls_last(), Entity.name)
     elif sort == "name":
         query = query.order_by(Entity.name)
     else:
-        query = query.order_by(uc.c.last_date.desc(), uc.c.n.desc(), Entity.name)
+        query = query.order_by(uc.c.last_date.desc().nulls_last(), n_updates.desc(), Entity.name)
     if entity_type:
         query = query.where(Entity.entity_type == entity_type)
     if exclude_type:
@@ -165,7 +181,10 @@ def list_entities(
     if days:
         query = query.where(
             uc.c.last_date >= datetime.date.today() - datetime.timedelta(days=days))
-    if min_updates > 1:
+    if min_updates > 1 and official is not True:
+        # an official record is a record in its own right: the directory
+        # lists it whether or not a meeting has mentioned it yet (a new
+        # jurisdiction's cases have no meeting history at all)
         query = query.where(uc.c.n >= min_updates)
     if official is True:
         query = query.where(CityProject.id.isnot(None))
@@ -174,6 +193,12 @@ def list_entities(
     if not q and not include_procedural:
         query = query.where(or_(Entity.entity_type == "person",
                                 not_(Entity.name.op("~*")(PROCEDURAL_TOPIC_PATTERN))))
+    if not q:
+        # a companion case lists under its project (a search still finds
+        # it; its page leads to the lead's)
+        homed = list(entity_homes(session))
+        if homed:
+            query = query.where(Entity.id.not_in(homed))
     if q:
         needle = f"%{q}%"
         query = query.where(or_(
@@ -184,13 +209,15 @@ def list_entities(
     rows = session.execute(query.limit(limit).offset(offset)).all()
     synthesized = _synthesized_project_ids(session)
     wiki_ids = _wiki_entity_ids(session)
+    by_lead = companions_by_lead(session)
+    decided = decided_by_record(session)
     return [
         {
             "slug": e.canonical_slug,
             "name": e.name,
             "entity_type": e.entity_type,
-            "current_status": e.current_status,
-            "update_count": n,
+            "current_status": (decided.get(cp.id) if cp else None) or e.current_status,
+            "update_count": n or 0,
             "last_seen": last.isoformat() if last else None,
             "first_seen": first.isoformat() if first else None,
             "bodies": sorted(b for b in (bodies or []) if b),
@@ -200,11 +227,13 @@ def list_entities(
             "official": {
                 "slug": cp.external_slug,
                 "official_status": cp.official_status,
+                "decided_status": decided.get(cp.id),
                 "project_type": cp.project_type,
                 "address": cp.address,
                 "image_url": cp.image_url,
                 "description": cp.description,
                 "has_evaluation": cp.id in synthesized,
+                "companions": by_lead.get(cp.id, []),
             } if cp else None,
         }
         for e, n, last, first, bodies, cp, lat, lng in rows
@@ -218,7 +247,10 @@ def entity_counts(session: Session = Depends(db_session)):
     shows beside its sections (official projects, people) so a reader can
     see the shape of the record without paging through it."""
     uc = _update_counts()
-    tracked = select(Entity.id, Entity.entity_type, uc.c.n).join(uc, Entity.id == uc.c.entity_id).subquery()
+    # a companion case counts under its project
+    homed = list(entity_homes(session)) or [-1]
+    tracked = (select(Entity.id, Entity.entity_type, uc.c.n).join(uc, Entity.id == uc.c.entity_id)
+               .where(Entity.id.not_in(homed)).subquery())
     by_type = {
         t: n for t, n in session.execute(
             select(tracked.c.entity_type, func.count()).group_by(tracked.c.entity_type))
@@ -320,7 +352,7 @@ def recent_changes_feed(session: Session = Depends(db_session)):
     lines = [
         '<?xml version="1.0" encoding="utf-8"?>',
         '<feed xmlns="http://www.w3.org/2005/Atom">',
-        "<title>CouncilHound — what changed in City of Fairfax council business</title>",
+        f"<title>CouncilHound — what changed in {xml_escape(_ID.short_name)} {xml_escape(_ID.record_phrase)}</title>",
         f'<link href="{xml_escape(SITE_BASE_URL)}/topics?view=changes"/>',
         f'<link rel="self" href="{xml_escape(SITE_BASE_URL)}/entities/changes.atom"/>',
         f"<id>{xml_escape(SITE_BASE_URL)}/entities/changes.atom</id>",
@@ -339,7 +371,7 @@ def recent_changes_feed(session: Session = Depends(db_session)):
             "<entry>",
             f"<title>{xml_escape(title)}</title>",
             f'<link href="{xml_escape(link)}"/>',
-            f"<id>tag:councilhound.net,2026:change/{c['id']}</id>",
+            f"<id>tag:{JURISDICTION.site.uid_domain},2026:change/{c['id']}</id>",
             f"<updated>{c['date']}T00:00:00Z</updated>",
             f"<summary>{xml_escape(summary)}</summary>",
             "</entry>",
@@ -379,6 +411,7 @@ def near(
         .where(or_(EntityGeocode.id.isnot(None), CityProject.lat.isnot(None)))
     ).all()
     synthesized = _synthesized_project_ids(session)
+    decided = decided_by_record(session)
     out = []
     for entity, geo, cp, profile, n, last in rows:
         plat = cp.lat if cp and cp.lat is not None else (geo.lat if geo else None)
@@ -392,7 +425,7 @@ def near(
             "slug": entity.canonical_slug,
             "name": entity.name,
             "entity_type": entity.entity_type,
-            "current_status": entity.current_status,
+            "current_status": (decided.get(cp.id) if cp else None) or entity.current_status,
             "distance_m": round(d),
             "lat": float(plat),
             "lng": float(plng),
@@ -405,6 +438,7 @@ def near(
             "official": {
                 "slug": cp.external_slug,
                 "official_status": cp.official_status,
+                "decided_status": decided.get(cp.id),
                 "project_type": cp.project_type,
                 "image_url": cp.image_url,
                 "has_evaluation": cp.id in synthesized,
@@ -423,6 +457,7 @@ def near(
             "address": cp.address, "summary": cp.description,
             "update_count": 0, "last_seen": None,
             "official": {"slug": cp.external_slug, "official_status": cp.official_status,
+                         "decided_status": decided.get(cp.id),
                          "project_type": cp.project_type, "image_url": cp.image_url,
                          "has_evaluation": cp.id in synthesized},
         })
@@ -523,7 +558,8 @@ def _city_record(session: Session, entity: Entity) -> dict | None:
         "project_type": row.project_type,
         "division": row.division,
         "official_status": row.official_status,
-        "council_decision": council_decision(session, entity.id, row.official_status),
+        "council_decision": council_decision(session, row.id),
+        "companions": companions(session, project_for_record(session, row.id)),
         "description": row.description,
         "requests": row.requests,
         "address": row.address,
@@ -556,14 +592,36 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
     entity = _resolve_entity(session, slug)
     if entity is None:
         raise HTTPException(404, "entity not found")
+    # a companion case: the project's page
+    # is the page (the frontend redirects)
+    home = entity_home(session, entity.id)
+    if home is not None:
+        return {"slug": entity.canonical_slug, "name": entity.name, "project_home": home}
 
-    timeline = session.execute(
+    # a project's page also carries the history the meetings filed under its
+    # case numbers (the project record owns them; app.decisions)
+    project = project_for_entity(session, entity.id)
+    cases = filed_cases(session, project, entity.id)
+    rows = session.execute(
         select(EntityUpdate, Meeting, AgendaItem)
         .join(Meeting, EntityUpdate.meeting_id == Meeting.id)
         .outerjoin(AgendaItem, EntityUpdate.agenda_item_id == AgendaItem.id)
-        .where(EntityUpdate.entity_id == entity.id)
-        .order_by(Meeting.meeting_date)
+        .where(EntityUpdate.entity_id.in_([entity.id, *cases]))
+        .order_by(Meeting.meeting_date, EntityUpdate.id)
     ).all()
+    # one row per agenda item (or meeting, when no item): the page's own
+    # row, unless only a case's row says what was decided
+    chosen: dict[tuple, tuple] = {}
+    for u, m, item in rows:
+        key = (m.id, item.id if item else None)
+        have = chosen.get(key)
+        if (have is None
+                or (have[0].entity_id != entity.id and u.entity_id == entity.id
+                    and (u.status_after or not have[0].status_after))
+                or (have[0].entity_id == entity.id and not have[0].status_after
+                    and u.status_after)):
+            chosen[key] = (u, m, item)
+    timeline = sorted(chosen.values(), key=lambda r: (r[1].meeting_date, r[0].id))
 
     # votes for every agenda item on the timeline, one query
     item_ids = [item.id for _, _, item in timeline if item is not None]
@@ -572,8 +630,10 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
         for v in session.scalars(select(Vote).where(Vote.agenda_item_id.in_(item_ids))):
             votes_by_item.setdefault(v.agenda_item_id, []).append({
                 "description": v.description,
+                "direction": direction_of(v),
                 "motion_result": v.motion_result,
                 "vote_breakdown": v.vote_breakdown,
+                "estimated": v.source == "recording",
             })
 
     profile = session.scalar(
@@ -594,6 +654,8 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
             "watch_url": clip_link(m.granicus_view_id, m.granicus_clip_id, item.start_seconds)
             if item and item.start_seconds is not None else None,
             "votes": votes_by_item.get(item.id, []) if item else [],
+            # filed under a case number this project owns
+            "via_case": cases.get(u.entity_id),
         }
         for u, m, item in timeline
     ]
@@ -606,7 +668,10 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
         "slug": entity.canonical_slug,
         "name": entity.name,
         "entity_type": entity.entity_type,
-        "current_status": entity.current_status,
+        # a deciding body's vote newer than everything else wins (the
+        # project record's status rule)
+        "current_status": (project.status if project is not None
+                           and project.status_source == "decision" else entity.current_status),
         "status_source": {
             "date": status_source["date"],
             "meeting_id": status_source["meeting_id"],
@@ -633,14 +698,7 @@ def get_entity(slug: str, session: Session = Depends(db_session)):
     }
 
 
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z\d])")
-
-
-def _lead(text: str | None, n: int = 2) -> str | None:
-    """The first n sentences of a profile summary."""
-    if not text:
-        return None
-    return " ".join(_SENTENCE_END.split(text.strip())[:n])
+_lead = text_helpers.lead
 
 
 def _threads(session: Session, entity, timeline, timeline_out) -> list[dict]:

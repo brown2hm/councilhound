@@ -3,6 +3,7 @@
 // (NEXT_PUBLIC_API_URL).
 
 import { unstable_cache } from "next/cache";
+import type { Jurisdiction } from "@/lib/jurisdiction";
 
 export const API_URL = process.env.API_URL ?? "http://localhost:8000";
 export const PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -10,7 +11,8 @@ export const PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localho
 export interface MeetingDecision {
   label: string | null;
   title: string;
-  result: string | null; // passed | failed | deferred
+  result: string | null; // the item's decision: approved | denied | deferred | failed | withdrawn
+  kind?: string | null;
 }
 
 export interface MeetingSummary {
@@ -27,12 +29,32 @@ export interface MeetingSummary {
   discussed?: string[];
   votes_passed?: number;
   votes_failed?: number;
+  votes_denied?: number;
+}
+
+/** What an agenda item decided (item_decisions): a carried motion to deny is
+ * "denied"; a failed amendment does not decide an item whose main motion
+ * passed; kind sorts ceremony below substance. */
+export interface ItemDecision {
+  outcome: "approved" | "denied" | "deferred" | "failed" | "withdrawn" | "heard" | "none";
+  kind: string; // land_use | budget | ordinance | contract | appointment | ceremonial | procedural | other
+  source: string; // official | recording | agenda | none
+  deciding_vote_id: number | null;
+  direction: string | null;
+  motions: number;
 }
 
 export interface VoteInfo {
+  id?: number;
   description: string | null;
+  // approve | deny | defer | withdraw | amend | side | procedural | other
+  direction?: string | null;
   motion_result: string | null;
   vote_breakdown: Record<string, string>;
+  // estimated from the meeting recording until the official record posts
+  estimated?: boolean;
+  evidence?: string | null;
+  video_url?: string | null;
 }
 
 export interface MeetingDocument {
@@ -118,6 +140,7 @@ export interface AgendaItemInfo {
   start_seconds: number | null;
   watch_url: string | null;
   votes: VoteInfo[];
+  decision?: ItemDecision | null;
   entities: AgendaItemEntity[];
   documents: MeetingDocument[];
   discussion: ItemDiscussion | null; // null without an index point or a transcript
@@ -141,6 +164,8 @@ export interface MeetingDetail extends Omit<MeetingSummary, "agenda_item_count" 
 export interface EntityOfficialCard {
   slug: string;
   official_status: string | null;
+  /** approved | denied when a deciding body has ruled and the official page lags */
+  decided_status?: string | null;
   project_type: string | null;
   address: string | null;
   image_url: string | null;
@@ -224,6 +249,7 @@ export interface NearbyResult {
   official: {
     slug: string;
     official_status: string | null;
+    decided_status?: string | null;
     project_type: string | null;
     image_url: string | null;
     has_evaluation: boolean;
@@ -256,6 +282,8 @@ export interface TimelineEntry {
   minutes_url: string | null;
   watch_url: string | null;
   votes: VoteInfo[];
+  /** the case number this row was filed under, when the project owns it */
+  via_case?: string | null;
 }
 
 export interface StatusSource {
@@ -305,12 +333,21 @@ export interface UpcomingAgendaTopic {
   agenda_context: string | null;
   // named inside a public-hearing section of the agenda (API ≥ Sep 2026)
   hearing?: boolean;
+  /** an earlier meeting deferred this matter to this one (API ≥ Dec 2026) */
+  deferred_from?: {
+    meeting_id: number;
+    date: string;
+    item_label: string | null;
+    item_title: string | null;
+    outcome: string | null;
+  } | null;
   latest_update: { date: string; text: string } | null;
   evaluation_slug: string | null;
 }
 
 export interface UpcomingDetail extends UpcomingEvent {
   has_agenda_text: boolean;
+  deferred_count?: number;
   topics: UpcomingAgendaTopic[];
 }
 
@@ -325,6 +362,9 @@ export interface DiscussionPoint {
 export interface EntityDetail {
   slug: string;
   name: string;
+  /** set when this is a companion case (the County files one development as several):
+   * the project's topic page is the page, and nothing else is sent */
+  project_home?: string;
   entity_type: string;
   current_status: string | null;
   status_source: StatusSource | null;
@@ -360,10 +400,28 @@ export interface CouncilDecision {
   date: string;
   meeting_id: number;
   item_label: string | null;
+  /** the deciding body's key and display label ("City Council", "Board of Supervisors") */
+  body?: string;
+  body_label?: string;
+  /** official | recording | agenda: where the item's decision was read from */
+  source?: string;
+  /** the deciding vote was estimated from the recording, not yet the official record */
+  estimated?: boolean;
+}
+
+/** Another case the same development is filed under (a companion zoning
+ * case); the lead's page carries its history. */
+export interface CompanionCase {
+  slug: string;
+  name: string;
+  official_status: string | null;
+  detail_url: string;
+  entity_slug: string | null;
 }
 
 export interface CityProjectOfficial {
   council_decision?: CouncilDecision | null;
+  companions?: CompanionCase[];
   slug: string;
   has_evaluation: boolean;
   name: string;
@@ -412,12 +470,18 @@ export interface CityProjectSummary {
   no_analysis_reason?: string | null;
   has_wiki: boolean;
   wiki_pushed_at: string | null;
+  companions?: CompanionCase[];
 }
 
 /** GET /development/{slug} — the tab-shell payload: the full official record
  * plus which views (wiki / analysis / documents) exist for the project. */
 export interface CityProjectDetail {
   council_decision?: CouncilDecision | null;
+  /** a companion case: the lead record's slug, whose page this is */
+  lead_slug?: string | null;
+  companions?: CompanionCase[];
+  /** the map pin's kind, by the home feed's rule (absent from an older API) */
+  kind?: "city" | "private";
   slug: string;
   name: string;
   entity_slug: string | null;
@@ -525,6 +589,8 @@ export interface WikiTrust {
   edited_since_review: boolean;
   stale_after: string | null;
   stale: boolean;
+  /** the newest meeting on this project, when the page was written before it */
+  missed_meeting?: { id: number; date: string; title: string; body: string } | null;
 }
 
 export interface WikiPageInfo {
@@ -554,6 +620,7 @@ export interface MemberLastNo {
   item_label: string | null;
   subject: string | null;
   motion_result: string | null;
+  estimated?: boolean; // the vote is estimated from the recording
 }
 
 export interface MemberSummary {
@@ -561,11 +628,27 @@ export interface MemberSummary {
   name: string;
   roles: string[];
   is_current: boolean;
+  /** the district the seat represents ("Springfield", "At-Large"); null where seats have none */
+  district?: string | null;
   votes_cast: number;
+  votes_estimated?: number; // of votes_cast, estimated from the recording until the official record is posted
   last_vote: string | null;
+  last_vote_estimated?: boolean;
   vote_stats: Record<string, number>; // yes | no | abstain | absent
   with_outcome_pct: number | null; // share of yes/no votes cast on the winning side
   last_no: MemberLastNo | null;
+  term?: MemberTerm | null; // the seat's term, when the body has a pinned schedule
+}
+
+/** GET /members/record-status — how current each body's vote record is. */
+export interface MemberRecordStatus {
+  body: string;
+  label: string;
+  official_through: string | null; // newest meeting with an official record of its votes
+  estimated_meetings: number; // meetings since then whose votes are estimated from the recording
+  estimated_through: string | null;
+  unrecorded_meetings: number; // regular meetings since the last vote with no votes on record yet
+  unrecorded_latest: string | null;
 }
 
 export interface MemberVoteTopic {
@@ -589,8 +672,10 @@ export interface MemberVote {
   contested: boolean; // someone voted no
   in_minority: boolean; // no on a motion that passed, or yes on one that failed
   breakdown: Record<string, string>; // last name -> cast, as the minutes record it
+  estimated?: boolean; // from the meeting recording, until the official record posts
   category: string; // consent | hearing | closed | minutes | appointment | budget | ordinance | resolution | contract | other
   topics: MemberVoteTopic[];
+  casts?: Record<string, string>; // roster member slug -> cast, resolved once in vote_casts
   watch_url: string | null;
 }
 
@@ -613,6 +698,8 @@ export interface MemberRecord {
   lone_no: number;
   absent_meetings: { meeting_id: number; date: string }[];
   comparisons: boolean; // enough contested votes for alignment, splits and categories to mean something
+  estimated?: number; // of votes, estimated from the recording
+  status?: MemberRecordStatus | null; // the member's body
 }
 
 export interface MemberMeeting {
@@ -660,6 +747,7 @@ export interface MemberDetail {
   roles: string[];
   body: string | null;
   is_current: boolean;
+  district?: string | null;
   vote_stats: Record<string, number>;
   record: MemberRecord;
   votes: MemberVote[];
@@ -681,6 +769,10 @@ export interface ProjectChangeItem {
   slug: string;
   entity_slug: string | null;
   name: string;
+  title?: string | null; // a plain-English title over a case number (the County)
+  stage?: string; // standing items: the step the project is at
+  path?: [number, number][] | null; // a line project's route (County roads and trails)
+  applicant?: string | null;
   kind: "city" | "private";
   project_type: string | null;
   official_status: string | null;
@@ -689,7 +781,7 @@ export interface ProjectChangeItem {
   address: string | null;
   lat: number | null;
   lng: number | null;
-  change_kind: "new_project" | "status" | "section_added" | "section_changed" | "dated";
+  change_kind: "new_project" | "status" | "section_added" | "section_changed" | "dated" | "standing";
   headline: string;
   summary: string | null;
   event_date: string | null;
@@ -697,8 +789,21 @@ export interface ProjectChangeItem {
   upcoming: boolean;
   fresh: boolean; // within the last 30 days
   more_changes: number;
+  /** the case the newest change is on, when the entry stands for companion cases */
+  case?: string | null;
   /** the project's other changes in the window, newest first */
-  history?: { date: string; kind: string; headline: string; summary: string | null; before: string | null; after: string | null }[];
+  history?: {
+    date: string;
+    kind: string;
+    headline: string;
+    summary: string | null;
+    before: string | null;
+    after: string | null;
+    case?: string | null;
+  }[];
+  /** the other cases filed for the same development (the County's RZ + FDP,
+   * PCA + CDPA + FDPA bundles), shown as one entry under the lead case */
+  companions?: { slug: string; name: string; project_type: string | null; official_status: string | null; detail_url: string }[];
   description?: string | null;
   process: { steps: string[]; at: number; outcome: string | null };
   key_numbers: { label: string; value: string }[];
@@ -709,6 +814,9 @@ export interface ProjectChangesResponse {
   kind: string;
   since: string;
   changes: ProjectChangeItem[];
+  // active public projects whose lists carry no dates (the County's road and
+  // building projects), shown on the map by stage; empty for the City
+  standing?: ProjectChangeItem[];
 }
 
 export interface MapLocation {
@@ -729,6 +837,8 @@ export interface MapLocation {
 
 export interface SearchResult {
   kind: "transcript" | "agenda_item";
+  /** who said a transcript passage, when the speaker was named with confidence */
+  speaker?: string | null;
   /** "topic": an agenda item filed under a tracked topic whose name matches,
    * whether or not the item's own text contains the words */
   match: "keyword" | "semantic" | "topic";
@@ -752,9 +862,24 @@ export interface SearchEntityHit {
   last_seen: string | null;
 }
 
+/** an official project or case record whose text holds every query word */
+export interface SearchRecordHit {
+  slug: string;
+  name: string;
+  case_name: string | null;
+  official_status: string | null;
+  project_type: string | null;
+  address: string | null;
+  description: string | null;
+  detail_url: string;
+  topic_slug: string | null;
+}
+
 export interface SearchResponse {
   query: string;
   entities: SearchEntityHit[];
+  /** absent from APIs older than Dec 2026 */
+  records?: SearchRecordHit[];
   results: SearchResult[];
 }
 
@@ -825,7 +950,9 @@ export interface MemberTerm {
   next_election: string | null;
   on_ballot: boolean | null;
   seats_up: string | null;
+  ballot_date?: string | null; // the pinned election, past or ahead
   note: string | null;
+  seat_note?: string | null; // this member's own line: how the election went for them
   source: string;
   verified: string;
 }
@@ -1054,6 +1181,7 @@ export const api = {
     get<HotTopicsResponse>(`/entities/hot?days=${days}${body ? `&body=${body}` : ""}`),
   stats: (days = 30) => get<MeetingStats>(`/meetings/stats?days=${days}`),
   members: () => get<MemberSummary[]>("/members/"),
+  memberRecordStatus: () => get<MemberRecordStatus[]>("/members/record-status"),
   upcoming: () => get<UpcomingEvent[]>("/meetings/upcoming"),
   upcomingDetail: (eventId: string) =>
     get<UpcomingDetail>(`/meetings/upcoming/${encodeURIComponent(eventId)}`),
@@ -1062,6 +1190,9 @@ export const api = {
     get<ChangesResponse>(`/entities/changes?days=${days}&limit=${limit}`),
   near: (lat: number, lng: number, radiusM: number) =>
     get<NearbyResponse>(`/entities/near?lat=${lat}&lng=${lng}&radius_m=${radiusM}`),
+  districts: () => get<DistrictMap>("/districts/"),
+  districtAt: (lat: number, lng: number) =>
+    get<DistrictLookup>(`/districts/lookup?lat=${lat}&lng=${lng}`),
   geocode: (q: string) =>
     get<GeocodeHit>(`/entities/geocode?q=${encodeURIComponent(q)}`, { fresh: true }),
   developmentChanges: (days = 90) => get<ProjectChangesResponse>(`/development/changes?days=${days}`),
@@ -1080,25 +1211,56 @@ export const api = {
     }),
   member: (slug: string) => get<MemberDetail>(`/members/${encodeURIComponent(slug)}`),
   status: () => get<RecordStatus>("/status/"),
+  jurisdiction: () => get<Jurisdiction>("/jurisdiction/"),
   election: () => get<Election>("/election/"),
 };
 
-/** The bodies the tracker follows, in display order. Mirrors
- * ingestion/src/councilhound/bodies.py: `key` is the API/URL value, `label`
- * the name, `short` the noun for "Follow ... meetings". */
-export const BODIES: { key: string; label: string; short: string }[] = [
-  { key: "city_council", label: "City Council", short: "council" },
-  { key: "planning_commission", label: "Planning Commission", short: "commission" },
-  { key: "school_board", label: "School Board", short: "school board" },
-  { key: "prab", label: "Parks and Recreation Advisory Board", short: "parks board" },
-  { key: "hhcab", label: "Housing and Healthy Communities Advisory Board", short: "housing board" },
-];
+/** "Springfield District", or "At-large seat". */
+export function seatLabel(district: string | null | undefined): string | null {
+  if (!district) return null;
+  return district.toLowerCase().startsWith("at-large") ? "At-large seat" : `${district} District`;
+}
 
-export const BODY_LABELS: Record<string, string> = Object.fromEntries(BODIES.map((b) => [b.key, b.label]));
-export const BODY_SHORT: Record<string, string> = Object.fromEntries(BODIES.map((b) => [b.key, b.short]));
+/** Who sits for a district on one body. slug is null when the person has no member page yet. */
+export interface DistrictSeat {
+  body: string;
+  body_label: string;
+  title: string;
+  name: string;
+  slug: string | null;
+}
 
-/** Label for a body key; unknown or missing keys read as the key itself. */
-export const bodyLabel = (key: string | null | undefined): string => (key ? BODY_LABELS[key] ?? key : "");
+export interface DistrictMap {
+  label: string;
+  source: string | null;
+  type: "FeatureCollection";
+  features: {
+    type: "Feature";
+    geometry: { type: "Polygon" | "MultiPolygon"; coordinates: unknown };
+    properties: { name: string; seats: DistrictSeat[] };
+  }[];
+}
+
+/** /districts/lookup: one district for a point or address; a community can span several. */
+export type DistrictLookup =
+  | {
+      kind: "point";
+      lat: number;
+      lng: number;
+      label: string;
+      district: string | null;
+      seats: DistrictSeat[];
+      source: string | null;
+      matched_address?: string | null;
+    }
+  | {
+      kind: "place";
+      place: string;
+      label: string;
+      outside_share: number;
+      source: string | null;
+      districts: { district: string; share: number; seats: DistrictSeat[] }[];
+    };
 
 export function formatDate(iso: string): string {
   return new Date(iso + "T00:00:00").toLocaleDateString("en-US", {

@@ -1,6 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getJurisdiction } from "@/lib/jurisdiction";
 import { cache } from "react";
 import BodyTag from "@/components/BodyTag";
+import CompanionCases from "@/components/CompanionCases";
 import CouncilDecisionBadge from "@/components/CouncilDecisionBadge";
 import DiscussionSparkline from "@/components/DiscussionSparkline";
 import FollowTopic from "@/components/FollowTopic";
@@ -8,6 +11,7 @@ import Jargon from "@/components/Jargon";
 import StatusBadge from "@/components/StatusBadge";
 import VoteBlock from "@/components/VotePills";
 import { api, formatDate, type EntityDetail, type EntityThread, type TimelineEntry } from "@/lib/api";
+import { splitSentences } from "@/lib/format";
 import { requireRecord } from "@/lib/not-found";
 
 export const revalidate = 300;
@@ -25,13 +29,14 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 export async function generateMetadata({ params }: { params: { slug: string } }) {
-  const entity = await requireRecord(getEntity(params.slug));
+  const [entity, j] = await Promise.all([requireRecord(getEntity(params.slug)), getJurisdiction()]);
+  if (entity.project_home) redirect(`/topics/${entity.project_home}`);
   const summary = entity.profile?.summary;
   return {
     title: entity.name,
     description: summary
       ? `${summary.slice(0, 180)}…`
-      : `Every action, vote, and update on ${entity.name} in City of Fairfax council and commission meetings.`,
+      : `Every action, vote, and update on ${entity.name} in ${j.identity.short_name} public meetings.`,
   };
 }
 
@@ -43,7 +48,7 @@ const stripMarkers = (t: string) => t.replace(/\s*\[\w+\]\s*/g, " ").trim();
  * breaks where the extractor changed subject ("Separately," …), or every
  * three sentences. */
 function splitSummary(summary: string): { lede: string; paras: string[] } {
-  const sentences = summary.split(/(?<=[.!?])\s+(?=[A-Z\d“(])/);
+  const sentences = splitSentences(summary);
   const lede = sentences[0] ?? summary;
   const rest = sentences.slice(1);
   const paras: string[] = [];
@@ -75,6 +80,7 @@ function HistoryRow({ t, mention = false, note }: { t: TimelineEntry; mention?: 
             {t.agenda_item_label ? ` · item ${t.agenda_item_label}` : ""}
           </Link>
           {t.status_after && <StatusBadge status={t.status_after} />}
+          {t.via_case && <span className="text-xs text-muted">filed under {t.via_case}</span>}
         </div>
         {t.agenda_item_title && <div className="mt-0.5 text-sm font-semibold">{t.agenda_item_title}</div>}
         <p className="mt-0.5 max-w-[68ch] text-sm leading-[1.6] text-body">{stripMarkers(t.update_text)}</p>
@@ -117,7 +123,7 @@ function Thread({ thread, entity }: { thread: EntityThread; entity: EntityDetail
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div>
           <div className="text-[12px] text-muted">{kicker}</div>
-          <h2 className="text-[22px] font-semibold tracking-[-0.3px]">
+          <h2 className="font-display text-[22px] font-medium tracking-[-0.2px]">
             <Link href={href} className="underline-offset-2 hover:underline">
               {thread.name}
             </Link>
@@ -140,7 +146,10 @@ function Thread({ thread, entity }: { thread: EntityThread; entity: EntityDetail
 }
 
 export default async function TopicDetail({ params }: { params: { slug: string } }) {
+  const j = await getJurisdiction();
   const entity = await requireRecord(getEntity(params.slug));
+  // a companion case: one project, one page
+  if (entity.project_home) redirect(`/topics/${entity.project_home}`);
   const profile = entity.profile;
   const threads = entity.threads ?? [];
   const threaded = new Set(threads.flatMap((t) => t.rows));
@@ -187,7 +196,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
     <section className="rounded-2xl border border-hairline bg-canvas p-5">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Official city record</h2>
+          <h2 className="text-lg font-semibold">Official {j.identity.noun} record</h2>
           <p className="text-[13px] text-muted">{[entity.official.project_type, entity.official.division].filter(Boolean).join(" · ")}</p>
         </div>
         {entity.official.council_decision ? (
@@ -199,6 +208,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
         )}
       </div>
       {entity.official.description && <p className="mb-3 text-sm leading-[1.6] text-body">{entity.official.description}</p>}
+      <CompanionCases cases={entity.official.companions} className="mb-3" historyHere />
       <div className="grid gap-3 text-[13px] text-muted sm:grid-cols-2">
         {entity.official.address && <div><span className="font-semibold text-body">Location:</span> {entity.official.address}</div>}
         {entity.official.applicant && <div><span className="font-semibold text-body">Applicant:</span> {entity.official.applicant}</div>}
@@ -231,7 +241,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
           </Link>
         )}
         <a href={entity.official.detail_url} target="_blank" className="text-sm font-semibold text-muted underline underline-offset-2 hover:text-ink">
-          View city project page
+          View {j.identity.noun} project page
         </a>
       </div>
     </section>
@@ -239,7 +249,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
 
   const openQuestions = profile && profile.open_questions.length > 0 && (
     <section>
-      <h2 className="mb-2 text-[20px] font-semibold tracking-[-0.3px]">Still open</h2>
+      <h2 className="mb-2 font-display text-[20px] font-medium tracking-[-0.2px]">Still open</h2>
       <ul className="flex flex-col gap-2">
         {profile.open_questions.map((q, i) => (
           <li key={i} className="grid grid-cols-[14px_minmax(0,1fr)] gap-2.5 text-[15px] leading-[1.5] text-body">
@@ -255,7 +265,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
 
   const members = profile && profile.member_commentary.length > 0 && (
     <section>
-      <h2 className="mb-2 text-[20px] font-semibold tracking-[-0.3px]">What members have said</h2>
+      <h2 className="mb-2 font-display text-[20px] font-medium tracking-[-0.2px]">What members have said</h2>
       <ul className="border-t border-hairline">
         {profile.member_commentary.map((m, i) => (
           <li key={i} className="grid gap-x-4 gap-y-1 border-b border-hairline py-3 sm:grid-cols-[120px_minmax(0,1fr)]">
@@ -278,7 +288,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
 
   const related = entity.related.length > 0 && (
     <section>
-      <h2 className="mb-0.5 text-[20px] font-semibold tracking-[-0.3px]">Discussed alongside</h2>
+      <h2 className="mb-0.5 font-display text-[20px] font-medium tracking-[-0.2px]">Discussed alongside</h2>
       <p className="mb-2.5 text-[13px] text-muted">Topics that come up in the same meetings.</p>
       <div className="flex flex-wrap gap-2">
         {entity.related.map((r) => (
@@ -336,7 +346,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
         {header}
         <div className="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">
-            <h1 className="mb-2.5 text-[36px] font-medium leading-[1.1] tracking-[-0.7px]">{entity.name}</h1>
+            <h1 className="font-display mb-2.5 text-[36px] font-medium leading-[1.1] tracking-[-0.4px]">{entity.name}</h1>
             {summary && (
               <p className="mb-7 max-w-[70ch] text-[19px] leading-[1.45] tracking-[-0.2px] text-body-strong">
                 <Jargon>{summary.lede}</Jargon>
@@ -360,7 +370,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
             )}
             {summary && summary.paras.length > 0 && (
               <section className="mt-8 border-t border-hairline pt-5">
-                <h2 className="mb-2 text-[20px] font-semibold tracking-[-0.3px]">In full</h2>
+                <h2 className="mb-2 font-display text-[20px] font-medium tracking-[-0.2px]">In full</h2>
                 {summary.paras.map((p, i) => (
                   <p key={i} className="mb-3 max-w-[68ch] text-[15px] leading-[1.6] text-body">
                     <Jargon>{p}</Jargon>
@@ -391,7 +401,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
     <div className="mx-auto max-w-[860px] px-4 pb-16 pt-8 sm:px-8">
       {header}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-[36px] font-medium leading-[1.1] tracking-[-0.7px]">
+        <h1 className="font-display text-[36px] font-medium leading-[1.1] tracking-[-0.4px]">
           {entity.name}
           <span className="ml-2 inline-block align-middle">
             <StatusBadge status={entity.current_status} />
@@ -422,7 +432,7 @@ export default async function TopicDetail({ params }: { params: { slug: string }
       </div>
 
       <section className="mt-8">
-        <h2 className="mb-0.5 text-[20px] font-semibold tracking-[-0.3px]">History</h2>
+        <h2 className="mb-0.5 font-display text-[20px] font-medium tracking-[-0.2px]">History</h2>
         <p className="mb-1.5 text-[13px] text-muted">Filled dots are actions on this topic; open dots are mentions.</p>
         <ul>
           {history.map((t) => (

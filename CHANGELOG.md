@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased — design polish (December 2026)
+
+From a design review of both live sites: give the map the screen, make every
+page read as one design, and break up the long record pages.
+
+- **Spending heat on the home map.** A "Spending heat" button (and a link
+  on each analysed project's card) lays the impact analyses' new-spending
+  estimates over the map. Every project is drawn on one fixed scale, dollars
+  a year per acre from $1k to $1M, so projects compare honestly and any set
+  can be added together: all approved, all under construction, or a
+  hand-picked few, with the combined total shown. Fed by one compact
+  endpoint, `GET /development/impact-heat`. Cities with impact analysis only.
+- **Home band.** The agendas and the question box are one slim row above the
+  map (about 80px, down from 195px). Each meeting is a ticket with a date
+  stub in its body's tint and the agenda on one line; on phones the tickets
+  scroll sideways and the question box is left to the header menu, so the
+  map starts near the top of the screen.
+- **Home map.** The map eases down into its tilted view on load (skipped for
+  reduced motion), 3D buildings draw from zoom 13, and the intro card steps
+  aside once the reader drags or zooms. Only the newest changes pulse (the
+  last 7 days, or the single newest). A crowded map draws smaller pins. The
+  tour covers the 10 newest changes and has previous and next buttons.
+- **Change list.** The list keeps one width, so the map no longer resizes
+  mid-flight and the picked card lands whole. The open card has a lighter
+  forest outline and a shorter photo. A list longer than 12 shows 10 and a
+  "Show all" button; picking a later pin opens the rest.
+- **Type.** Every page title and the section heads on topic, meeting and
+  member pages are set in Newsreader, as DESIGN.md already said.
+- **Project records.** A locator map in the home map's style (tilted, 3D,
+  one pin) sits beside the photo in the header. The meeting history shows
+  its four latest meetings and folds the rest; a link into a folded meeting
+  opens it. The section links stick under the header.
+- **Phones.** Members are stacked entries instead of a squeezed table, and
+  the Projects filters fold behind one "Filters" button.
+- **Header.** The nav links no longer clip on inner pages in a wide window:
+  the search box gives up width first.
+- **Floating cards.** From laptop width up the home map fills the page and
+  the change cards float over its right side with a light blur and a soft
+  shadow: unselected cards 60% white, the open card nearly solid. The gaps between cards let
+  clicks and drags through to the map, and the camera keeps pins clear of
+  the column. Phones keep the cards stacked under the map.
+
 ## Unreleased — election results (November 2026)
 
 The November 3 City election is over, but the site still described it as
@@ -130,6 +172,54 @@ reader showed each meeting as unbroken ~700-character blocks.
   `hf auth login` with an account that accepted the model's terms. Without
   them transcription still runs, unlabelled. `DIARIZE=0` turns it off.
   Meetings already transcribed keep their unlabelled chunks.
+
+## Unreleased — one codebase, many jurisdictions: Fairfax County as the second (September 2026)
+
+CouncilHound was written against the City of Fairfax, with the City's Granicus
+host, bodies, agenda formats, branding and map baked into roughly 120 places
+across ingestion, the API and the web app. It now runs one stack per
+jurisdiction from one image, selected by `JURISDICTION`.
+
+- **One config per jurisdiction.** `ingestion/jurisdictions/<slug>.yaml`
+  (loader in `councilhound.jurisdiction`; the impact subsystem's models
+  moved there and are re-exported) carries identity, site, Granicus layout,
+  bodies with classification and roster rules, the projects adapter,
+  extraction vocabulary, display defaults and feature flags. `bodies.py` is
+  a registry built from it; `config.py` defaults come from it with the env
+  vars as overrides.
+- **Granicus adapter.** Views are `sections` (one view, `<h3>` per body) or
+  `single` (one view per body); classification ladders became per-body
+  rules; document links classify by config; rows with several player clips
+  pick one by label; dates come from the title when there is no Date
+  column; a body can name an `agenda_url_template`.
+- **Captions as a transcript source.** `granicus.media.sources` orders
+  `captions` / `mp3` / `mp4_audio_extract`. The County publishes real
+  English captions per clip, so its 8-hour Board meetings transcribe from a
+  1 MB VTT instead of an 8.5 GB MP4; the MP4 path extracts the audio track
+  with PyAV as the fallback.
+- **Extraction.** The system prompt is built from the jurisdiction's
+  vocabulary; a body whose agenda carries official outcomes
+  (`agenda_has_outcomes`) counts as the record; the output budget is per
+  jurisdiction and the call streams; a max_tokens-truncated tool call now
+  fails instead of storing a hollow extraction. Index points fall back to
+  title matching when item numbering resets per section.
+- **Rosters.** A parser registry (`ROSTER_PARSERS`) plus static rosters
+  and per-role aliases; the County's supervisors are resolved from
+  "Supervisor Smith, Sully District" lines against the pinned roster, with
+  district aliases.
+- **Official projects.** An adapter registry: the City's OpenCities
+  scraper, and a generic ArcGIS feature-layer adapter (`projects-discover`
+  describes a layer). The County's 262 active/recent zoning cases come from
+  the PLUS layer behind the Planning & Development Explorer.
+- **API + web.** `GET /jurisdiction/` serves the display config; the web
+  app reads it at runtime (no bodies, map bounds, timezone or copy baked
+  in). Feeds, ICS, email and the ask prompt are templated. Impact analysis
+  is gated by `features.impact` (404s and no analysis tabs where off).
+- **Ops.** Per-jurisdiction Fly TOMLs, `scripts/deploy.sh`,
+  `scripts/fly_jobs_schedule.sh`, a canary matrix over jurisdictions, and a
+  CI step running the County tests. Nothing is deployed yet.
+- **Fixed on the way:** naive UTC was compared with naive local time in the
+  weekly briefing and the members' upcoming window (up to 5 h off).
 
 ## Unreleased — extractor guards: no votes without a record, no bodies as topics (September 2026)
 

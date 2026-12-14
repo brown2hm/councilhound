@@ -103,7 +103,7 @@
 }
 
 /* ---- map home: numbered pins (diamonds = city projects, circles = private
-   development), pulsing when the change is under 30 days old ---- */
+   development), pulsing on the newest changes ---- */
 .ch-pin {
   position: relative;
   display: flex;
@@ -137,6 +137,9 @@
   border: 2px solid currentColor;
   animation: ch-ping 2.2s ease-out infinite;
 }
+/* a crowded map (the County's month): smaller pins, so fewer sit on each other */
+.ch-pin--dense:not(.ch-pin--selected) .ch-pin__shape { width: 21px; height: 21px; }
+.ch-pin--dense:not(.ch-pin--selected) .ch-pin__num { font-size: 11px; }
 .ch-pin--city { color: var(--ch-city); }
 .ch-pin--private { color: var(--ch-private); }
 .ch-pin--selected .ch-pin__shape { box-shadow: 0 0 0 3px var(--ch-ring), 0 0 0 6px var(--ch-ring-selected); }
@@ -163,6 +166,51 @@
 @keyframes ch-ping {
   0% { transform: scale(0.6); opacity: 0.9; }
   100% { transform: scale(1.9); opacity: 0; }
+}
+
+/* ---- map home: the change cards. Stacked under the map on a phone; from lg
+   up they float over the map's right side, a little see-through, on a soft
+   shadow, so the map reads as one surface behind them ---- */
+.ch-float--card,
+.ch-float--open { background: #fff; transition: box-shadow 150ms ease, background-color 150ms ease; }
+.ch-float--card { box-shadow: 0 0 0 1px theme("colors.hairline"); }
+.ch-float--card:hover { box-shadow: 0 0 0 1px theme("colors.muted-soft"); }
+.ch-float--open { box-shadow: 0 0 0 1.5px theme("colors.forest"); }
+@media (min-width: 1024px) {
+  .ch-float {
+    background: rgb(255 255 255 / 0.86);
+    -webkit-backdrop-filter: blur(10px) saturate(1.15);
+    backdrop-filter: blur(10px) saturate(1.15);
+    box-shadow: 0 0 0 1px rgb(28 42 34 / 0.1), 0 10px 30px -6px rgb(28 42 34 / 0.22);
+  }
+  /* unselected cards sit back: more of the map shows through until hovered */
+  .ch-float--card {
+    background: rgb(255 255 255 / 0.6);
+    /* a lighter blur than the panels', or the map behind turns to plain white */
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
+  .ch-float--card:hover {
+    background: rgb(255 255 255 / 0.94);
+    box-shadow: 0 0 0 1px theme("colors.muted-soft"), 0 12px 32px -6px rgb(28 42 34 / 0.26);
+  }
+  /* the open card is the one being read: nearly solid */
+  .ch-float--open {
+    background: rgb(255 255 255 / 0.97);
+    box-shadow: 0 0 0 1.5px theme("colors.forest"), 0 14px 36px -6px rgb(28 42 34 / 0.3);
+  }
+  [data-map-ui="dark"] .ch-float { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 10px 30px -6px rgb(0 0 0 / 0.6); }
+  .ch-feed { scrollbar-width: thin; scrollbar-color: rgb(28 42 34 / 0.25) transparent; }
+  /* the map's own controls and credit stay clear of the floating column */
+  [data-map-home] .maplibregl-ctrl-top-right,
+  [data-map-home] .maplibregl-ctrl-bottom-right { right: 440px; }
+}
+@media (min-width: 1280px) {
+  [data-map-home] .maplibregl-ctrl-top-right,
+  [data-map-home] .maplibregl-ctrl-bottom-right { right: 500px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ch-float, .ch-float--card:hover, .ch-float--open { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* the same shapes, small, inside feed cards */

@@ -145,7 +145,7 @@ def election(session: Session = Depends(db_session)):
             "label": label,
             "vote_for": _NUMBERS.get(m.group(1)) if m else None,
             "election_date": (d.isoformat() if (d := candidates.election_date(key)) else None),
-            "seats_up": terms.TERMS[body].seats_up,
+            "seats_up": terms.schedule(body).seats_up,
             "result": _result(key),
             "candidates": [{
                 "ballot_name": c.ballot_name,

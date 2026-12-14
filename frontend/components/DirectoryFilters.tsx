@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { BODIES } from "@/lib/api";
+import { useState } from "react";
+import { useJurisdiction } from "@/components/JurisdictionProvider";
 
 const STATUSES = ["proposed", "in_progress", "approved", "denied", "deferred", "completed", "withdrawn"];
 
@@ -9,7 +10,7 @@ const STATUSES = ["proposed", "in_progress", "approved", "denied", "deferred", "
  * city's own project records, `type=` for everything the meetings named. */
 const KINDS = [
   { value: "", label: "Any kind" },
-  { value: "official", label: "Official city projects" },
+  { value: "official", label: "Official projects" },
   { value: "project", label: "Projects" },
   { value: "topic", label: "Plans & programs" },
   { value: "ordinance", label: "Ordinances" },
@@ -69,6 +70,8 @@ function Select({
  * control writes to the URL so views are shareable and the server component
  * re-renders. */
 export default function DirectoryFilters() {
+  const { bodies: BODIES, identity } = useJurisdiction();
+  const kinds = KINDS.map((k) => (k.value === "official" ? { ...k, label: `Official ${identity.noun} projects` } : k));
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -87,6 +90,9 @@ export default function DirectoryFilters() {
 
   const kind = params.get("official") === "true" ? "official" : (params.get("type") ?? "");
   const recurring = params.get("active") !== "0";
+  // phones: the five selects fold behind one button, so results show on the first screen
+  const [open, setOpen] = useState(false);
+  const active = ["type", "official", "status", "body", "days", "sort"].filter((k) => params.get(k)).length + (recurring ? 0 : 1);
 
   return (
     <form
@@ -102,8 +108,18 @@ export default function DirectoryFilters() {
         defaultValue={params.get("q") ?? ""}
         placeholder="Filter by name…"
         aria-label="Filter by name"
-        className="min-w-[200px] flex-1 rounded-xl border border-hairline bg-white px-3.5 py-2 text-[13px] outline-none placeholder:text-muted-soft focus:border-forest focus:ring-2 focus:ring-forest/20"
+        className="min-w-[160px] flex-1 rounded-xl border border-hairline bg-white px-3.5 py-2 text-[13px] outline-none placeholder:text-muted-soft focus:border-forest focus:ring-2 focus:ring-forest/20"
       />
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls="directory-filters"
+        className="rounded-xl border border-hairline bg-white px-3.5 py-2 text-[13px] font-semibold text-ink sm:hidden"
+      >
+        Filters{active ? ` (${active})` : ""}
+      </button>
+      <div id="directory-filters" className={`${open ? "flex" : "hidden"} w-full flex-wrap items-center gap-2 sm:contents`}>
       <Select
         name="kind"
         label="Kind"
@@ -111,7 +127,7 @@ export default function DirectoryFilters() {
         onChange={(_, v) =>
           apply(v === "official" ? { official: "true", type: "" } : { official: "", type: v })
         }
-        options={KINDS}
+        options={kinds}
       />
       <Select
         name="status"
@@ -147,6 +163,7 @@ export default function DirectoryFilters() {
         </span>
         Recurring only
       </button>
+      </div>
       {/* hidden mirrors keep the other facets when the name filter submits */}
       {["type", "official", "view", "status", "body", "days", "sort", "active"].map((k) =>
         params.get(k) ? <input key={k} type="hidden" name={k} value={params.get(k)!} /> : null,

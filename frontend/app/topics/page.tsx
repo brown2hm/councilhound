@@ -12,16 +12,19 @@ import {
   type EntitySummary,
   type HotTopicsResponse,
   type MapLocation,
-  bodyLabel,
 } from "@/lib/api";
+import { bodyLabel, getJurisdiction, hotBodies } from "@/lib/jurisdiction";
 
 const NO_HOT: HotTopicsResponse = { meetings: [], topics: [], window_seconds: 0 };
 
-export const metadata = {
-  title: "Projects & topics",
-  description:
-    "Every project, ordinance, plan, and development the City of Fairfax council and planning commission have touched — official city records and meeting-derived topics in one directory, with status, activity, and a map.",
-};
+export async function generateMetadata() {
+  const j = await getJurisdiction();
+  return {
+    title: "Projects & topics",
+    description:
+      `Every project, ordinance, plan, and development ${j.identity.short_name}'s public bodies have touched — official ${j.identity.noun} records and meeting-derived topics in one directory, with status, activity, and a map.`,
+  };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -125,15 +128,15 @@ function HotSection({ hot, title, dot, barColor }: { hot: HotTopicsResponse; tit
 }
 
 async function HotList() {
-  // one body failing shouldn't blank the other's ranking
-  const [council, pc] = await Promise.all([
-    api.hotTopics("city_council").catch(() => NO_HOT),
-    api.hotTopics("planning_commission").catch(() => NO_HOT),
-  ]);
+  await getJurisdiction();
+  const bodies = hotBodies();
+  // one body failing shouldn't blank the others' rankings
+  const hots = await Promise.all(bodies.map((b) => api.hotTopics(b.key).catch(() => NO_HOT)));
   return (
     <div>
-      <HotSection hot={council} title="City Council" dot="bg-forest" barColor="bg-forest" />
-      <HotSection hot={pc} title="Planning Commission" dot="bg-ochre" barColor="bg-ochre" />
+      {bodies.map((b, i) => (
+        <HotSection key={b.key} hot={hots[i]} title={b.label} dot={bodyDot(b.key)} barColor={bodyDot(b.key)} />
+      ))}
     </div>
   );
 }
@@ -169,8 +172,8 @@ function OfficialCard({ e }: { e: EntitySummary }) {
         />
       ) : (
         <div className="flex aspect-[16/9] w-full flex-col justify-end rounded-md border border-hairline bg-soft bg-[repeating-linear-gradient(135deg,transparent_0_9px,theme(colors.hairline-soft)_9px_10px)] p-3">
-          <span className="text-[11px] font-semibold uppercase tracking-[1px] text-muted">{o.project_type ?? "City project"}</span>
-          <span className="text-[11px] text-muted-soft">No photo on the city&apos;s page</span>
+          <span className="text-[11px] font-semibold uppercase tracking-[1px] text-muted">{o.project_type ?? "Official project"}</span>
+          <span className="text-[11px] text-muted-soft">No photo on the official page</span>
         </div>
       )}
       <div className="min-h-[42px] font-display text-[18px] font-medium leading-[1.2] text-ink group-hover:underline group-hover:decoration-sage group-hover:underline-offset-4">
@@ -178,10 +181,13 @@ function OfficialCard({ e }: { e: EntitySummary }) {
       </div>
       <div className="-mt-1 text-[12px] text-muted">
         {o.project_type}
-        {o.official_status && (
+        {/* a decision the official page hasn't caught up with wins on a card */}
+        {(o.decided_status || o.official_status) && (
           <>
             {" · "}
-            <span className="font-semibold text-body">{o.official_status}</span>
+            <span className="font-semibold text-body">
+              {o.decided_status ? o.decided_status.charAt(0).toUpperCase() + o.decided_status.slice(1) : o.official_status}
+            </span>
           </>
         )}
         {o.address && (
@@ -284,12 +290,13 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
   const base: Query = { ...searchParams, view: isHot ? "hot" : searchParams.view };
   const fromMeetings = counts ? counts.records - counts.official : null;
 
+  const j = await getJurisdiction();
   const tableTitle = showcase
     ? "Plans, ordinances and places from meetings"
     : searchParams.type === "person"
       ? "People named in the record"
       : searchParams.official === "true"
-        ? "Official city projects"
+        ? `Official ${j.identity.noun} projects`
         : "Matching records";
 
   return (
@@ -314,9 +321,9 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
         </div>
       </div>
       <p className="mb-5 max-w-[860px] text-sm text-muted">
-        {counts ? `${counts.records.toLocaleString("en-US")} projects` : "Projects"}, plans, ordinances and places the
-        council and commission have touched, with status and history. People named in the record are listed
-        separately.
+        {counts ? `${counts.records.toLocaleString("en-US")} projects` : "Projects"}, plans, ordinances and places{" "}
+        {j.identity.short_name}&apos;s public bodies have touched, with status and history. People named in the record are
+        listed separately.
       </p>
 
       {!isHot && (
@@ -348,9 +355,9 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
             <section className="mb-11">
               <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3 border-b-2 border-ink pb-2">
                 <div>
-                  <h2 className="font-display text-[24px] font-medium tracking-[-0.2px]">Official city projects</h2>
+                  <h2 className="font-display text-[24px] font-medium tracking-[-0.2px]">Official {j.identity.noun} projects</h2>
                   <p className="text-[13px] text-muted">
-                    {counts ? `${counts.official} records` : "Records"} from the city&apos;s own project pages, with
+                    {counts ? `${counts.official} records` : "Records"} from the {j.identity.noun}&apos;s own project pages, with
                     their photos, addresses and staff status.
                   </p>
                 </div>
@@ -389,8 +396,12 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
                     <Th className="hidden px-3 md:table-cell">
                       Body{" "}
                       <span className="font-medium normal-case tracking-normal">
-                        (<span aria-hidden className="inline-block h-2 w-2 rounded-full bg-forest" /> council ·{" "}
-                        <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-ochre" /> commission)
+                        ({hotBodies().map((b, i) => (
+                          <span key={b.key}>
+                            {i > 0 && " · "}
+                            <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${bodyDot(b.key)}`} /> {b.short}
+                          </span>
+                        ))})
                       </span>
                     </Th>
                     <Th className="px-3 text-right">Updates</Th>
@@ -419,6 +430,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Query
               page={page}
               hasMore={hasMore}
               basePath="/topics"
+              labels={["Previous", "Next"]}
               params={{
                 type: searchParams.type,
                 official: searchParams.official,

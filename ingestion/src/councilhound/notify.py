@@ -7,15 +7,13 @@ tomorrow)."""
 import datetime
 import logging
 import math
-import os
 from collections import defaultdict
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from councilhound import digest
-from councilhound.config import GRANICUS_BASE_URL
+from councilhound.config import API_BASE_URL, GRANICUS_BASE_URL, JURISDICTION, LOCAL_TZ, SITE_BASE_URL  # noqa: F401
 from councilhound.digest import Line, plain_title, unlabel
 from councilhound.db.models import (
     AgendaItem, CityProject, Entity, EntityGeocode, EntityUpdate, Meeting, TopicSubscription,
@@ -27,15 +25,14 @@ from councilhound.people import vote_cast_by
 
 log = logging.getLogger(__name__)
 
-SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://councilhound.net")
-API_BASE_URL = os.environ.get("API_BASE_URL", "https://api.councilhound.net")
+_ID = JURISDICTION.identity
 
 BRIEFING_EVERY = datetime.timedelta(days=7)
-# The briefing goes out Friday at 5 pm City time, from whichever jobs run
+# The briefing goes out Friday at 5 pm local time, from whichever jobs run
 # (hourly catchup or the daily) first passes that moment. A send window
 # that is missed entirely (no run for a day) skips the week rather than
 # arriving on a random weekday.
-CITY_TZ = ZoneInfo("America/New_York")
+CITY_TZ = LOCAL_TZ  # the jurisdiction's zone
 BRIEFING_WEEKDAY, BRIEFING_HOUR = 4, 17  # Friday, 5 pm
 BRIEFING_WINDOW = datetime.timedelta(hours=24)
 # Follow emails only carry meetings from the past week: a follow that sat
@@ -61,7 +58,7 @@ def describe(session: Session, sub: TopicSubscription) -> tuple[str, str]:
         return (f"{BODY_LABELS.get(sub.body, sub.body)} meetings",
                 f"{SITE_BASE_URL}/meetings?body={sub.body}")
     if sub.kind == "area":
-        return (sub.label or "an area of the city",
+        return (sub.label or f"an area of the {_ID.noun}",
                 f"{SITE_BASE_URL}/nearby?lat={sub.lat}&lng={sub.lng}&r={sub.radius_m}")
     if sub.kind == "briefing":
         return "the weekly briefing", SITE_BASE_URL
@@ -204,7 +201,7 @@ def _area_section(session, sub, since) -> _Section | None:
 
 
 def briefing_due(now: datetime.datetime) -> datetime.datetime:
-    """The latest Friday-5-pm (City time) at or before `now`."""
+    """The latest Friday-5-pm (local time) at or before `now`."""
     local = now.astimezone(CITY_TZ)
     day = local.date() - datetime.timedelta(days=(local.weekday() - BRIEFING_WEEKDAY) % 7)
     due = datetime.datetime.combine(day, datetime.time(BRIEFING_HOUR), CITY_TZ)

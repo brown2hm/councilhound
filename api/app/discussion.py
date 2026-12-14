@@ -18,6 +18,8 @@ anchor of this meeting's own entry in the wiki's history page.
 import bisect
 import re
 
+from app import text as text_helpers
+
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
@@ -31,7 +33,6 @@ MAX_NAMED_PER_ITEM = 6
 MAX_NAMED_UNLINKED = 12
 MIN_PASSAGES_FOR_TOPIC = 3
 MAX_OPEN_QUESTIONS = 3
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z\d“(])")
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
@@ -41,10 +42,7 @@ def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def _lead(text: str | None, n: int = 2) -> str | None:
-    if not text:
-        return None
-    return " ".join(_SENTENCE_END.split(text.strip())[:n]) or None
+_lead = text_helpers.lead
 
 
 def _overview_lede(body: str) -> str | None:

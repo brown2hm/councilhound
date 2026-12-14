@@ -22,8 +22,15 @@ from sqlalchemy.orm import Session
 
 from councilhound.bodies import BODY_LABELS
 from councilhound.changes import recent_changes
+from councilhound.config import JURISDICTION, LOCAL_TZ
 from councilhound.db.models import AgendaItem, Entity, EntityUpdate, Meeting, UpcomingMeeting, Vote
 from councilhound.procedural import is_procedural_topic, says_no_action
+
+_ID = JURISDICTION.identity
+# "Fairfax" / "Fairfax County": the subject line's place
+_HERE = _ID.short_name.removeprefix("City of ").removeprefix("Town of ")
+_PLACE = f"{_ID.short_name}, {_ID.state_abbr}"                  # "City of Fairfax, VA"
+_SEAT = {"city": "City Hall", "town": "Town Hall"}.get(_ID.noun, "the Government Center")
 
 # frontend/lib/tokens.json
 C = {
@@ -256,8 +263,9 @@ def build_briefing(session: Session, since: datetime.date, now: datetime.datetim
         for u in session.scalars(
             select(UpcomingMeeting)
             .where(UpcomingMeeting.starts_at.isnot(None),
-                   UpcomingMeeting.starts_at >= now.replace(tzinfo=None),
-                   UpcomingMeeting.starts_at <= (now + datetime.timedelta(days=7)).replace(tzinfo=None))
+                   # starts_at is naive local time; compare in the jurisdiction's zone
+                   UpcomingMeeting.starts_at >= now.astimezone(LOCAL_TZ).replace(tzinfo=None),
+                   UpcomingMeeting.starts_at <= (now + datetime.timedelta(days=7)).astimezone(LOCAL_TZ).replace(tzinfo=None))
             .order_by(UpcomingMeeting.starts_at))
     ]
     return Briefing(since, now.date(), decisions[:MAX_DECISIONS], changes, discussed, coming[:MAX_COMING])
@@ -435,9 +443,9 @@ def subject_for(sections) -> str:
             d = b.decisions[0]
             lead = f"{d.headline} {_badge(d)[0].lower()}"
             more = len(b.decisions) - 1
-            subj = f"Fairfax this week: {clip(lead, 70)}" + (f", plus {more} more decision{'s' if more > 1 else ''}" if more else "")
+            subj = f"{_HERE} this week: {clip(lead, 70)}" + (f", plus {more} more decision{'s' if more > 1 else ''}" if more else "")
         else:
-            subj = "Fairfax this week: what the council discussed"
+            subj = f"{_HERE} this week: what the {_ID.activity_noun} discussed"
         if others:
             subj += f" (and news on {len(others)} thing{'s' if len(others) > 1 else ''} you follow)"
         return subj
@@ -457,16 +465,16 @@ def render(sections, site: str, api: str) -> tuple[str, str, str]:
     if briefing:
         b = briefing.briefing
         kicker = f"The Briefing · {short_day(b.since)} – {short_day(b.until)}"
-        heading = "This week at City Hall"
+        heading = f"This week at {_SEAT}"
     else:
         kicker, heading = "CouncilHound", "News on what you follow"
 
     html_parts = [
         f'<div style="font:600 12px/1.4 {SANS};letter-spacing:1.2px;text-transform:uppercase;color:{C["hound"]}">{esc(kicker)}</div>',
         f'<div style="margin-top:6px;font:500 28px/1.15 {SERIF};color:{C["ink"]}">{esc(heading)}</div>',
-        f'<div style="margin-top:6px;font:14px/1.5 {SANS};color:{C["muted"]}">City of Fairfax, VA</div>',
+        f'<div style="margin-top:6px;font:14px/1.5 {SANS};color:{C["muted"]}">{esc(_PLACE)}</div>',
     ]
-    text = [kicker.upper(), heading, "City of Fairfax, VA"]
+    text = [kicker.upper(), heading, _PLACE]
     if briefing:
         html_parts.append(_briefing_html(briefing.briefing))
         text += _briefing_text(briefing.briefing)
@@ -494,11 +502,11 @@ def render(sections, site: str, api: str) -> tuple[str, str, str]:
     html_parts.append(chase)
     footer = (f'<div style="padding-top:14px;border-top:1px solid {C["hairline"]};'
               f'font:12px/1.6 {SANS};color:{C["muted"]}">'
-              f'Summaries are written by AI from public City of Fairfax records. Check the linked '
+              f'Summaries are written by AI from public {_ID.short_name} records. Check the linked '
               f'sources before relying on them.<br>{unfollows}<br>'
-              f'{_a(site, "councilhound.net")}</div>')
+              f'{_a(site, site.split("://", 1)[-1])}</div>')
     html_parts.append(footer)
-    text += ["", "--", "Summaries are written by AI from public City of Fairfax records. "
+    text += ["", "--", f"Summaries are written by AI from public {_ID.short_name} records. "
              "Check the linked sources before relying on them."]
     text += [f"Unfollow {s.title}: {api}/subscriptions/unsubscribe?token={s.sub.token}" for s in sections]
 

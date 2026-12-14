@@ -15,11 +15,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from councilhound.config import JURISDICTION
 from councilhound.db.models import CityProject, Entity, ProjectEvaluation, WikiPage
 
 from app.db import db_session
-from app.decisions import council_decision
-from app.project_feed import recent_changes
+from app.decisions import (
+    companion_record_ids, companions, companions_by_lead, council_decision, lead_record_slug,
+    project_for_record,
+)
+from app.project_feed import project_kind, recent_changes
 from app.wiki import entity_has_wiki, wiki_payload
 
 router = APIRouter()
@@ -35,13 +39,14 @@ RETIRED_METRICS = {
     "Net annual fiscal impact (range across both cost methods)",
 }
 
-# words too generic to distinguish one project name from another
+# words too generic to distinguish one project name from another; the
+# jurisdiction adds its own name tokens (projects.generic_name_tokens)
 _GENERIC_TOKENS = {
     "project", "projects", "improvement", "improvements", "development",
     "redevelopment", "application", "proposal", "amendment", "meeting",
-    "phase", "i", "ii", "the", "of", "and", "at", "to", "city", "fairfax",
-    "aka", "va", "llc", "lp",
-}
+    "phase", "i", "ii", "the", "of", "and", "at", "to",
+    "aka", "llc", "lp",
+} | {t.lower() for t in JURISDICTION.projects.generic_name_tokens}
 
 # built-environment vocabulary: private development + physical city works
 _DEVELOPMENT_PATTERNS = re.compile(
@@ -101,10 +106,16 @@ _CORRIDOR_HINTS = (
 )
 
 
+# impact analysis is a per-jurisdiction feature (the County has none yet):
+# when off, no project has an evaluation and no gap needs an explanation
+_IMPACT = JURISDICTION.features.impact
+
+
 def _no_analysis_reason(row: CityProject, eval_status: str | None) -> str | None:
     """Why this official project has no published impact analysis — turns a
-    silent gap into a legible editorial state. None when one is published."""
-    if eval_status == "synthesized":
+    silent gap into a legible editorial state. None when one is published
+    (or when the jurisdiction has no impact analysis at all)."""
+    if not _IMPACT or eval_status == "synthesized":
         return None
     if eval_status is not None:
         return "analysis in preparation"
@@ -173,12 +184,17 @@ def list_development_projects(
         select(WikiPage.entity_id, func.max(WikiPage.pushed_at))
         .where(WikiPage.kind == "concept")
         .group_by(WikiPage.entity_id)).all())
+    # a companion case lists under its lead (one development, one entry)
+    hidden = companion_record_ids(session)
+    by_lead = companions_by_lead(session)
     items = [
-        _serialize(row, entity, eval_status == "synthesized",
-                   no_analysis_reason=_no_analysis_reason(row, eval_status),
-                   has_wiki=row.entity_id in wiki_by_entity,
-                   wiki_pushed_at=wiki_by_entity.get(row.entity_id))
+        {**_serialize(row, entity, _IMPACT and eval_status == "synthesized",
+                      no_analysis_reason=_no_analysis_reason(row, eval_status),
+                      has_wiki=row.entity_id in wiki_by_entity,
+                      wiki_pushed_at=wiki_by_entity.get(row.entity_id)),
+         "companions": by_lead.get(row.id, [])}
         for row, entity, eval_status in session.execute(query).all()
+        if row.id not in hidden
     ]
 
     # project entities surfaced from MEETING context (agendas/minutes/
@@ -242,6 +258,72 @@ def development_changes(
     return recent_changes(session, days=days, kind=kind)
 
 
+# which point layer carries a project's dollars, and under which property:
+# a development's captured resident spending, or the new spending a trail or
+# bike corridor brings to businesses along it. All are dollars a year at a
+# business, so they share one scale and can be added across projects.
+_HEAT_LAYERS = (
+    ("capture_points", "capture_usd", "development"),
+    ("trail_capture_points", "trail_usd", "trail"),
+    ("bike_capture_points", "bike_new_usd", "bike"),
+)
+
+
+@router.get("/impact-heat")
+def impact_heat(session: Session = Depends(db_session)):
+    """Every published impact analysis's spending points in one compact
+    payload, for the map home page's heat layer. Projects share most of
+    their businesses, so coordinates are stored once in `points` and each
+    project lists [point index, dollars a year] pairs. One scale for every
+    project is the point: the page can show any one of them, or the sum of
+    a chosen set, against the same legend."""
+    if not _IMPACT:
+        return {"points": [], "projects": []}
+    rows = session.execute(
+        select(CityProject, ProjectEvaluation)
+        .join(ProjectEvaluation, ProjectEvaluation.city_project_id == CityProject.id)
+        .where(ProjectEvaluation.status == "synthesized",
+               ProjectEvaluation.report_markdown.is_not(None))
+        .order_by(CityProject.name)
+    ).all()
+    index: dict[tuple[float, float], int] = {}
+    points: list[list[float]] = []
+    projects = []
+    for project, evaluation in rows:
+        if not evaluation.report_markdown:
+            continue
+        layers = evaluation.map_layers or {}
+        totals: dict[int, int] = {}
+        kind = None
+        for layer, prop, layer_kind in _HEAT_LAYERS:
+            for feature in (layers.get(layer) or {}).get("features") or []:
+                geometry = feature.get("geometry") or {}
+                usd = (feature.get("properties") or {}).get(prop)
+                coords = geometry.get("coordinates")
+                if geometry.get("type") != "Point" or not coords or not usd or usd <= 0:
+                    continue
+                key = (round(float(coords[0]), 6), round(float(coords[1]), 6))
+                at = index.get(key)
+                if at is None:
+                    at = index[key] = len(points)
+                    points.append([key[0], key[1]])
+                totals[at] = totals.get(at, 0) + round(usd)
+                kind = kind or layer_kind
+        if not totals:
+            continue
+        projects.append({
+            "slug": project.external_slug,
+            "name": project.name,
+            "official_status": project.official_status,
+            "kind": kind,
+            "lat": float(project.lat) if project.lat is not None else None,
+            "lng": float(project.lng) if project.lng is not None else None,
+            "total_usd": sum(totals.values()),
+            "values": sorted(totals.items()),
+        })
+    return {"points": points, "projects": projects}
+
+
 @router.get("/{slug}/wiki")
 def get_wiki(slug: str, session: Session = Depends(db_session)):
     """The project's OKF wiki (mirrored from the knowledge bundle)."""
@@ -259,6 +341,8 @@ def get_wiki(slug: str, session: Session = Depends(db_session)):
 
 @router.get("/{slug}/evaluation")
 def get_evaluation(slug: str, session: Session = Depends(db_session)):
+    if not _IMPACT:
+        raise HTTPException(status_code=404, detail="impact analysis is not available for this jurisdiction")
     result = session.execute(
         select(CityProject, ProjectEvaluation)
         .join(ProjectEvaluation, ProjectEvaluation.city_project_id == CityProject.id)
@@ -316,6 +400,8 @@ def get_project(slug: str, session: Session = Depends(db_session)):
         select(CityProject).where(CityProject.external_slug == slug))
     if row is None:
         raise HTTPException(status_code=404, detail="unknown project")
+    # a companion case's page is its lead's (the frontend redirects)
+    lead_slug = lead_record_slug(session, row.id)
     entity = session.get(Entity, row.entity_id) if row.entity_id else None
     eval_row = session.execute(
         select(ProjectEvaluation.status,
@@ -334,9 +420,12 @@ def get_project(slug: str, session: Session = Depends(db_session)):
         "entity_slug": entity.canonical_slug if entity else None,
         "entity_status": entity.current_status if entity else None,
         "project_type": row.project_type,
+        # "city" (a government project) or "private": the pin shape and
+        # colour the maps draw, by the same rule as the home page feed
+        "kind": project_kind(row),
         "division": row.division,
         "official_status": row.official_status,
-        "council_decision": council_decision(session, row.entity_id, row.official_status),
+        "council_decision": council_decision(session, row.id),
         "description": row.description,
         "requests": row.requests,
         "address": row.address,
@@ -354,6 +443,8 @@ def get_project(slug: str, session: Session = Depends(db_session)):
         "has_wiki": entity_has_wiki(session, row.entity_id),
         "wiki_pushed_at": wiki_pushed_at.isoformat() if wiki_pushed_at else None,
         "evaluation_status": eval_status,
-        "has_evaluation": eval_status == "synthesized" and bool(has_report),
+        "has_evaluation": _IMPACT and eval_status == "synthesized" and bool(has_report),
         "no_analysis_reason": _no_analysis_reason(row, eval_status),
+        "lead_slug": lead_slug,
+        "companions": companions(session, project_for_record(session, row.id)) if lead_slug is None else [],
     }

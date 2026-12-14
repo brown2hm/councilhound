@@ -209,6 +209,14 @@ class CityProject(Base):
     planner_email = Column(Text)
     detail_url = Column(Text, nullable=False)
     image_url = Column(Text)
+    # a case layer names projects by case number ("SE-2026-PR-00039"), which
+    # topic links need; short_title is the plain-English name the map feed
+    # shows over it, written by councilhound.case_titles
+    short_title = Column(Text)
+    short_title_key = Column(String)
+    # a line project's route, [[lng, lat], ...] (the County's road and trail
+    # projects), drawn on the map home page
+    path = Column(JSON)
     documents = Column(JSON, default=list)
     official_timeline = Column(JSON, default=list)
     lat = Column(Numeric)
@@ -435,6 +443,134 @@ class Vote(Base):
     description = Column(Text)
     motion_result = Column(String)  # 'passed','failed','deferred'
     vote_breakdown = Column(JSON)  # {member: 'yes'|'no'|'abstain'|'absent'}
+    # NULL: the official record; 'recording': estimated from the transcript
+    # (councilhound.extraction.recording_votes) until the record is posted
+    source = Column(String)
+    start_seconds = Column(Numeric)
+    evidence = Column(Text)
+    # what the motion does, independent of whether it carried:
+    # approve|deny|defer|amend|procedural|other (councilhound.item_decisions).
+    # A carried motion to deny is a denial; read decisions from
+    # item_decisions, never from motion_result alone.
+    motion_direction = Column(String)
+
+
+# --- shared record model (design: Shared fixes behind the resident test
+# findings, 2026-12-12). Four derived tables every page, email and Ask tool
+# reads instead of re-deriving from strings. All four are rebuilt by
+# councilhound.shared_model.sync (nightly, and `cli shared-model`); none is
+# hand-edited, so a rebuild is always safe.
+
+class Membership(Base):
+    """One person's seat on one body in one role, with the span the record
+    shows them holding it. Built from the roster each agenda header names
+    (first and last agenda that lists them) and the config-pinned roster and
+    term schedule (bodies[].roster.static / terms.members), so members the
+    record never addresses by title (the County PC's two Thomases) are
+    still members. Vote casts resolve against the memberships in force on
+    the meeting date."""
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("person_entity_id", "body", "role"),)
+
+    id = Column(Integer, primary_key=True)
+    person_entity_id = Column(Integer, ForeignKey("entities.id", ondelete="CASCADE"),
+                              nullable=False, index=True)
+    body = Column(String, nullable=False)  # a councilhound.bodies key
+    role = Column(String, nullable=False)  # a bodies[].roster.roles key: 'mayor', 'supervisor', ...
+    district = Column(String)  # 'Sully'; NULL for at-large or undistricted seats
+    first_seen = Column(Date)  # first meeting date the record lists them (or config start)
+    last_seen = Column(Date)   # last meeting date the record lists them
+    term_ends = Column(Date)   # from bodies[].terms when pinned
+    current = Column(Boolean, nullable=False, default=False)  # on the body's latest roster
+    source = Column(String, nullable=False)  # 'agenda' | 'config' | 'agenda+config'
+
+
+class VoteCast(Base):
+    """One member's cast on one vote, keyed to the person, not to the
+    string the source wrote. raw_name keeps that string. person_entity_id
+    is NULL when the name matches no member, or matches two (a surname two
+    members share); `match` says which, so those land on a review list
+    instead of being counted for the wrong person or silently dropped."""
+    __tablename__ = "vote_casts"
+    __table_args__ = (UniqueConstraint("vote_id", "raw_name"),)
+
+    id = Column(Integer, primary_key=True)
+    vote_id = Column(Integer, ForeignKey("votes.id", ondelete="CASCADE"), nullable=False,
+                     index=True)
+    person_entity_id = Column(Integer, ForeignKey("entities.id", ondelete="SET NULL"),
+                              index=True)
+    raw_name = Column(Text, nullable=False)
+    cast = Column(String, nullable=False)  # yes|no|abstain|absent|recused|other
+    match = Column(String, nullable=False)  # full|surname|alias|ambiguous|unmatched
+
+
+class ItemDecision(Base):
+    """What one agenda item decided: one row per item, read by every page
+    instead of the first vote's motion_result. outcome is the body's
+    action (a carried motion to deny -> 'denied'); deciding_vote_id is the
+    motion that decided it (the last carried main motion, not a failed
+    amendment); kind sorts substantive items above ceremony."""
+    __tablename__ = "item_decisions"
+
+    id = Column(Integer, primary_key=True)
+    agenda_item_id = Column(Integer, ForeignKey("agenda_items.id", ondelete="CASCADE"),
+                            nullable=False, unique=True)
+    meeting_id = Column(Integer, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False,
+                        index=True)
+    # approved|denied|deferred|failed|withdrawn|heard|none
+    outcome = Column(String, nullable=False)
+    deciding_vote_id = Column(Integer, ForeignKey("votes.id", ondelete="SET NULL"))
+    direction = Column(String)  # the deciding motion's direction
+    # land_use|budget|ordinance|contract|appointment|ceremonial|procedural|other
+    kind = Column(String, nullable=False)
+    # 'official' (minutes/summary vote), 'recording' (estimated vote),
+    # 'agenda' (annotated agenda outcome text, no vote), 'none'
+    source = Column(String, nullable=False)
+    motions = Column(Integer, nullable=False, default=0)
+    meeting_date = Column(Date, nullable=False)  # the as-of date of the decision
+    rule = Column(Text)  # one line on how the outcome was read, for review
+
+
+class Project(Base):
+    """One development project, whatever the record calls it: the official
+    case or project records (a rezoning and its companion PCA/CDPA/FDP are
+    one project), the topic entities, the address and the applicant all
+    link here. status is the newest dated status from either source, with
+    both kept so a page can show them side by side when they disagree."""
+    __tablename__ = "projects"
+
+    id = Column(Integer, primary_key=True)
+    slug = Column(String, unique=True, nullable=False)  # the lead record's external_slug
+    name = Column(Text, nullable=False)
+    lead_city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="SET NULL"),
+                                  unique=True)
+    # status as the site states it, and where it came from
+    status = Column(String)
+    status_source = Column(String)  # 'official' | 'decision'
+    status_date = Column(Date)
+    official_status = Column(String)  # the lead record's own status, verbatim
+    official_status_date = Column(Date)  # when the record's status last changed, if known
+    decision_outcome = Column(String)  # the latest item_decisions.outcome on a linked item
+    decision_date = Column(Date)
+    decision_item_id = Column(Integer, ForeignKey("agenda_items.id", ondelete="SET NULL"))
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ProjectLink(Base):
+    """What belongs to a project. A case or project record belongs to one
+    project (city_project_id unique); an entity may sit under several (one
+    applicant, two projects). role: lead|companion for official records,
+    case|topic|address|applicant for entities."""
+    __tablename__ = "project_links"
+    __table_args__ = (UniqueConstraint("project_id", "entity_id", "city_project_id"),)
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False,
+                        index=True)
+    city_project_id = Column(Integer, ForeignKey("city_projects.id", ondelete="CASCADE"),
+                             unique=True)
+    entity_id = Column(Integer, ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    role = Column(String, nullable=False)
 
 
 class Extraction(Base):
@@ -462,3 +598,79 @@ class IngestRun(Base):
     meetings_processed = Column(Integer, default=0)
     bytes_downloaded = Column(BigInteger, default=0)
     errors = Column(JSON, default=list)
+
+
+# ---------------------------------------------------------------- accounts
+#
+# Accounts exist so Ask can give signed-in people more questions a day and,
+# later, so the home page can follow a person's neighborhood and interests.
+# Sign-in is passwordless (an emailed link, or Google). We keep as little as
+# we can: the email, and where a person sets one, a neighborhood rounded to
+# about a kilometre plus the district it falls in. Never a street address.
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(Text, nullable=False, unique=True)       # lowercased
+    google_sub = Column(String, unique=True)                # Google's stable account id
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_login_at = Column(DateTime(timezone=True))
+    # the neighborhood: a point rounded to 2 decimals (~1 km) and the
+    # person's own name for it, plus the district it falls in where the
+    # jurisdiction has districts
+    area_lat = Column(Numeric)
+    area_lng = Column(Numeric)
+    area_label = Column(Text)
+    district = Column(String)
+    # topic types and themes the person cares about (free strings, e.g.
+    # "housing", "transportation"); followed records stay in
+    # topic_subscriptions, matched by email
+    interests = Column(JSON, nullable=False, default=list)
+
+
+class UserSession(Base):
+    """A signed-in browser. The cookie holds a random token; only its
+    SHA-256 is stored, so a database leak can't be replayed as a login."""
+    __tablename__ = "user_sessions"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    last_seen_at = Column(DateTime(timezone=True))
+
+
+class LoginToken(Base):
+    """An emailed sign-in link: single use, short-lived, hashed like sessions."""
+    __tablename__ = "login_tokens"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(Text, nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True)
+    next_path = Column(Text)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True))
+
+
+class AskUsage(Base):
+    """One row per Ask question: the durable counter behind the daily caps
+    (it survives deploys and restarts, unlike the in-memory burst window)
+    and the record of what each answer cost. Anonymous visitors are a
+    salted hash of their IP, never the address itself."""
+    __tablename__ = "ask_usage"
+
+    id = Column(Integer, primary_key=True)
+    asked_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    visitor = Column(String, nullable=False, index=True)
+    status = Column(String, nullable=False, default="started")  # started | answered | failed
+    input_tokens = Column(Integer, nullable=False, default=0)
+    output_tokens = Column(Integer, nullable=False, default=0)
+    cache_read_tokens = Column(Integer, nullable=False, default=0)
+    cache_write_tokens = Column(Integer, nullable=False, default=0)
+    web_searches = Column(Integer, nullable=False, default=0)
+    cost_usd = Column(Numeric(10, 5), nullable=False, default=0)

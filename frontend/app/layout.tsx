@@ -8,8 +8,11 @@ import "./globals.css";
 import Analytics from "@/components/Analytics";
 import HeaderFrame from "@/components/HeaderFrame";
 import NavLinks from "@/components/NavLinks";
+import JurisdictionProvider from "@/components/JurisdictionProvider";
+import JurisdictionSwitcher from "@/components/JurisdictionSwitcher";
 import RecordFreshness from "@/components/RecordFreshness";
 import { PUBLIC_API_URL } from "@/lib/api";
+import { getJurisdiction } from "@/lib/jurisdiction";
 
 const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700"] });
 // the briefing's display face: headlines and section heads read as a paper, not a dashboard
@@ -21,31 +24,35 @@ const newsreader = Newsreader({
   adjustFontFallback: false,
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL("https://councilhound.net"),
-  title: {
-    default: "CouncilHound — City of Fairfax",
-    template: "%s — CouncilHound",
-  },
-  description:
-    "CouncilHound sniffs through City of Fairfax council and planning commission records so you can track projects, votes, and decisions over time.",
-  openGraph: {
-    siteName: "CouncilHound",
-    type: "website",
-    images: ["/brand/hound.png"],
-  },
-  alternates: {
-    types: {
-      "application/atom+xml": `${PUBLIC_API_URL}/entities/changes.atom`,
-      "text/calendar": `${PUBLIC_API_URL}/meetings/upcoming.ics`,
+export async function generateMetadata(): Promise<Metadata> {
+  const j = await getJurisdiction();
+  return {
+    metadataBase: new URL(j.site.site_base_url),
+    title: {
+      default: `CouncilHound — ${j.identity.short_name}`,
+      template: "%s — CouncilHound",
     },
-  },
-};
+    description: `CouncilHound sniffs through ${j.identity.short_name} public meeting records so you can track projects, votes, and decisions over time.`,
+    openGraph: {
+      siteName: "CouncilHound",
+      type: "website",
+      images: ["/brand/hound.png"],
+    },
+    alternates: {
+      types: {
+        "application/atom+xml": `${PUBLIC_API_URL}/entities/changes.atom`,
+        "text/calendar": `${PUBLIC_API_URL}/meetings/upcoming.ics`,
+      },
+    },
+  };
+}
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const j = await getJurisdiction();
   return (
     <html lang="en" className="scroll-smooth">
       <body className={`${inter.className} ${newsreader.variable} flex min-h-screen flex-col bg-canvas text-ink antialiased`}>
+        <JurisdictionProvider value={j}>
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-ink focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white"
@@ -54,10 +61,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <header className="sticky top-0 z-10 border-b border-hairline-soft bg-canvas">
           <HeaderFrame>
-            <Link href="/" className="flex shrink-0 items-center gap-2.5">
-              <Image src="/brand/hound.png" alt="" width={41} height={36} className="h-9 w-auto" priority />
-              <span className="text-lg font-semibold tracking-[-0.4px]">CouncilHound</span>
-            </Link>
+            <div className="flex min-w-0 items-center gap-3">
+              <Link href="/" className="flex shrink-0 items-center gap-2.5">
+                <Image src="/brand/hound.png" alt="" width={41} height={36} className="h-9 w-auto" priority />
+                <span className="hidden text-lg font-semibold tracking-[-0.4px] min-[400px]:inline">CouncilHound</span>
+              </Link>
+              <JurisdictionSwitcher />
+            </div>
             <NavLinks />
           </HeaderFrame>
         </header>
@@ -75,7 +85,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             />
             <div className="max-w-[520px] space-y-2 text-center">
               <p className="text-[13px] text-body">
-                CouncilHound fetches from public City of Fairfax, VA meeting records on Granicus.
+                CouncilHound fetches from public {j.identity.short_name}, {j.identity.state_abbr} meeting records on Granicus.
                 Summaries are machine-generated — always verify against the linked source documents.
               </p>
               <Suspense fallback={null}>
@@ -84,6 +94,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <p className="text-[12px] text-muted">
                 <Link href="/glossary" className="font-semibold underline underline-offset-2 hover:text-ink">
                   Glossary
+                </Link>
+                {" · "}
+                <Link href="/privacy" className="font-semibold underline underline-offset-2 hover:text-ink">
+                  Privacy
                 </Link>
                 {" · "}
                 <a
@@ -121,6 +135,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         </footer>
         <Analytics />
+        </JurisdictionProvider>
       </body>
     </html>
   );

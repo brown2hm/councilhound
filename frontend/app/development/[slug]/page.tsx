@@ -3,8 +3,9 @@ import HashScroll from "@/components/HashScroll";
 import Markdown from "@/components/Markdown";
 import WikiTrustBadges from "@/components/WikiTrust";
 import { formatDate, type CityProjectOfficial, type ImpactMetric, type ProjectWiki } from "@/lib/api";
+import { jurisdiction, getJurisdiction, publisherName } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
-import { metricsByKey, newestFirst, resolveBody, stripSection, WIKI_PAGE_LABELS } from "@/lib/wiki";
+import { foldHistory, metricsByKey, newestFirst, resolveBody, stripSection, WIKI_PAGE_LABELS } from "@/lib/wiki";
 import { getEvaluation, getProject, getWiki } from "./project";
 
 export const dynamic = "force-dynamic";
@@ -34,13 +35,16 @@ export async function generateMetadata({ params }: { params: { slug: string } })
 /** The city's own record, kept apart from the AI-curated wiki so a reader
  * can tell what the city published from what CouncilHound synthesized. */
 function CityRecord({ project }: { project: CityProjectOfficial }) {
+  const id = jurisdiction()?.identity;
+  const noun = id?.noun ?? "city";
+  const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
   const rows: [string, React.ReactNode][] = [];
-  if (project.official_status) rows.push(["City status", project.official_status]);
+  if (project.official_status) rows.push([`${Noun} status`, project.official_status]);
   if (project.address) rows.push(["Location", project.address]);
   if (project.applicant) rows.push(["Applicant", project.applicant]);
   if (project.planner_name)
     rows.push([
-      "City planner",
+      `${Noun} planner`,
       project.planner_email ? (
         <a href={`mailto:${project.planner_email}`} className="underline underline-offset-2 hover:text-ink">
           {project.planner_name}
@@ -59,7 +63,7 @@ function CityRecord({ project }: { project: CityProjectOfficial }) {
   return (
     <aside className="text-[13px] lg:sticky lg:top-24">
       <h2 className="border-b-2 border-ink pb-1.5 text-[11px] font-semibold uppercase tracking-[1.5px] text-muted">
-        From the city&apos;s record
+        From the {noun}&apos;s record
       </h2>
       <dl className="divide-y divide-hairline">
         {rows.map(([k, v]) => (
@@ -70,10 +74,10 @@ function CityRecord({ project }: { project: CityProjectOfficial }) {
         ))}
       </dl>
       <p className="border-t border-hairline pt-2.5 text-[12px] leading-snug text-muted">
-        Published by the City of Fairfax
+        Published by {publisherName(id?.short_name ?? "City of Fairfax")}
         {project.synced_at && <>, read {formatDate(project.synced_at.slice(0, 10))}</>}.{" "}
         <a href={project.detail_url} target="_blank" className="font-semibold underline underline-offset-2 hover:text-ink">
-          Open the city page ↗
+          Open the {noun} page ↗
         </a>
       </p>
     </aside>
@@ -85,7 +89,7 @@ export default async function DevelopmentWikiPage({
 }: {
   params: { slug: string };
 }) {
-  const project = await requireRecord(getProject(params.slug));
+  const [project, j] = await Promise.all([requireRecord(getProject(params.slug)), getJurisdiction()]);
 
   // the wiki carries the narrative; the evaluation is fetched only so
   // {{metric:...}} markers resolve to live figures
@@ -111,8 +115,8 @@ export default async function DevelopmentWikiPage({
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_260px]">
       <div className="max-w-[720px]">
         <p className="mb-6 border-l-2 border-ochre pl-4 text-[14px] leading-[1.55] text-muted">
-          No wiki yet for this project — it gets one once council meetings pick
-          it up. Until then, this is the city&apos;s own description.
+          No wiki yet for this project — it gets one once {j.identity.activity_noun} meetings pick
+          it up. Until then, this is the {j.identity.noun}&apos;s own description.
         </p>
         {project.description && (
           <p className="mb-4 text-[15px] leading-[1.65] text-body">{project.description}</p>
@@ -138,7 +142,8 @@ export default async function DevelopmentWikiPage({
         {wiki.pushed_at && ` Last synced ${formatDate(wiki.pushed_at.slice(0, 10))}.`}
       </p>
 
-      <nav aria-label="On this page" className="mb-8 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-semibold">
+      {/* stays under the header, so a long record can be crossed in one click */}
+      <nav aria-label="On this page" className="sticky top-16 z-[5] -mx-1 mb-8 flex flex-wrap gap-x-4 gap-y-1 border-b border-hairline-soft bg-canvas/95 px-1 py-2.5 text-[13px] font-semibold backdrop-blur-sm">
         {pages.map((p) => (
           <a
             key={p.page}
@@ -150,43 +155,48 @@ export default async function DevelopmentWikiPage({
         ))}
       </nav>
 
-      {pages.map((p) => (
-        <section
-          key={p.page}
-          id={p.page}
-          className="mb-10 scroll-mt-24 border-t-2 border-ink pt-3"
-        >
-          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-[24px] font-medium tracking-[-0.2px]">
-              {WIKI_PAGE_LABELS[p.page] ?? p.title}
-            </h2>
-            {p.timestamp && (
-              <span className="text-[12px] text-muted">
-                through {formatDate(String(p.timestamp).slice(0, 10))}
-              </span>
-            )}
-          </div>
-          <div className="mb-3">
-            <WikiTrustBadges trust={p.trust} />
-          </div>
-          <div className="text-[15px] leading-[1.65] text-body">
-            <Markdown>
-              {resolveBody(
-                p.page === "overview"
-                  ? stripSection(p.body, "In this wiki")
-                  : p.page === "history"
-                    ? newestFirst(p.body)
-                    : p.body,
-                metrics,
-                wiki.entity_slug,
-                params.slug,
-                "",
-                pageHrefs,
+      {pages.map((p) => {
+        const resolve = (body: string) => resolveBody(body, metrics, wiki.entity_slug, params.slug, "", pageHrefs);
+        // a long history opens on the latest meetings; the rest folds away
+        const history = p.page === "history" ? foldHistory(newestFirst(p.body)) : null;
+        return (
+          <section key={p.page} id={p.page} className="mb-10 scroll-mt-32 border-t-2 border-ink pt-3">
+            <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-display text-[24px] font-medium tracking-[-0.2px]">
+                {WIKI_PAGE_LABELS[p.page] ?? p.title}
+              </h2>
+              {p.timestamp && (
+                <span className="text-[12px] text-muted">
+                  through {formatDate(String(p.timestamp).slice(0, 10))}
+                </span>
               )}
-            </Markdown>
-          </div>
-        </section>
-      ))}
+            </div>
+            <div className="mb-3">
+              <WikiTrustBadges trust={p.trust} />
+            </div>
+            <div className="text-[15px] leading-[1.65] text-body">
+              <Markdown>
+                {resolve(history ? history.head : p.page === "overview" ? stripSection(p.body, "In this wiki") : p.body)}
+              </Markdown>
+              {history && history.count > 0 && (
+                <details className="group mt-5 border-t border-hairline pt-3">
+                  <summary className="flex min-h-[40px] cursor-pointer list-none items-center gap-2 text-[14px] font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                    <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">›</span>
+                    <span className="group-open:hidden">
+                      Show {history.count} earlier meeting{history.count === 1 ? "" : "s"}
+                      {history.since && `, back to ${history.since}`}
+                    </span>
+                    <span className="hidden group-open:inline">Earlier meetings</span>
+                  </summary>
+                  <div className="mt-3">
+                    <Markdown>{resolve(history.rest)}</Markdown>
+                  </div>
+                </details>
+              )}
+            </div>
+          </section>
+        );
+      })}
 
       {project.has_evaluation && (
         <p className="mb-8">

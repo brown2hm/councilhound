@@ -3,7 +3,8 @@ import { cache } from "react";
 import BodyTag from "@/components/BodyTag";
 import FollowButton from "@/components/FollowButton";
 import StatusBadge from "@/components/StatusBadge";
-import { api, bodyLabel, formatDate } from "@/lib/api";
+import { api, formatDate } from "@/lib/api";
+import { bodyLabel, getJurisdiction, jurisdiction } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,7 @@ export default async function UpcomingMeetingPage({
 }: {
   params: { eventId: string };
 }) {
+  await getJurisdiction();
   const event = await requireRecord(getUpcoming(params.eventId));
 
   return (
@@ -40,7 +42,7 @@ export default async function UpcomingMeetingPage({
         {event.body && <BodyTag body={event.body} />}
         <span>· Pre-meeting brief</span>
       </div>
-      <h1 className="mb-1 text-[28px] font-medium tracking-[-0.5px]">{event.title}</h1>
+      <h1 className="font-display mb-1 text-[28px] font-medium tracking-[-0.4px]">{event.title}</h1>
       <p className="mb-5 text-sm text-muted">
         {event.in_progress ? (
           <span className="font-semibold text-tint-rust-text">● Happening now</span>
@@ -70,10 +72,13 @@ export default async function UpcomingMeetingPage({
 
       {event.topics.length > 0 ? (
         <>
-          <h2 className="mb-1 text-lg font-semibold">Tracked topics on this agenda</h2>
+          <h2 className="mb-1 text-lg font-semibold">
+            {event.has_agenda_text ? "Tracked topics on this agenda" : "Already scheduled for this meeting"}
+          </h2>
           <p className="mb-4 text-[13px] text-muted">
-            Matched from the posted agenda — each with its history in the meeting record,
-            so you can see where a matter stands before it&apos;s discussed.
+            {event.has_agenda_text
+              ? "Matched from the posted agenda — each with its history in the meeting record, so you can see where a matter stands before it’s discussed."
+              : "The agenda isn’t posted yet, but an earlier meeting deferred these matters to this one. Each comes with its history in the meeting record."}
           </p>
           <ul className="space-y-3">
             {event.topics.map((t) => (
@@ -91,6 +96,14 @@ export default async function UpcomingMeetingPage({
                     {t.last_seen && ` · last ${formatDate(t.last_seen)}`}
                   </span>
                 </div>
+                {t.deferred_from && (
+                  <p className="mb-1.5 text-[13px] font-semibold text-tint-ochre-text">
+                    Deferred to this meeting on{" "}
+                    <Link href={`/meetings/${t.deferred_from.meeting_id}`} className="underline underline-offset-2 hover:text-ink">
+                      {formatDate(t.deferred_from.date)}
+                    </Link>
+                  </p>
+                )}
                 {t.agenda_context && (
                   <p className="mb-1.5 border-l-2 border-hairline pl-3 text-[13px] italic text-muted">
                     “{t.agenda_context}”
@@ -123,7 +136,7 @@ export default async function UpcomingMeetingPage({
         <p className="rounded-2xl border border-hairline bg-soft p-5 text-sm text-muted">
           {event.has_agenda_text
             ? "No tracked topics matched this agenda — it may be procedural, or cover matters the tracker hasn't seen before."
-            : "The agenda hasn't been posted (or fetched) yet — check back after the city publishes it."}
+            : `The agenda hasn't been posted (or fetched) yet — check back after the ${jurisdiction()?.identity.noun ?? "city"} publishes it.`}
           {event.agenda_url && (
             <>
               {" "}

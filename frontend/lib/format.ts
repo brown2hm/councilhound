@@ -62,3 +62,15 @@ export function plainLanguageImpact(metrics: ImpactMetric[]): string | null {
   );
   return parts.join(" ");
 }
+
+/** Sentences of a summary. An initial ("K." of K. Hovnanian) or a title or
+ * company abbreviation ("Inc.", "Dr.") does not end one. */
+const NOT_AN_END = /(?:^|[\s(])(?:[A-Z]|Mr|Mrs|Ms|Dr|St|Jr|Sr|Inc|Ltd|Co|Corp|No|vs|Rev|Hon|Gen|Lt|Col|Ave|Blvd|Rd)\.$/;
+export function splitSentences(text: string): string[] {
+  const out: string[] = [];
+  for (const part of text.trim().split(/(?<=[.!?])\s+(?=[A-Z\d“(])/)) {
+    if (out.length && NOT_AN_END.test(out[out.length - 1])) out[out.length - 1] += ` ${part}`;
+    else out.push(part);
+  }
+  return out;
+}

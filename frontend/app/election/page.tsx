@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import ContestTabs from "@/components/ContestTabs";
 import ForumCompare from "@/components/ForumCompare";
 import QuestionnaireCompare from "@/components/QuestionnaireCompare";
+import { getJurisdiction } from "@/lib/jurisdiction";
 import {
   api,
   formatDate,
@@ -320,6 +322,8 @@ function Contest({ c, status }: { c: ElectionContest; status: string | null }) {
 }
 
 export default async function ElectionPage() {
+  // the November 2026 ballot is pinned for the City only
+  if (!(await getJurisdiction()).features.election) notFound();
   const e = await api.election();
   const day = e.contests[0]?.election_date;
   const r = e.results;

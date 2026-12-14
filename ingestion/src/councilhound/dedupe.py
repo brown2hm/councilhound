@@ -398,6 +398,45 @@ def purge_entity(session: Session, slug: str, apply: bool = False) -> dict:
     return counts
 
 
+def purge_boilerplate(session: Session, apply: bool = False) -> list[tuple[str, str, dict]]:
+    """Purge the agenda-furniture topics made before the extractor refused
+    them (procedural.is_not_a_topic: the ADA accommodation notice, the
+    moment of silence, the roll call, a bare district name). People and
+    official project records' entities are never touched. Returns
+    (slug, entity_type, counts) per entity; dry-run by default."""
+    from councilhound.db.models import CityProject
+    from councilhound.procedural import is_not_a_topic
+
+    official = set(session.scalars(
+        select(CityProject.entity_id).where(CityProject.entity_id.isnot(None))))
+    doomed = [e for e in session.scalars(
+        select(Entity).where(Entity.entity_type != "person").order_by(Entity.name))
+        if is_not_a_topic(e.name) and e.id not in official and e.canonical_slug]
+    return [(e.canonical_slug, e.entity_type, purge_entity(session, e.canonical_slug, apply=apply))
+            for e in doomed]
+
+
+def retype_places(session: Session, apply: bool = False) -> list[tuple[str, str]]:
+    """Project entities that are a bare school name become locations
+    (entities.is_place_name): their activity reports and contracts are not
+    one project's lifecycle, so their status moves are not Briefing news.
+    Official project records' entities are left alone. Returns (slug, name)
+    per entity; dry-run by default."""
+    from councilhound.db.models import CityProject
+    from councilhound.entities import is_place_name
+
+    official = set(session.scalars(
+        select(CityProject.entity_id).where(CityProject.entity_id.isnot(None))))
+    hits = [e for e in session.scalars(
+        select(Entity).where(Entity.entity_type == "project").order_by(Entity.name))
+        if is_place_name(e.name) and e.id not in official]
+    if apply:
+        for e in hits:
+            e.entity_type = "location"
+        session.flush()
+    return [(e.canonical_slug, e.name) for e in hits]
+
+
 def delete_meeting(session: Session, meeting_id: int, replaced_by: int | None = None,
                    apply: bool = False) -> dict:
     """Remove a meeting that should never have been ingested — a recording the
@@ -502,3 +541,61 @@ def merge_batch(session: Session, entries: list[dict], apply: bool = False) -> l
     if apply:
         session.commit()
     return results
+
+
+def normalize_case_entities(session: Session, apply: bool = False) -> dict:
+    """One-off repair for entities made before compound case names were split
+    (councilhound.cases): fold each umbrella application number into the case
+    printed with it, merge every compound-named entity into its first case
+    (old name and slug stay as aliases, so links keep working), then re-apply
+    the stored extractions so a name listing several cases attaches to each.
+    No model calls. Dry run unless apply."""
+    from councilhound.db.models import Extraction, Meeting
+    from councilhound.entities import resolve_entity, slugify
+    from councilhound.extraction import llm_structure as ls
+
+    if ls.CASE_NUMBERS is None:
+        return {"skipped": "no case-number grammar for this jurisdiction"}
+
+    extractions = session.execute(
+        select(Extraction, Meeting).join(Meeting, Extraction.meeting_id == Meeting.id)
+        .where(Extraction.prompt_version == ls.PROMPT_VERSION)
+        .order_by(Meeting.meeting_date, Meeting.id)).all()
+
+    folded = 0
+    if apply:
+        for extraction, _meeting in extractions:
+            folded += ls.fold_case_parents(session, extraction.raw_json or {})
+        session.flush()
+
+    merges = []
+    for e in session.scalars(select(Entity).where(Entity.entity_type != "person")
+                             .order_by(Entity.canonical_slug)).all():
+        parts = ls._case_parts(e.name)
+        if not parts or not parts.primaries:
+            continue
+        target_slug = slugify(parts.primaries[0])
+        if e.canonical_slug == target_slug:
+            continue
+        merges.append({"source": e.canonical_slug, "target": target_slug, "cases": parts.primaries})
+        if not apply:
+            continue
+        target = resolve_entity(session, e.entity_type, parts.primaries[0])
+        if target is None or target.id == e.id:
+            continue
+        try:
+            with session.begin_nested():
+                merge_entities(session, e.canonical_slug, target.canonical_slug,
+                               force_cross_type=True)
+        except Exception as exc:
+            log.exception("case merge failed: %s", merges[-1])
+            merges[-1]["error"] = str(exc)
+
+    reapplied = 0
+    if apply:
+        for _extraction, meeting in extractions:
+            ls.structure_meeting(session, meeting, reapply_only=True)
+            reapplied += 1
+        session.commit()
+    return {"merges": merges, "parents_folded": folded, "meetings_reapplied": reapplied,
+            "applied": apply}

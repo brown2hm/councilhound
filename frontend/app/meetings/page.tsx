@@ -1,21 +1,25 @@
 import Link from "next/link";
-import { BODY_DOTS } from "@/components/BodyTag";
+import { bodyDot } from "@/components/BodyTag";
 import FollowButton from "@/components/FollowButton";
 import Pagination from "@/components/Pagination";
-import { api, BODIES as TRACKED_BODIES, PUBLIC_API_URL, type MeetingDecision, type MeetingSummary, type UpcomingEvent } from "@/lib/api";
+import { api, PUBLIC_API_URL, type MeetingDecision, type MeetingSummary, type UpcomingEvent } from "@/lib/api";
+import { getJurisdiction, type Jurisdiction } from "@/lib/jurisdiction";
 
-export const metadata = {
-  title: "Meetings",
-  description:
-    "Every archived City of Fairfax City Council, Planning Commission, School Board, and advisory board meeting, newest first, with what each one decided and links to the agenda, recording, and transcript.",
-};
+export async function generateMetadata() {
+  const j = await getJurisdiction();
+  return {
+    title: "Meetings",
+    description:
+      `Every archived ${j.identity.short_name} public meeting (${j.bodies.map((b) => b.label).join(", ")}), newest first, with what each one decided and links to the agenda, recording, and transcript.`,
+  };
+}
 
 /** Filter chips: a name too long for a chip gets its short noun instead
  * ("Parks Board" for the Parks and Recreation Advisory Board). */
 const CHIP_MAX = 24;
-const BODIES = [
+const bodyChips = (j: Jurisdiction) => [
   { key: "", label: "All bodies", short: "" },
-  ...TRACKED_BODIES.map((b) => ({
+  ...j.bodies.map((b) => ({
     key: b.key,
     label: b.label.length > CHIP_MAX ? titleCase(b.short) : b.label,
     short: b.short,
@@ -64,7 +68,7 @@ function dayOf(date: string): number {
 function whenUpcoming(iso: string): string {
   const d = new Date(iso);
   return (
-    d.toLocaleDateString("en-US", { weekday: "short", day: "numeric" }) +
+    d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) +
     " · " +
     d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
   );
@@ -72,12 +76,14 @@ function whenUpcoming(iso: string): string {
 
 function Dot({ body }: { body: string | null }) {
   if (!body) return null;
-  return <span aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-full ${BODY_DOTS[body] ?? "bg-muted-soft"}`} />;
+  return <span aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-full ${bodyDot(body)}`} />;
 }
 
 const MARK: Record<string, { glyph: string; className: string }> = {
+  approved: { glyph: "✓", className: "bg-tint-sage text-tint-sage-text" },
   passed: { glyph: "✓", className: "bg-tint-sage text-tint-sage-text" },
   failed: { glyph: "✕", className: "bg-tint-rust text-tint-rust-text" },
+  denied: { glyph: "✕", className: "bg-tint-rust text-tint-rust-text" },
   other: { glyph: "·", className: "bg-strong text-muted" },
 };
 
@@ -148,8 +154,17 @@ function MeetingRow({ m }: { m: MeetingSummary }) {
   const moreItems = votes.length ? 0 : Math.max(0, m.agenda_item_count - discussed.length);
   const passed = m.votes_passed ?? 0;
   const failed = m.votes_failed ?? 0;
+  const denied = m.votes_denied ?? 0;
+  // "0 passed" reads as a meeting that rejected everything; when nothing was
+  // passed, denied or failed (only deferrals, or votes with no recorded
+  // result) say so
+  const deferred = votes.filter((d) => d.result === "deferred").length;
   const lead = votes.length
-    ? `${passed} passed${failed ? `, ${failed} failed` : ""}`
+    ? passed || failed || denied
+      ? `${passed} passed${denied ? `, ${denied} denied` : ""}${failed ? `, ${failed} failed` : ""}`
+      : deferred === votes.length
+        ? `${deferred} deferred`
+        : `${votes.length} ${votes.length === 1 ? "vote" : "votes"}, result not recorded`
     : m.duration_seconds
       ? "No votes"
       : "No recording";
@@ -216,6 +231,7 @@ export default async function MeetingsPage({
 }: {
   searchParams: { body?: string; page?: string };
 }) {
+  const BODIES = bodyChips(await getJurisdiction());
   const body = searchParams.body ?? "";
   const page = Math.max(1, Number(searchParams.page) || 1);
   // fetch one extra row to learn whether another page exists
@@ -245,7 +261,7 @@ export default async function MeetingsPage({
     <div className="mx-auto max-w-[1280px] px-4 pb-16 pt-8 sm:px-8">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div>
-          <h1 className="text-[32px] font-medium tracking-[-0.5px]">Meetings</h1>
+          <h1 className="font-display text-[32px] font-medium tracking-[-0.4px]">Meetings</h1>
           <p className="mt-1 text-sm text-muted">Every archived meeting, newest first, with what each one decided.</p>
         </div>
         <div className="flex flex-col items-start gap-2.5 sm:items-end">
@@ -258,7 +274,7 @@ export default async function MeetingsPage({
                   b.key === body ? "bg-ink text-canvas" : "border border-hairline bg-canvas text-muted hover:text-ink"
                 }`}
               >
-                {b.key && <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${BODY_DOTS[b.key]}`} />}
+                {b.key && <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${bodyDot(b.key)}`} />}
                 {b.label}
               </Link>
             ))}
@@ -269,7 +285,7 @@ export default async function MeetingsPage({
               <FollowButton
                 key={b.key}
                 target={{ kind: "body", body: b.key }}
-                label={b.short}
+                label={titleCase(b.short)}
                 size="sm"
               />
             ))}

@@ -157,3 +157,16 @@ def test_ingest_command_skips_when_another_runner_holds_the_stage(cli_env, engin
         result = cli_env.invoke(cli.cli, ["ingest"])
     assert result.exit_code == 0, result.output
     assert "another runner holds ingest; skipping" in result.output
+
+
+def test_every_stage_the_jobs_run_has_a_lock_key():
+    """cli._run_stage raises on an unknown stage, and the nightly wrapper
+    swallows it: shared_model went unrun for a day that way."""
+    import re
+    from pathlib import Path
+
+    from councilhound.db.session import STAGE_LOCK_KEYS
+
+    cli = (Path(__file__).resolve().parents[1] / "src" / "councilhound" / "cli.py").read_text()
+    used = set(re.findall(r'_run_stage\("([a-z_]+)"', cli))
+    assert used and used <= set(STAGE_LOCK_KEYS)

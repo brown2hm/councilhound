@@ -13,7 +13,7 @@ from datetime import datetime
 import click
 
 from councilhound.bodies import BODY_KEYS
-from councilhound.config import GRANICUS_VIEW_IDS
+from councilhound.config import GRANICUS_VIEW_IDS, JURISDICTION_SLUG
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("pgserver").setLevel(logging.WARNING)
@@ -270,6 +270,60 @@ def name_speakers(bodies, limit, clip_id):
                 click.echo(name_pending(session, bodies=bodies, limit=limit))
 
 
+@cli.command("diarize-captions")
+@limit_option
+@click.option("--clip-id", default=None, help="one meeting by Granicus clip_id")
+def diarize_captions(limit, clip_id):
+    """Give caption meetings without speaker marks their speakers from the
+    meeting audio, for the bodies in granicus.media.caption_diarize_bodies:
+    fetch the MP4's audio track next to the captions, then re-transcribe
+    (caption text kept, speaker labels from diarization, voices
+    fingerprinted). Residential IP only (Granicus's CDN blocks the cloud).
+    Run `embed` and `name-speakers` afterwards."""
+    from sqlalchemy import exists, select
+
+    from councilhound.config import JURISDICTION
+    from councilhound.db.models import Meeting, TranscriptChunk
+    from councilhound.db.session import get_session, stage_lock
+    from councilhound.extraction.transcript import captions_have_speakers, transcribe_meeting
+    from councilhound.pipeline import fetch_caption_audio
+
+    bodies = JURISDICTION.granicus.media.caption_diarize_bodies
+    if not bodies and not clip_id:
+        raise click.ClickException("no granicus.media.caption_diarize_bodies in this jurisdiction")
+    with stage_lock("transcribe") as held:
+        if not held:
+            _skipped("diarize-captions")
+            return
+        with get_session() as session:
+            q = select(Meeting).where(Meeting.audio_local_path.like("%.vtt"))
+            if clip_id:
+                q = q.where(Meeting.granicus_clip_id == clip_id)
+            else:
+                labelled = exists().where(TranscriptChunk.meeting_id == Meeting.id,
+                                          TranscriptChunk.speaker_label.isnot(None))
+                q = q.where(Meeting.body.in_(bodies), ~labelled)
+            meetings = list(session.scalars(q.order_by(Meeting.meeting_date.desc())))[:limit]
+            done = skipped = failed = 0
+            for m in meetings:
+                if captions_have_speakers(m.audio_local_path):
+                    skipped += 1  # the captioner marked the speakers already
+                    continue
+                try:
+                    if not fetch_caption_audio(m):
+                        skipped += 1
+                        continue
+                    n = transcribe_meeting(session, m, force=True)
+                    click.echo(f"clip {m.granicus_clip_id} ({m.meeting_date}): {n} chunks")
+                    done += 1
+                except Exception as exc:
+                    session.rollback()
+                    click.echo(f"clip {m.granicus_clip_id}: failed: {exc}")
+                    failed += 1
+            click.echo({"diarized": done, "skipped": skipped, "failed": failed,
+                        "candidates": len(meetings)})
+
+
 @cli.command("fingerprint-voices")
 @body_option
 @limit_option
@@ -285,6 +339,30 @@ def fingerprint_voices(bodies, limit):
             return
         with get_session() as session:
             click.echo(fingerprint_pending(session, bodies=bodies, limit=limit))
+
+
+@cli.command("recording-votes")
+@click.option("--clip-id", default=None, help="one meeting by Granicus clip_id (re-asks the model)")
+@limit_option
+def recording_votes_cmd(clip_id, limit):
+    """Estimate votes from meeting recordings where no official record exists
+    (extraction.votes_from_recordings); also reads posted official summaries."""
+    from sqlalchemy import select
+
+    from councilhound import minutes_index
+    from councilhound.db.models import Meeting
+    from councilhound.db.session import get_session
+    from councilhound.extraction.recording_votes import estimate_meeting, estimate_pending
+
+    with get_session() as session:
+        if clip_id:
+            meeting = session.scalar(select(Meeting).where(Meeting.granicus_clip_id == str(clip_id)))
+            if meeting is None:
+                raise click.ClickException(f"no meeting with clip_id {clip_id}")
+            click.echo(estimate_meeting(session, meeting, force=True))
+            return
+        click.echo(f"summaries: {minutes_index.sync(session)}")
+        click.echo(estimate_pending(session, limit=limit))
 
 
 @cli.command("voice-match")
@@ -472,6 +550,43 @@ def purge_entity_cmd(slugs, apply_):
             session.commit()
 
 
+@cli.command("purge-boilerplate")
+@click.option("--apply", "apply_", is_flag=True, help="delete (default: dry-run print of what would go)")
+def purge_boilerplate_cmd(apply_):
+    """Delete the agenda-furniture topics made before the extractor learned
+    to refuse them (procedural.is_not_a_topic: the ADA accommodation notice,
+    the moment of silence, the roll call, a bare district name). They are
+    already hidden from the directory and feeds; this removes their pages.
+    People and official project records are never touched."""
+    from councilhound.db.session import get_session
+    from councilhound.dedupe import purge_boilerplate
+
+    with get_session() as session:
+        purged = purge_boilerplate(session, apply=apply_)
+        for slug, entity_type, counts in purged:
+            click.echo(f"{'purged' if apply_ else 'would purge'} {slug} [{entity_type}]: {counts}")
+        if apply_:
+            session.commit()
+        click.echo(f"{len(purged)} topic(s) {'purged' if apply_ else 'would be purged (use --apply)'}")
+
+
+@cli.command("retype-places")
+@click.option("--apply", "apply_", is_flag=True, help="retype (default: dry-run print)")
+def retype_places_cmd(apply_):
+    """Make project entities that are a bare school name ("Daniels Run
+    Elementary School") locations, so their status moves leave the Briefing."""
+    from councilhound.db.session import get_session
+    from councilhound.dedupe import retype_places
+
+    with get_session() as session:
+        hits = retype_places(session, apply=apply_)
+        for slug, name in hits:
+            click.echo(f"{'retyped' if apply_ else 'would retype'} {slug} ({name}) -> location")
+        if apply_:
+            session.commit()
+        click.echo(f"{len(hits)} entit(ies) {'retyped' if apply_ else 'would be retyped (use --apply)'}")
+
+
 @cli.command("delete-meeting")
 @click.option("--clip-id", required=True, help="the meeting to remove, by Granicus clip_id")
 @click.option("--replaced-by", default=None,
@@ -641,12 +756,15 @@ def daily(days):
                                f"{len(run.errors or [])} errors")
                     click.echo(f"upcoming view {view_id}: "
                                f"{pipeline.sync_upcoming(session, view_id)}")
+                _posted_meetings(session)
                 click.echo(f"projects:     {pipeline.sync_projects(session)}")
+                _case_changes(session)
         click.echo(f"extract-text: {extract_pending(session)}")
         _run_stage("transcribe", "transcribe:", lambda: transcribe_pending(session))
         _run_stage("structure", "structure:", lambda: structure_pending(session))
         _run_stage("name_speakers", "speakers:", lambda: name_pending(session, since=since))
         _run_stage("voice_match", "voices:", lambda: match_pending(session, since=since))
+        _record_votes(session)
         click.echo(f"index-points: {pipeline.link_index_points_pending(session)}")
         click.echo(f"seed:         {seed_people(session)}")
         from councilhound.dedupe import dedupe_pass
@@ -660,6 +778,7 @@ def daily(days):
             click.echo("dedupe:       FAILED (see log)")
         from councilhound.geocode import geocode_pending
         click.echo(f"geocode:      {geocode_pending(session)}")
+        _shared_model(session)
         _run_stage("profile", "profile:", lambda: profile_pending(session))
         _run_stage("embed", "embed:", lambda: embed_pending(session))
         from councilhound.notify import notify_subscribers
@@ -716,13 +835,17 @@ def catchup(days):
                                f"{len(run.errors or [])} errors")
                     click.echo(f"upcoming view {view_id}: "
                                f"{pipeline.sync_upcoming(session, view_id)}")
+                _posted_meetings(session)
                 click.echo(f"projects:     {pipeline.sync_projects(session)}")
+                _case_changes(session)
         click.echo(f"extract-text: {extract_pending(session)}")
         _run_stage("structure", "structure:", lambda: structure_pending(session))
         _run_stage("name_speakers", "speakers:", lambda: name_pending(session, since=since))
         _run_stage("voice_match", "voices:", lambda: match_pending(session, since=since))
+        _record_votes(session)
         click.echo(f"index-points: {pipeline.link_index_points_pending(session)}")
         click.echo(f"seed:         {seed_people(session)}")
+        _shared_model(session)
         _run_stage("embed", "embed:", lambda: embed_pending(session))
         # the weekly briefing is due Friday 5 pm; the hourly pass sends it on time
         from councilhound.notify import notify_subscribers
@@ -755,7 +878,8 @@ def upcoming(view_id):
 @cli.command()
 @click.option("--skip-details", is_flag=True, help="only use list page + ArcGIS fields")
 def projects(skip_details):
-    """Refresh official City of Fairfax development-project records."""
+    """Refresh the jurisdiction's official development-project records
+    (projects.adapter in its YAML; a no-op when it has none)."""
     from councilhound import pipeline
     from councilhound.db.session import get_session
 
@@ -763,24 +887,213 @@ def projects(skip_details):
         click.echo(pipeline.sync_projects(session, fetch_details=not skip_details))
 
 
+@cli.command("normalize-cases")
+@click.option("--apply", is_flag=True, help="make the changes (default: report only)")
+def normalize_cases(apply):
+    """Split entities named after compound case numbers ("RZ-2017-HM-020
+    (RZPA-2025-HM-00031)", "PCA-84-L-020-29/CDPA-84-L-020-10") into the cases
+    they list, so each links to its official record. Needs
+    extraction.case_numbers in the jurisdiction YAML; re-applies stored
+    extractions, no model calls."""
+    import json
+
+    from councilhound.db.session import get_session
+    from councilhound.dedupe import normalize_case_entities
+
+    with get_session() as session:
+        click.echo(json.dumps(normalize_case_entities(session, apply=apply), indent=2))
+
+
+@cli.command("link-cases")
+def link_cases_cmd():
+    """Report which case numbers the meetings name ("Z-25-00770") would be
+    filed with which official project, and on what evidence. The shared
+    model applies these links on every run (`shared-model`); this only
+    reads. Evidence per projects.case_links in the jurisdiction YAML."""
+    import dataclasses
+    import json
+
+    from councilhound.case_links import case_links
+    from councilhound.db.session import get_session
+
+    with get_session() as session:
+        found = case_links(session)
+        click.echo(json.dumps([dataclasses.asdict(p) for p in found], indent=2))
+
+
+@cli.command("retitle-meetings")
+@click.option("--apply", is_flag=True, help="make the changes (default: report only)")
+def retitle_meetings(apply):
+    """Apply granicus.row.title_rewrites to meetings already in the database
+    (discovery rewrites the rows it re-scans; this covers the rest). Prints
+    each change; no network or model calls."""
+    from sqlalchemy import select
+
+    from councilhound.config import JURISDICTION
+    from councilhound.db.models import Meeting
+    from councilhound.db.session import get_session
+    from councilhound.scraper.granicus import rewrite_title
+
+    rewrites = JURISDICTION.granicus.row.title_rewrites
+    changed = 0
+    with get_session() as session:
+        for m in session.scalars(select(Meeting).order_by(Meeting.meeting_date)):
+            new = rewrite_title(m.title, rewrites)
+            if new != m.title:
+                click.echo(f"{m.id} {m.meeting_date}: {m.title!r} -> {new!r}")
+                m.title = new
+                changed += 1
+        if apply:
+            session.commit()
+        else:
+            session.rollback()
+    click.echo(f"{changed} meeting titles {'rewritten' if apply else 'would change (dry run)'}")
+
+
+@cli.command("projects-discover")
+@click.argument("url", required=False)
+def projects_discover(url):
+    """Describe an ArcGIS service or layer (fields, record count, sample
+    rows) so an operator can pin projects.params.layer_url / where / fields
+    in the jurisdiction YAML. Defaults to the pinned layer, then to any
+    params.candidates. Never writes the YAML itself."""
+    import json
+
+    from councilhound.config import JURISDICTION
+    from councilhound.scraper.arcgis_projects import describe_layer
+
+    params = JURISDICTION.projects.params
+    targets = [url] if url else [u for u in [params.get("layer_url"), *params.get("candidates", [])] if u]
+    if not targets:
+        raise click.UsageError("no URL given and nothing pinned under projects.params")
+    for target in targets:
+        click.echo(json.dumps(describe_layer(target), indent=2, default=str))
+
+
+def _shared_model(session) -> None:
+    """Rebuild the shared record model (memberships, vote casts, item
+    decisions, projects) after votes are recorded and people seeded. Never
+    costs the stages after it: a failure is logged and the run goes on."""
+    from councilhound import shared_model
+
+    def run():
+        r = shared_model.sync(session)
+        return {k: {kk: vv for kk, vv in v.items() if not isinstance(vv, list)}
+                for k, v in r.items()}
+
+    try:
+        _run_stage("shared_model", "shared model:", run)
+    except Exception:
+        session.rollback()
+        logging.getLogger(__name__).exception("shared model sync failed; continuing")
+        click.echo("shared model: FAILED (see log)")
+
+
+@cli.command("shared-model")
+@click.option("--apply", "apply_", is_flag=True,
+              help="write the rebuilt tables (default: dry run, rolled back)")
+def shared_model_cmd(apply_):
+    """Rebuild memberships, vote casts, item decisions and project records,
+    and report names that resolve to no member or to two."""
+    import json
+
+    from councilhound import shared_model
+    from councilhound.db.session import get_session
+
+    with get_session() as session:
+        result = shared_model.sync(session, apply=apply_)
+    click.echo(json.dumps(result, indent=2, default=str))
+    if not apply_:
+        click.echo("dry run: nothing written (pass --apply)")
+
+
+def _record_votes(session) -> None:
+    """Official summaries first (they replace estimates on re-structuring),
+    then votes estimated from recordings for meetings still without any."""
+    from councilhound import minutes_index
+    from councilhound.extraction.llm_structure import structure_pending
+    from councilhound.extraction.recording_votes import estimate_pending
+
+    try:
+        found = minutes_index.sync(session)
+        click.echo(f"summaries:    {found}")
+        if found.get("summaries") or found.get("replaced"):
+            _run_stage("structure", "restructure:", lambda: structure_pending(session))
+    except Exception:
+        session.rollback()
+        logging.getLogger(__name__).exception("minutes index failed")
+        click.echo("summaries:    FAILED (see log)")
+    _run_stage("recording_votes", "rec. votes:", lambda: estimate_pending(session))
+
+
+def _posted_meetings(session) -> None:
+    """Meetings the jurisdiction's own site posts before Granicus lists them."""
+    from councilhound import posted_meetings
+
+    try:
+        click.echo(f"posted:       {posted_meetings.sync(session)}")
+    except Exception:
+        session.rollback()
+        logging.getLogger(__name__).exception("posted meetings failed")
+        click.echo("posted:       FAILED (see log)")
+
+
+def _case_changes(session) -> None:
+    """A case layer (the County) dates its own filings and status moves, and
+    ArcGIS is reachable from the cloud, so the map feed refreshes with every
+    jobs run. The City's page crawl runs locally instead (project-changes)."""
+    from councilhound.config import JURISDICTION
+
+    if JURISDICTION.projects.adapter == "arcgis_feature_layer":
+        from councilhound import case_changes
+
+        try:
+            click.echo(f"case-changes: {case_changes.sync(session, JURISDICTION.projects.params)}")
+        except Exception as exc:  # the feed is not worth failing the run over
+            session.rollback()
+            click.echo(f"case-changes: failed ({exc})")
+    if JURISDICTION.projects.params.get("titles"):
+        from councilhound import case_titles
+
+        try:
+            from councilhound.scraper.arcgis_projects import _slug
+
+            named = tuple(_slug(lay["slug_prefix"]) + "-"
+                          for lay in JURISDICTION.projects.params.get("extra_layers") or []
+                          if lay.get("slug_prefix"))
+            click.echo(f"case-titles:  {case_titles.write_titles(session, skip_prefixes=named)}")
+        except Exception as exc:
+            session.rollback()
+            click.echo(f"case-titles: failed ({exc})")
+
+
 @cli.command("project-changes")
 @click.option("--slug", default=None, help="one project by its City page slug")
 @click.option("--sync-list/--no-sync-list", default=True,
               help="refresh the project list first, so new projects and status moves are caught")
 def project_changes_cmd(slug, sync_list):
-    """Read every City project page, diff it against the last read, and
-    record what changed (the map home page's feed). The pages carry no
-    last-updated date, so this diff is the only change signal. Run locally
-    (fairfaxva.gov blocks cloud IPs) with DATABASE_URL pointed at the
-    database to fill. No model calls."""
+    """Record what changed on the official projects (the map home page's
+    feed). The City: read every project page and diff it against the last
+    read (the pages carry no dates; fairfaxva.gov blocks cloud IPs, so run
+    locally). An ArcGIS case layer (the County): read each case's status
+    and filing dates straight from the layer. No model calls."""
     from councilhound import pipeline
     from councilhound.db.session import get_session
+    from councilhound.config import JURISDICTION
     from councilhound.project_changes import crawl
 
+    adapter = JURISDICTION.projects.adapter
+    if adapter not in ("fairfaxva_opencities", "arcgis_feature_layer"):
+        raise click.UsageError(f"project-changes has no change source for the {adapter} adapter")
     with get_session() as session:
         if sync_list and not slug:
             click.echo(f"projects: {pipeline.sync_projects(session)}")
-        click.echo(f"changes:  {crawl(session, slug=slug)}")
+        if adapter == "arcgis_feature_layer":
+            # the County's cases carry their own dates: read the layer, no pages
+            # (and title any case whose description is new)
+            _case_changes(session)
+        else:
+            click.echo(f"changes:  {crawl(session, slug=slug)}")
 
 
 @cli.command("index-points")
@@ -840,8 +1153,8 @@ def status():
 # IP-blocking keep these out of the cloud `daily`/`catchup` flows.
 
 jurisdiction_option = click.option(
-    "--jurisdiction", default="fairfax_city_va", show_default=True,
-    help="jurisdiction config stem under ingestion/jurisdictions/",
+    "--jurisdiction", default=JURISDICTION_SLUG, show_default=True,
+    help="jurisdiction config stem under ingestion/jurisdictions/ (default: $JURISDICTION)",
 )
 
 

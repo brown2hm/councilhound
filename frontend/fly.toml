@@ -12,6 +12,7 @@ primary_region = "iad"
     NEXT_PUBLIC_CF_ANALYTICS_TOKEN = "11eed41b62cd4e18be9c4f3e84d9c0ca"
 
 [env]
+  JURISDICTION = "fairfax_city_va"
   # server-side fetches can use the fly.dev name (no DNS dependency)
   API_URL = "https://councilhound-api.fly.dev"
 

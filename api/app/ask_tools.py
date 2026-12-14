@@ -22,19 +22,20 @@ from fastapi import HTTPException
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from zoneinfo import ZoneInfo
-
-from councilhound.bodies import BODIES, label as body_label
+from councilhound.bodies import REGISTRY
+from councilhound.config import JURISDICTION, LOCAL_TZ
 from councilhound.db.models import (
     AgendaItem, CityProject, Document, Entity, EntityAlias, EntityMention, EntityProfile,
     EntityUpdate, Meeting, MeetingSpeaker, ProjectDocumentChunk, ProjectEvaluation,
     TranscriptChunk, UpcomingMeeting, Vote, WikiPage,
 )
+from councilhound.districts import member_district, seat_label
 from councilhound.embeddings.embed import embed_query
 from councilhound.extraction.speaker_names import public_speaker_join
 
 from app import candidates, forums, questionnaires, results, terms, web_search
 from app.links import clip_link
+from app.records import match_records, official_statuses, official_types, record_title, word_filter
 from app.routers import entities as entities_router
 from app.routers import meetings as meetings_router
 from app.routers import members as members_router
@@ -44,6 +45,7 @@ from app.wiki import generated_at, trust_block
 log = logging.getLogger(__name__)
 
 SEARCH_LIMIT = 10
+RECORD_LIMIT = 3  # official project records alongside a record search
 TIMELINE_LIMIT = 25
 TOPIC_VOTE_LIMIT = 15
 MEMBER_VOTE_LIMIT = 12
@@ -52,9 +54,8 @@ WIKI_PAGE_CHARS = 3500
 REPORT_CHARS = 3000
 AGENDA_CHARS = 2500
 DOC_SNIPPET_CHARS = 800
-# pipeline placeholder labels ("SPEAKER_01") name no one
-LOCAL_TZ = ZoneInfo("America/New_York")
-_ANON_SPEAKER = re.compile(r"^speaker[_ ]?\d+$", re.I)
+# pipeline placeholder labels ("SPEAKER_01", "TURN_0012") name no one
+_ANON_SPEAKER = re.compile(r"^(speaker[_ ]?\d+|turn_\d+)$", re.I)  # voice clusters, caption turns
 
 
 def _clip(text: str | None, n: int) -> str:
@@ -111,7 +112,7 @@ def _render(sources: Sources, numbers: list[int], header: str = "") -> str:
 
 
 def _body_label(key: str | None) -> str:
-    return body_label(key) if key else ""
+    return REGISTRY.label(key) if key else ""
 
 
 def _parse_date(value) -> datetime.date | None:
@@ -210,7 +211,7 @@ def search_record(session: Session, sources: Sources, query: str, body: str | No
     if not needle:
         return []
     since_d, until_d = _parse_date(since), _parse_date(until)
-    if body and body not in BODIES:
+    if body and body not in REGISTRY.bodies:
         body = None
     hits: list[tuple] = []  # (kind, row, meeting, speaker)
 
@@ -259,12 +260,33 @@ def search_record(session: Session, sources: Sources, query: str, body: str | No
             break
     votes = _votes_by_item(session, {h[1].id for h in chosen if h[0] == "item"})
     out = []
+    # official records lead: a case filed but not yet heard (the County's
+    # data-center special exceptions) is in no transcript or agenda at all
+    if not (body or since_d or until_d):
+        for cp, e in match_records(session, query, RECORD_LIMIT):
+            out.append(_add_record(sources, cp, e))
     for kind, row, meeting, speaker in chosen:
         if kind == "item":
             out.append(_add_item(sources, row, meeting, votes.get(row.id, [])))
         else:
             out.append(_add_chunk(sources, row, meeting, speaker))
     return out
+
+
+def _add_record(sources: Sources, cp: CityProject, e: Entity | None,
+                extra: list[str | None] | None = None) -> int:
+    facts = [f"Official status: {cp.official_status or 'not listed'}",
+             f"Type: {cp.project_type}" if cp.project_type else None,
+             f"Case: {cp.name}" if cp.short_title and cp.short_title != cp.name else None,
+             f"Address: {cp.address}" if cp.address else None,
+             f"Applicant: {cp.applicant}" if cp.applicant else None,
+             *(extra or []),
+             _clip(cp.description, 300) if cp.description else None]
+    return sources.add(
+        ("project_list", cp.id), kind="project", title=f"{record_title(cp)}: official project record",
+        text="\n".join(f for f in facts if f),
+        date=cp.synced_at.date().isoformat() if cp.synced_at else None,
+        link=cp.detail_url, entity_id=cp.entity_id)
 
 
 def search_documents(session: Session, sources: Sources, query: str,
@@ -278,7 +300,7 @@ def search_documents(session: Session, sources: Sources, query: str,
          .where(Document.raw_text.isnot(None),
                 func.lower(Document.raw_text).contains(needle, autoescape=True))
          .order_by(Meeting.meeting_date.desc()).limit(limit))
-    if body and body in BODIES:
+    if body and body in REGISTRY.bodies:
         q = q.where(Meeting.body == body)
     out = []
     for doc, meeting in session.execute(q):
@@ -364,7 +386,8 @@ def _naming_coverage(session: Session, body: str | None) -> str:
     rule = ("A passage is quoted only where its speaker was named with high confidence, so some "
             "remarks stay unattributed.")
     if total and named >= total:
-        return f"Speakers have been named in all {total}{where} meetings with transcripts. {rule}"
+        scope = (f"the one{where} meeting" if total == 1 else f"all {total}{where} meetings")
+        return f"Speakers have been named in {scope} with transcripts. {rule}"
     return (f"Speakers have been named in {named} of {total}{where} meetings with transcripts so far. "
             f"{rule} Missing remarks may simply not be attributed yet.")
 
@@ -729,11 +752,14 @@ def find_projects(session: Session, sources: Sources, status: str | None = None,
     if status:
         q = q.where(func.lower(CityProject.official_status) == status.strip().lower())
     if project_type:
-        q = q.where(func.lower(CityProject.project_type) == project_type.strip().lower())
+        q = q.where(func.lower(CityProject.project_type).contains(project_type.strip().lower(),
+                                                                  autoescape=True))
     if query:
-        like = f"%{query.strip()}%"
-        q = q.where(or_(CityProject.name.ilike(like), CityProject.description.ilike(like),
-                        CityProject.address.ilike(like)))
+        # every word somewhere in the record, plurals as singulars: "data
+        # centers" finds "a 312,000 square feet data center"
+        cond = word_filter(query)
+        if cond is not None:
+            q = q.where(cond)
     rows = session.execute(q).all()
     if near:
         rows = [r for r in rows if r[0].external_slug in distance]
@@ -742,19 +768,11 @@ def find_projects(session: Session, sources: Sources, status: str | None = None,
         rows.sort(key=lambda r: r[0].name)
     out = []
     for cp, e in rows[:PROJECT_LIST_LIMIT]:
-        facts = [f"Official status: {cp.official_status or 'not listed'}",
-                 f"Type: {cp.project_type}" if cp.project_type else None,
-                 f"Address: {cp.address}" if cp.address else None,
-                 f"About {distance[cp.external_slug]} m away" if near else None,
-                 f"Impact analysis: {'yes' if cp.id in analysed else 'none'}",
-                 (f"Tracked in meetings: {counts.get(e.id, 0)} updates, latest status "
-                  f"{e.current_status or 'unknown'}") if e else None,
-                 _clip(cp.description, 300) if cp.description else None]
-        out.append(sources.add(
-            ("project_list", cp.id), kind="project", title=f"{cp.name}: official project record",
-            text="\n".join(f for f in facts if f),
-            date=cp.synced_at.date().isoformat() if cp.synced_at else None,
-            link=cp.detail_url, entity_id=cp.entity_id))
+        out.append(_add_record(sources, cp, e, extra=[
+            f"About {distance[cp.external_slug]} m away" if near else None,
+            f"Impact analysis: {'yes' if cp.id in analysed else 'none'}",
+            (f"Tracked in meetings: {counts.get(e.id, 0)} updates, latest status "
+             f"{e.current_status or 'unknown'}") if e else None]))
 
     meeting_only = 0
     if not (status or project_type):
@@ -786,8 +804,8 @@ def find_projects(session: Session, sources: Sources, status: str | None = None,
               + (f" ({filters})" if filters else "") + where
               + (f", plus {meeting_only} known only from meetings" if meeting_only else "")
               + (f"; the first {PROJECT_LIST_LIMIT} are shown" if len(rows) + meeting_only > PROJECT_LIST_LIMIT else "")
-              + ". Official statuses: Under Construction, Under Review, Pre-Application, Approved"
-              + " (City capital projects often list none). Types: Private Development, City Project.")
+              + ". Official statuses in use: " + (", ".join(official_statuses(session)) or "none listed")
+              + ". Types in use: " + (", ".join(official_types(session)) or "none listed") + ".")
     return out, header
 
 
@@ -974,6 +992,7 @@ def _member_summary_text(person: dict, d: dict) -> str:
     vs = d["vote_stats"]
     lines = [
         f"{d['name']}: {', '.join(d['roles']) or 'member'} of the {_body_label(d['body'])}"
+        + (f", {seat_label(d['district'])}" if d.get("district") else "")
         + ("" if d["is_current"] else " (former member)") + ".",
         f"Roll calls in the indexed record: {r['votes']} across {r['meetings']} meetings "
         f"({r['first_vote']} to {r['last_vote']}); yes {vs.get('yes', 0)}, no {vs.get('no', 0)}, "
@@ -1252,12 +1271,12 @@ def compare_members(session: Session, sources: Sources, names: list[str]) -> tup
     split_keys: set[tuple] = set()
     for i, a in enumerate(people):
         for b in people[i + 1:]:
-            da, keys_b = details[a["entity"].id], members_router._cast_keys(b["entity"].name)
+            da, slug_b = details[a["entity"].id], b["entity"].canonical_slug
             if not da:
                 continue
             both = agree = c_both = c_agree = 0
             for v in da["votes"]:
-                theirs = members_router._cast_for(v["breakdown"], keys_b)
+                theirs = v["casts"].get(slug_b)
                 if v["vote"] not in ("yes", "no") or theirs not in ("yes", "no"):
                     continue
                 both += 1
@@ -1303,8 +1322,8 @@ def list_members(session: Session, sources: Sources, body: str | None = None) ->
     """Sitting members by body, each with their seat's term, plus the body's
     election schedule and official candidate list."""
     people = [p for p in _roster_people(session) if p["is_current"]]
-    bodies = [body] if body in BODIES else sorted({p["body"] for p in people if p["body"]},
-                                                          key=lambda k: list(BODIES).index(k))
+    bodies = [body] if body in REGISTRY.bodies else sorted({p["body"] for p in people if p["body"]},
+                                                          key=lambda k: list(REGISTRY.bodies).index(k))
     out = []
     for key in bodies:
         seated = sorted((p for p in people if p["body"] == key),
@@ -1315,6 +1334,9 @@ def list_members(session: Session, sources: Sources, body: str | None = None) ->
         for p in seated:
             t = terms.term_for(key, p["entity"].name, _today())
             bits = [", ".join(p["roles"])]
+            district = seat_label(member_district(key, p["entity"].name))
+            if district:
+                bits.append(district)
             if t and t["term_ends"]:
                 bits.append(f"term ends {t['term_ends']}")
             if t and t["on_ballot"] is not None:
@@ -1336,6 +1358,68 @@ def list_members(session: Session, sources: Sources, body: str | None = None) ->
     return out
 
 
+def _seat_text(seats: list[dict]) -> str:
+    if not seats:
+        return "no member on file for it"
+    return "; ".join(f"{s['body_label']}: {s['title']} {s['name']}" for s in seats)
+
+
+def find_district(session: Session, sources: Sources, location: str) -> tuple[list[int], str]:
+    """Which district a street address or community is in, and who sits for
+    it on each body. One source per answer, citing the County's district map."""
+    from app import districts as districts_api
+
+    location = (location or "").strip()
+    if len(location) < 3:
+        return [], "Give a street address or a community name."
+    try:
+        hit = districts_api.lookup(session, location)
+    except Exception:
+        log.exception("district lookup failed for %r", location)
+        return [], "The district lookup is unavailable right now."
+    label = district_cfg_label()
+    if hit is None:
+        return [], (f"No street address or community matched {location!r}. A house number and "
+                    "street works best.")
+    today = _today().isoformat()
+    link = hit.get("source")
+    if hit["kind"] == "point":
+        where = hit.get("matched_address") or location
+        if not hit["district"]:
+            text = (f"{where} is not inside any of {_SHORT}'s {label}s "
+                    "(it may be in an independent city, or beyond the boundary).")
+        else:
+            text = (f"{where} is in the {hit['district']} {label}. Representing it: "
+                    f"{_seat_text(hit['seats'])}.")
+        n = sources.add(("district", "point", where), kind="district", title=f"{label} for {where}",
+                        text=text, date=today, link=link)
+        return [n], ""
+    place = hit["place"]
+    if not hit["districts"]:
+        text = (f"{place} lies outside {_SHORT}'s {label}s (an independent city, or a "
+                "place beyond the boundary). A mailing address that names it can still be "
+                f"inside {_SHORT}; a street address settles it.")
+    else:
+        parts = [f"{d['district']} ({round(100 * d['share'])}% of its area): {_seat_text(d['seats'])}"
+                 for d in hit["districts"]]
+        text = (f"{place} (Census outline) is in " + (
+            f"the {hit['districts'][0]['district']} {label}" if len(parts) == 1
+            else f"{len(parts)} {label}s, so who represents a resident depends on the street address")
+            + ". " + " | ".join(parts) + ".")
+        if hit.get("outside_share", 0) >= 0.05:
+            text += f" About {round(100 * hit['outside_share'])}% of its outline lies outside {_SHORT}'s {label}s."
+    n = sources.add(("district", "place", place), kind="district", title=f"{label}s in {place}",
+                    text=text, date=today, link=link)
+    return [n], ""
+
+
+_SHORT = JURISDICTION.identity.short_name or JURISDICTION.name
+
+
+def district_cfg_label() -> str:
+    return JURISDICTION.districts.label if JURISDICTION.districts else "district"
+
+
 def get_upcoming(session: Session, sources: Sources, body: str | None = None, limit: int = 4) -> list[int]:
     now = datetime.datetime.now(LOCAL_TZ).replace(tzinfo=None)
     q = (select(UpcomingMeeting)
@@ -1343,7 +1427,7 @@ def get_upcoming(session: Session, sources: Sources, body: str | None = None, li
                 or_(UpcomingMeeting.in_progress.is_(True), UpcomingMeeting.starts_at >= now - datetime.timedelta(hours=6)))
          .order_by(UpcomingMeeting.in_progress.desc(), UpcomingMeeting.starts_at.asc().nulls_last())
          .limit(limit))
-    if body and body in BODIES:
+    if body and body in REGISTRY.bodies:
         q = q.where(UpcomingMeeting.body == body)
     out = []
     for u in session.scalars(q):
@@ -1644,7 +1728,7 @@ def find_meeting(session: Session, body: str | None, date: str | None) -> tuple[
     """The meeting a body and date name: that day's meeting of the body (or
     of any body), else the body's latest meeting already held."""
     q = select(Meeting).order_by(Meeting.meeting_date.desc(), Meeting.id.desc())
-    if body in BODIES:
+    if body in REGISTRY.bodies:
         q = q.where(Meeting.body == body)
     day = _parse_date(date)
     if day:
@@ -1669,7 +1753,7 @@ def get_meeting(session: Session, sources: Sources, body: str | None = None,
         day = _parse_date(date)
         if day and day > _today():
             return [], "That date is in the future; get_upcoming has posted agendas."
-        return [], (f"No {_body_label(body) + ' ' if body in BODIES else ''}meeting is in the record"
+        return [], (f"No {_body_label(body) + ' ' if body in REGISTRY.bodies else ''}meeting is in the record"
                     + (f" on {date}" if date else "") + ".")
     d = meetings_router.get_meeting(meeting.id, session)
     label = _body_label(meeting.body)

@@ -967,7 +967,7 @@ CANDIDATES: tuple[Candidate, ...] = (
 
 def election_date(contest: str) -> datetime.date | None:
     body, _ = CONTESTS[contest]
-    return terms.TERMS[body].ballot_date   # the ballot these candidates were on
+    return terms.schedule(body).ballot_date   # the ballot these candidates were on
 
 
 def contest_label(contest: str) -> str:

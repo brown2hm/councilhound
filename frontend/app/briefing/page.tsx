@@ -5,7 +5,6 @@ import FollowButton from "@/components/FollowButton";
 import StatusBadge from "@/components/StatusBadge";
 import {
   api,
-  BODY_LABELS,
   formatDate,
   PUBLIC_API_URL,
   type ChangesResponse,
@@ -18,21 +17,28 @@ import {
   type VoteInfo,
 } from "@/lib/api";
 import { voteShape } from "@/lib/briefing";
-import { ASK_SUGGESTIONS, dayOf, daysBetween, docketEntry, localDay, type DocketEntry } from "@/lib/docket";
+import { dissentLabel, motionOutcome } from "@/lib/motions";
+import { askSuggestions, dayOf, daysBetween, docketEntry, localDay, type DocketEntry } from "@/lib/docket";
+import { bodyLabel, bodyRecommends, getJurisdiction, hasElection, hotBodies, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
 import { electionAhead, electionInNews } from "@/lib/election";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "Briefing",
-  description: "The week in City of Fairfax government: decisions, contested votes and what's next.",
-};
+export async function generateMetadata() {
+  const j = await getJurisdiction();
+  return {
+    title: "Briefing",
+    description: `The week in ${j.identity.short_name} government: decisions, contested votes and what's next.`,
+  };
+}
+
+const noun = () => jurisdiction()?.identity.noun ?? "city";
 
 // The briefing is a front page, not a dashboard: one lede, then ruled
 // ledgers. Every row carries a noun and a reason.
 
 interface Decision {
-  badge: string; // PASSED | FAILED | CONTINUED | RECOMMENDED
+  badge: string; // PASSED | FAILED | DENIED | CONTINUED | RECOMMENDED
   tally: string; // "unanimous" | "4–2" | "5–0–1" | "" when the record has no count
   split: boolean; // at least one no vote
   dissent: string[]; // last names recorded as voting no
@@ -47,6 +53,7 @@ interface Decision {
   tieBroken?: boolean; // members split evenly; it carried on the presiding officer's vote
   said?: DissentQuote | null; // a dissenter's own sentence, with the moment it was said
   watchUrl?: string | null; // where the item starts in the recording
+  project?: string | null; // the official project the item is filed under, when there is one
 }
 
 const TINTS: Record<string, string> = {
@@ -72,14 +79,17 @@ function deriveDecisions(details: MeetingDetail[]): Decision[] {
       const text = item.outcome ?? vote?.description ?? "";
       if (vote) {
         const shape = voteShape(vote, item.outcome);
+        // the item's decision, not the closest motion's result: a carried
+        // motion to deny is a denial, a failed amendment leaves it approved
+        const outcome = item.decision?.outcome ?? motionOutcome(vote);
         const badge =
-          vote.motion_result === "passed" ? "PASSED" : vote.motion_result === "failed" ? "FAILED" : "CONTINUED";
+          outcome === "denied" ? "DENIED" : outcome === "approved" ? "PASSED" : outcome === "failed" ? "FAILED" : "CONTINUED";
         const tint =
-          vote.motion_result === "passed"
+          outcome === "approved"
             ? shape.split
               ? TINTS.split
               : TINTS.approved
-            : vote.motion_result === "failed"
+            : outcome === "failed" || outcome === "denied"
               ? TINTS.denied
               : TINTS.deferred;
         const dissent = Object.entries(vote.vote_breakdown ?? {})
@@ -104,8 +114,9 @@ function deriveDecisions(details: MeetingDetail[]): Decision[] {
           tieBroken: shape.tieBroken,
           said: item.dissent_quote ?? null,
           watchUrl: item.watch_url,
+          project: item.entities.find((e) => e.official_slug && e.entity_type !== "case_number")?.name ?? null,
         });
-      } else if (item.outcome && /recommend/i.test(item.outcome) && m.body === "planning_commission") {
+      } else if (item.outcome && /recommend/i.test(item.outcome) && bodyRecommends(m.body)) {
         decisions.push({
           badge: "RECOMMENDED",
           tally: "",
@@ -132,7 +143,18 @@ const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eig
 const word = (n: number) => WORDS[n] ?? String(n);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, noun: string) => `${word(n)} ${noun}${n === 1 ? "" : "s"}`;
-const clip = (text: string, n: number) => (text.length > n ? text.slice(0, n).trimEnd() + "…" : text);
+/** Clip at a word, never mid-word ("two upper-story reside…"). */
+const clip = (text: string, n: number) => {
+  if (text.length <= n) return text;
+  let cut = text.slice(0, n);
+  const space = cut.lastIndexOf(" ");
+  if (space > n * 0.6) cut = cut.slice(0, space);
+  return cut.replace(/[\s,;:(–-]+$/, "") + "…";
+};
+/** An outcome worth quoting says something; "Done per annotated agenda." is
+ * the County clerk's shorthand for "this happened", not news. */
+const quotable = (text: string | null | undefined): text is string =>
+  !!text && text.replace(/\b(done|approved|adopted)?\s*per (the )?annotated agenda\.?/gi, "").trim().length >= 25;
 
 /** The agenda excerpt is a fixed window around the name: it opens mid-word
  * and runs on into "Staff Report Presentation 9. Second public comment…".
@@ -153,14 +175,16 @@ const unlabel = (text: string) => text.replace(/^\s*\[[^\]]*\]\s*/, "");
 function voteSentence(decisions: Decision[]): string {
   const passed = decisions.filter((d) => d.badge === "PASSED");
   const failed = decisions.filter((d) => d.badge === "FAILED").length;
-  const other = decisions.length - passed.length - failed;
+  const denied = decisions.filter((d) => d.badge === "DENIED").length;
+  const other = decisions.length - passed.length - failed - denied;
   const parts: string[] = [];
   if (passed.length) parts.push(`${plural(passed.length, "measure")} passed`);
+  if (denied) parts.push(`${word(denied)} denied`);
   if (failed) parts.push(`${word(failed)} failed`);
   if (other) parts.push(`${word(other)} still in motion`);
   if (!parts.length) return "";
   let s = parts.length > 1 ? parts.slice(0, -1).join(", ") + ", and " + parts.at(-1) : parts[0];
-  const voted = decisions.filter((d) => d.badge === "PASSED" || d.badge === "FAILED");
+  const voted = decisions.filter((d) => d.badge === "PASSED" || d.badge === "FAILED" || d.badge === "DENIED");
   const split = voted.filter((d) => d.split).length;
   const known = voted.filter((d) => d.tally).length;
   if (split) s += split === 1 ? ", one on a split vote" : `, ${word(split)} on split votes`;
@@ -181,7 +205,7 @@ function countHeadline(decisions: Decision[], changes: ChangesResponse): string 
 }
 
 const meetingNames = (details: MeetingDetail[]) =>
-  details.map((m) => `the ${BODY_LABELS[m.body] ?? m.body} meeting on ${formatDate(m.date)}`).join(" and ");
+  details.map((m) => `the ${bodyLabel(m.body)} meeting on ${formatDate(m.date)}`).join(" and ");
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 const fmtWeekday = (iso: string) => new Date(iso).toLocaleDateString("en-US", { weekday: "long" });
@@ -217,7 +241,7 @@ function hearingLede(entry: DocketEntry, today: string): Lede {
   const e = entry.event;
   const lead = entry.hearings[0];
   const others = entry.hearings.slice(1, 4);
-  const who = e.body ? BODY_LABELS[e.body] ?? e.body : e.title;
+  const who = e.body ? bodyLabel(e.body) : e.title;
   const when = e.starts_at ? `${relativeDay(e.starts_at, today)} at ${fmtTime(e.starts_at)}` : "soon";
   return {
     eyebrow: `Public hearing · ${who} · ${e.starts_at ? `${fmtShort(e.starts_at)}, ${fmtTime(e.starts_at)}` : ""}`,
@@ -281,7 +305,13 @@ function hearingLede(entry: DocketEntry, today: string): Lede {
 const plainTitle = (title: string) =>
   title
     .replace(/^(public hearing|council action|consideration|discussion)( and (council )?(action|consideration))?( on| of)? (the )?(proposed )?/i, "")
-    .replace(/^./, (c) => c.toLowerCase());
+    // the County files "Board Adoption of the 2027 Legislative Program"
+    .replace(/^(board|council) (adoption|approval|endorsement|authorization) of /i, "")
+    // lowercase a leading common word, not an acronym or a name ("ADU", "Tysons")
+    .replace(/^([A-Z])([a-z]+)\b/, (w, first: string, rest: string) =>
+      /^(a|an|the|amendments?|adoption|approval|appropriation|authorization|request|resolution|ordinance|proposed|consideration)$/i.test(w)
+        ? first.toLowerCase() + rest
+        : w);
 
 const clock = (seconds: number) => {
   const s = Math.floor(seconds);
@@ -291,31 +321,35 @@ const clock = (seconds: number) => {
 };
 
 function contestedLede(d: Decision): Lede {
-  const who = BODY_LABELS[d.body] ?? d.body;
-  const verb = d.badge === "FAILED" ? "rejected" : `split ${d.tally || ""} on`.replace("  ", " ");
+  const who = bodyLabel(d.body);
+  // the project the item is filed under says what it is better than the
+  // agenda's sentence about it
+  const headlineTitle = d.project ?? clip(plainTitle(d.title), 120);
+  const verb =
+    d.badge === "FAILED" ? "rejected" : d.badge === "DENIED" ? `denied${d.tally ? `, ${d.tally},` : ""}` : `split ${d.tally || ""} on`.replace("  ", " ");
   const others = d.otherTallies.length
     ? ` ${d.otherTallies.length === 1 ? "A second motion on the item went" : "Other motions on the item went"} ${d.otherTallies.join(", ")}.`
     : "";
   return {
-    eyebrow: `${d.badge === "FAILED" ? "Failed vote" : "Split vote"} · ${who} · ${fmtShort(d.date)}`,
+    eyebrow: `${d.badge === "FAILED" ? "Failed vote" : d.badge === "DENIED" ? "Denied" : "Split vote"} · ${who} · ${fmtShort(d.date)}`,
     headline: (
       <>
         {who} {verb}{" "}
         <Link href={`/meetings/${d.meetingId}`} className="underline decoration-sage/50 decoration-2 underline-offset-[6px] hover:decoration-forest">
-          {clip(plainTitle(d.title), 120)}
+          {headlineTitle}
         </Link>
-        .
+        {headlineTitle.endsWith("…") ? "" : "."}
       </>
     ),
     // the dissenter's own words lead when the transcript has them
     said: d.said
       ? { text: d.said.text, speaker: d.said.speaker, slug: d.said.slug, href: d.said.watch_url, at: clock(d.said.start_seconds) }
       : undefined,
-    quote: !d.said && d.text ? clip(d.text, 220) : undefined,
+    quote: !d.said && quotable(d.text) ? clip(d.text, 220) : undefined,
     meta: (
       <>
-        {d.dissent.length > 0 && <>Voting no: {d.dissent.join(", ")}.</>}
-        {d.tieBroken && (d.body === "city_council" ? " The Mayor broke the tie." : " It carried on a tie-breaking vote.")}
+        {d.dissent.length > 0 && <>{dissentLabel(d.badge === "DENIED" ? "denied" : null)}: {d.dissent.join(", ")}.</>}
+        {d.tieBroken && (d.body === legislativeBody()?.key && legislativeBody()?.roles.includes("Mayor") ? " The Mayor broke the tie." : " It carried on a tie-breaking vote.")}
         {others}{" "}
         {!d.said && d.watchUrl && (
           <>
@@ -335,7 +369,7 @@ function contestedLede(d: Decision): Lede {
 
 function meetingLede(entry: DocketEntry, today: string): Lede {
   const e = entry.event;
-  const who = e.body ? BODY_LABELS[e.body] ?? e.body : e.title;
+  const who = e.body ? bodyLabel(e.body) : e.title;
   const top = entry.rest.slice(0, 3);
   return {
     eyebrow: `Next meeting · ${who} · ${e.starts_at ? `${fmtShort(e.starts_at)}, ${fmtTime(e.starts_at)}` : ""}`,
@@ -401,7 +435,7 @@ function Masthead({ latest }: { latest: string }) {
       <div>
         <div className="font-display text-[30px] font-medium leading-none tracking-[-0.4px] text-ink sm:text-[34px]">The Briefing</div>
         <div className="mt-1.5 text-[12px] font-semibold uppercase tracking-[1.2px] text-muted">
-          City of Fairfax, VA · Week of {latest}
+          {jurisdiction()?.identity.short_name}, {jurisdiction()?.identity.state_abbr} · Record through {latest}
         </div>
       </div>
       <div className="flex items-center justify-end gap-3">
@@ -424,10 +458,10 @@ function AskBand({ election }: { election: boolean }) {
             <span className="text-[11px] font-semibold uppercase tracking-[1.2px] text-muted">Ask the hound</span>
           </div>
           <h2 id="ask-band" className="font-display text-[22px] font-medium leading-tight tracking-[-0.2px] text-ink">
-            Ask the hound anything about the city.
+            Ask the hound anything about the {noun()}.
           </h2>
           <p className="mt-1.5 text-[13px] leading-snug text-muted">
-            It reads votes, transcripts, the project wiki, member records and election dates, and cites every answer.
+            It reads votes, transcripts, the project wiki{hasElection() ? ", member records and election dates" : " and member records"}, and cites every answer.
           </p>
         </div>
         <div className="min-w-0 flex-1">
@@ -436,7 +470,7 @@ function AskBand({ election }: { election: boolean }) {
               name="q"
               required
               aria-label="Your question"
-              placeholder="What has the council decided about affordable housing?"
+              placeholder={jurisdiction()?.display.ask_placeholder || "What has the council decided about affordable housing?"}
               className="min-w-0 flex-1 bg-transparent py-1.5 text-[15px] text-ink outline-none placeholder:text-muted-soft"
             />
             <button className="shrink-0 rounded-md bg-forest px-4 py-2 text-sm font-semibold text-canvas hover:bg-forest-deep">
@@ -452,7 +486,7 @@ function AskBand({ election }: { election: boolean }) {
                 Compare every candidate on the November 3 ballot →
               </Link>
             )}
-            {ASK_SUGGESTIONS.map((q) => (
+            {askSuggestions().map((q) => (
               <Link
                 key={q}
                 href={`/ask?q=${encodeURIComponent(q)}`}
@@ -589,7 +623,7 @@ function Docket({
                     href={`/meetings/upcoming/${encodeURIComponent(e.event_id)}`}
                     className="underline-offset-2 hover:underline"
                   >
-                    {e.body ? BODY_LABELS[e.body] ?? e.body : e.title}
+                    {e.body ? bodyLabel(e.body) : e.title}
                   </Link>
                 </div>
               </div>
@@ -725,7 +759,7 @@ function Moved({ rows, fresh, days }: { rows: Row[]; fresh: EntityChange[]; days
             const vote = row.kind === "move" ? row.vote : row.d;
             const why = [
               clip(row.kind === "move" ? unlabel(row.c.update_text) : row.d.text, 150),
-              vote?.dissent.length ? `No: ${vote.dissent.join(", ")}.` : "",
+              vote?.dissent.length ? `${vote.badge === "DENIED" ? "To approve" : "No"}: ${vote.dissent.join(", ")}.` : "",
             ]
               .filter(Boolean)
               .join(" ");
@@ -758,7 +792,7 @@ function Moved({ rows, fresh, days }: { rows: Row[]; fresh: EntityChange[]; days
                 <div className="text-[12px] text-muted md:text-right">
                   <BodyTag body={body} className="md:hidden" />
                   <span className="md:hidden"> · </span>
-                  <span className="hidden md:inline">{BODY_LABELS[body]?.replace("City ", "") ?? body} · </span>
+                  <span className="hidden md:inline">{bodyLabel(body).replace("City ", "")} · </span>
                   {fmtShort(date)}
                 </div>
               </li>
@@ -769,9 +803,9 @@ function Moved({ rows, fresh, days }: { rows: Row[]; fresh: EntityChange[]; days
               <Link href={`/topics?days=${days}`} className="underline-offset-2 hover:text-ink hover:underline">
                 {cap(plural(fresh.length, "topic"))} first appeared on the record
                 {top && top.n > 1 && byMeeting.size > 1
-                  ? `, ${top.n} of them at the ${BODY_LABELS[top.body] ?? top.body} meeting on ${fmtShort(top.date)}`
+                  ? `, ${top.n} of them at the ${bodyLabel(top.body)} meeting on ${fmtShort(top.date)}`
                   : top && byMeeting.size === 1
-                    ? `, all at the ${BODY_LABELS[top.body] ?? top.body} meeting on ${fmtShort(top.date)}`
+                    ? `, all at the ${bodyLabel(top.body)} meeting on ${fmtShort(top.date)}`
                     : ""}
                 .
               </Link>
@@ -820,7 +854,7 @@ function Attention({ panels }: { panels: { body: string; hot: HotTopicsResponse 
   const max = Math.max(1, ...shown.map((r) => r.topic.seconds));
   const transcribed = panels
     .filter((p) => p.hot.meetings.length)
-    .map((p) => `${p.hot.meetings.length} ${BODY_LABELS[p.body] ?? p.body}`)
+    .map((p) => `${p.hot.meetings.length} ${bodyLabel(p.body)}`)
     .join(" and ");
   return (
     <section>
@@ -891,7 +925,7 @@ function Attention({ panels }: { panels: { body: string; hot: HotTopicsResponse 
             {panels.map((p) => (
               <span key={p.body} className="flex items-center gap-1.5">
                 <span aria-hidden className={`h-2 w-2 rounded-full ${bodyDot(p.body)}`} />
-                {BODY_LABELS[p.body] ?? p.body}
+                {bodyLabel(p.body)}
               </span>
             ))}
             <span>Named discussion time across {transcribed || "no"} transcribed meetings, last 60 days. Percent is the share of all those hours; each square is one meeting, oldest first, with a count of the meetings that named the topic.</span>
@@ -918,10 +952,11 @@ export default async function Briefing() {
   // A front page of independent parts: one failing endpoint blanks its own
   // part, not the page. Only the meetings list is load-bearing enough to fall
   // through to the error boundary.
-  const [meetings, hotCouncil, hotPC, upcoming, changes] = await Promise.all([
+  await getJurisdiction();
+  const bodies = hotBodies();
+  const [meetings, hots, upcoming, changes] = await Promise.all([
     api.meetings(new URLSearchParams({ limit: "8" })),
-    api.hotTopics("city_council").catch(() => NO_HOT),
-    api.hotTopics("planning_commission").catch(() => NO_HOT),
+    Promise.all(bodies.map((b) => api.hotTopics(b.key).catch(() => NO_HOT))),
     api.upcoming().catch(() => [] as UpcomingEvent[]),
     api.changes(WINDOW_DAYS, 100).catch(() => NO_CHANGES),
   ]);
@@ -950,7 +985,7 @@ export default async function Briefing() {
 
   const decisions = deriveDecisions(meetingDetails);
   const substantive = decisions.filter((d) => !isConsent(d));
-  const contested = substantive.filter((d) => d.split || d.badge === "FAILED");
+  const contested = substantive.filter((d) => d.split || d.badge === "FAILED" || d.badge === "DENIED");
 
   // The lede, in order of consequence: a hearing within days, a contested
   // vote, the next meeting with tracked business, then the plain count.
@@ -1029,10 +1064,7 @@ export default async function Briefing() {
         <Docket entries={docket} advisory={advisory} today={today} />
         <Moved rows={rows} fresh={fresh} days={changes.days} />
         <Attention
-          panels={[
-            { body: "city_council", hot: hotCouncil },
-            { body: "planning_commission", hot: hotPC },
-          ]}
+          panels={bodies.map((b, i) => ({ body: b.key, hot: hots[i] }))}
         />
       </div>
     </div>

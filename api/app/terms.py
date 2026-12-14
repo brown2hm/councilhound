@@ -1,125 +1,30 @@
-"""When a member's seat is next decided: each body's term schedule, pinned
-from official sources like every other jurisdiction fact, read for one
-person with any per-seat override. Shared by the members routes and /ask
-so both state the same dates from the same source.
-
-(The multi-jurisdiction branch keeps these in bodies[].terms of the
-jurisdiction YAML; until it merges, the City's schedules live here.)"""
+"""When a member's seat is next decided: the body's pinned term schedule
+(jurisdictions/<slug>.yaml bodies[].terms) read for one person, with any
+per-seat override. Shared by the members routes and /ask so both state
+the same dates from the same source."""
 import datetime
-from dataclasses import dataclass, field
 
 from app import results
-from councilhound.bodies import BODIES
+from councilhound.bodies import REGISTRY
 from councilhound.entities import display_name
 from councilhound.people import last_name
 
-_D = datetime.date
+# the City's official sample ballot for November 3 2026, cited by the
+# candidate sources in /ask
 _BALLOT = ("https://www.fairfaxva.gov/files/assets/city/v/1/elections/documents/"
            "sample-ballots/sample-ballot-nov2026-full.pdf")
 
 
-@dataclass(frozen=True)
-class TermSeat:
-    name: str
-    term_ends: datetime.date | None = None
-    on_ballot: bool | None = None      # on the ballot dated Terms.ballot_date
-    note: str | None = None
-
-
-@dataclass(frozen=True)
-class Terms:
-    selection: str                     # 'elected' | 'appointed'
-    source: str                        # URL the schedule was read from
-    verified: datetime.date            # when it was last checked
-    appointed_by: str | None = None
-    term_years: int | None = None
-    staggered: bool = False
-    term_ends: datetime.date | None = None   # when every seat's term ends together
-    next_election: datetime.date | None = None
-    seats_up: str | None = None
-    # the most recent official ballot, (contest as printed, candidates), and
-    # its date: next_election's ballot until that election is held, then the
-    # one just decided (its outcome is in app.results) until the next is out
-    ballot_date: datetime.date | None = None
-    candidates: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    members: tuple[TermSeat, ...] = field(default_factory=tuple)
-    note: str | None = None
-
-
-TERMS: dict[str, Terms] = {
-    # Charter §3.1: Mayor and all six at-large seats elected together every
-    # two years at the November general election, terms from January 1.
-    # Candidates as printed on the City's official sample ballot for
-    # November 3 2026; who won is in app.results. Sitting members serve to
-    # December 31; the members-elect take office January 1 2027.
-    "city_council": Terms(
-        selection="elected", term_years=2, term_ends=_D(2026, 12, 31),
-        next_election=_D(2028, 11, 7), seats_up="Mayor and all six council seats",
-        ballot_date=_D(2026, 11, 3),
-        candidates=(
-            ("Mayor (vote for one)", ("Kirsten Sides Lockhart", 'Thomas D. "Tom" Peterson')),
-            ("City Council (vote for not more than six)", (
-                "Stacy R. Hall", "Rachel M McQuillen", "Anthony T. Amos", "Sandi W. Slappey Brown",
-                "Kelly M. O'Brien", "Russell A. Jones", "Stephen S. Kim", "Susan Hartley Kuiler",
-                "María José Padmore", "Steve S Chang", "Jessica L. Lough")),
-        ),
-        members=(
-            TermSeat("Catherine S. Read", on_ballot=False,
-                     note="Did not seek a third term as Mayor; leaves office December 31 2026."),
-            TermSeat("Billy M. Bates", on_ballot=False,
-                     note="Did not seek reelection; leaves office December 31 2026."),
-            TermSeat("Stacey D. Hardy-Chandler", on_ballot=False,
-                     note="Did not seek reelection; leaves office December 31 2026."),
-            TermSeat("Thomas D. Peterson", on_ballot=True,
-                     note="Ran for Mayor on November 3 2026 and was not elected; the current Council "
-                          "term ends December 31 2026."),
-            TermSeat("Stacy R. Hall", on_ballot=True,
-                     note="Reelected to Council on November 3 2026 for the term from January 1 2027."),
-            TermSeat("Rachel M. McQuillen", on_ballot=True,
-                     note="Reelected to Council on November 3 2026 for the term from January 1 2027."),
-            TermSeat("Anthony T. Amos", on_ballot=True,
-                     note="Reelected to Council on November 3 2026 for the term from January 1 2027."),
-        ),
-        source="https://www.fairfaxva.gov/Government/Council/Mayor-and-Council-Members",
-        verified=_D(2026, 11, 9),
-    ),
-    # seven seats appointed by Council to staggered four-year terms;
-    # expirations from the City's boards and commissions roster
-    "planning_commission": Terms(
-        selection="appointed", appointed_by="City Council", term_years=4, staggered=True,
-        members=(
-            TermSeat("James E. Feather", _D(2027, 4, 9)),
-            TermSeat("Kirsten S. Lockhart", _D(2029, 12, 21),
-                     note="Elected Mayor on November 3 2026; takes office January 1 2027."),
-            TermSeat("Tassos G. McCarthy", _D(2026, 12, 31)),
-            TermSeat("Paul Cunningham", _D(2027, 12, 31)),
-            TermSeat("Matthew T. Rice", _D(2028, 2, 11)),
-            TermSeat("Daniel F. Drummond", _D(2028, 4, 9), note="Appointed September 22 2026."),
-        ),
-        note="One of the seven seats was vacant when checked.",
-        source="https://fairfax.granicus.com/boards/w/85f2b8dc41dad80d/boards/17650",
-        verified=_D(2026, 10, 3),
-    ),
-    # all five at-large seats elected together in even-numbered years for
-    # two-year terms (the schools' About the School Board page; the 2024
-    # members were sworn in to two-year terms). All five on the November 3
-    # 2026 ballot ("vote for not more than five") were elected; app.results.
-    "school_board": Terms(
-        selection="elected", term_years=2, next_election=_D(2028, 11, 7),
-        seats_up="all five School Board seats", ballot_date=_D(2026, 11, 3),
-        candidates=(("School Board (vote for not more than five)", (
-            "Carolyn S. Pitches", "Amit Sarah Hickman", "Kristina M. Cecere",
-            "Sarah M. Kelsey", "Lauren A. Bartelme")),),
-        source="https://www.cityoffairfaxschools.org/apps/pages/index.jsp?uREC_ID=1663433&type=d&pREC_ID=1812348",
-        verified=_D(2026, 11, 9),
-    ),
-}
+def schedule(body_key: str):
+    """The body's pinned Terms from the jurisdiction config, or None."""
+    body = REGISTRY.bodies.get(body_key)
+    return body.terms if body else None
 
 
 def _seat(seats, name: str | None):
     """The seat entry for this member: by display name (initials dropped,
     so "Rachel McQuillen" finds "Rachel M. McQuillen"), else by last name
-    when only one seat has it."""
+    when only one seat has it (the County PC has two Thomases)."""
     if not name:
         return None
     exact = [s for s in seats if display_name(s.name).lower() == display_name(name).lower()]
@@ -134,9 +39,9 @@ def term_for(body_key: str | None, name: str | None,
     """{selection, appointed_by, term_years, term_ends, next_election,
     on_ballot, seats_up, note, source, verified} for this member, or None
     when the body has no pinned schedule."""
-    terms = TERMS.get(body_key or "")
-    body = BODIES.get(body_key or "")
-    if terms is None or body is None:
+    body = REGISTRY.bodies.get(body_key or "")
+    terms = body.terms if body else None
+    if terms is None:
         return None
     today = today or datetime.date.today()
     seat = _seat(terms.members, name)
@@ -160,21 +65,24 @@ def term_for(body_key: str | None, name: str | None,
         "ballot_date": terms.ballot_date.isoformat() if terms.ballot_date else None,
         "seats_up": terms.seats_up,
         "note": " ".join(n for n in (terms.note, seat.note if seat else None) if n) or None,
+        # this member's own line (how the last election went for them, when
+        # they were appointed), without the body-wide note
+        "seat_note": seat.note if seat else None,
         "source": terms.source,
         "verified": terms.verified.isoformat(),
     }
 
 
-def decided(terms: Terms) -> list[dict]:
+def decided(terms) -> list[dict]:
     """Each contest on the body's pinned ballot with its result: who was
     elected and the count's status. Empty when no result is on file."""
     out = []
-    for contest, names in terms.candidates:
+    for c in terms.candidates:
         r = next((r for r in results.RESULTS.values()
-                  if {n for n, _ in r.votes} == set(names)), None)
+                  if {n for n, _ in r.votes} == set(c.names)), None)
         if r is None or terms.ballot_date != results.ELECTION_DAY:
             continue
-        out.append({"contest": contest, "seats": r.seats, "elected": r.winners(),
+        out.append({"contest": c.contest, "seats": r.seats, "elected": r.winners(),
                     "status": results.STATUS, "as_of": results.AS_OF.isoformat(),
                     "source": results.SOURCE})
     return out
@@ -183,19 +91,20 @@ def decided(terms: Terms) -> list[dict]:
 def body_terms(body_key: str, today: datetime.date | None = None) -> dict | None:
     """The body-wide schedule, with the official candidate list while the
     ballot is ahead and who was elected once it is decided."""
-    terms = TERMS.get(body_key)
-    if terms is None or body_key not in BODIES:
+    body = REGISTRY.bodies.get(body_key)
+    if body is None or body.terms is None:
         return None
+    terms = body.terms
     today = today or datetime.date.today()
     out = term_for(body_key, None, today)
     ahead = bool(terms.ballot_date and terms.ballot_date >= today)
-    out["candidates"] = ([{"contest": contest, "names": list(names)}
-                          for contest, names in terms.candidates] if ahead else [])
+    out["candidates"] = ([{"contest": c.contest, "names": list(c.names)}
+                          for c in terms.candidates] if ahead else [])
     out["decided"] = [] if ahead else decided(terms)
     out["seats"] = [
         {"name": s.name, "term_ends": s.term_ends.isoformat() if s.term_ends else None,
          "on_ballot": s.on_ballot, "note": s.note}
-        for s in terms.members
+        for s in body.terms.members
     ]
     return out
 

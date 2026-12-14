@@ -10,7 +10,7 @@ from app.routers.election import _NUMBERS, _VOTE_FOR
 
 def _ballot_order(contest: str) -> list[str]:
     body, label = candidates.CONTESTS[contest]
-    return list(dict(terms.TERMS[body].candidates)[label])
+    return list({c.contest: c.names for c in terms.schedule(body).candidates}[label])
 
 
 # ---------------------------------------------------------------- the data
@@ -97,6 +97,8 @@ def test_member_pages_link_on_full_name_only(client, db):
         EntityAlias(entity_id=brown.id, alias="Commissioner Brown"),
     ])
     db.commit()
+    from tests.test_members import memberships_from_aliases
+    memberships_from_aliases(db)
 
     e = client.get("/election/").json()
     cands = {x["ballot_name"]: x for c in e["contests"] for x in c["candidates"]}
@@ -128,7 +130,7 @@ def test_seat_notes_agree_with_the_count():
     from councilhound.people import last_name
     won = {last_name(n).lower() for r in results.RESULTS.values() for n in r.winners()}
     for body in ("city_council", "school_board"):
-        for seat in terms.TERMS[body].members:
+        for seat in terms.schedule(body).members:
             if seat.note and "Reelected" in seat.note:
                 assert last_name(seat.name).lower() in won, seat.name
             if seat.note and "not elected" in seat.note:

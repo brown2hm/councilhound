@@ -18,7 +18,7 @@ def _ballot() -> dict[str, str]:
     """Every name on the sample ballot -> its contest key."""
     keys = {label: key for key, (_, label) in candidates.CONTESTS.items()}
     return {name: keys[contest]
-            for t in terms.TERMS.values() for contest, names in t.candidates for name in names}
+            for t in (b.terms for b in terms.REGISTRY.bodies.values() if b.terms) for contest, names in ((c.contest, c.names) for c in t.candidates) for name in names}
 
 
 # ---------------------------------------------------------------- the data

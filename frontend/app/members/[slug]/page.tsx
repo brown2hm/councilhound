@@ -4,7 +4,8 @@ import FollowButton from "@/components/FollowButton";
 import MemberLedger from "@/components/MemberLedger";
 import { AlignmentList, CategoryBars, MattersList, MeetingStrip, NoVotesByMember, SplitBar, SplitPatterns } from "@/components/MemberRecord";
 import StatusBadge from "@/components/StatusBadge";
-import { api, BODY_SHORT, bodyLabel, formatDate, type MemberDetail, type MemberVote } from "@/lib/api";
+import { api, formatDate, seatLabel, type MemberDetail, type MemberVote } from "@/lib/api";
+import { bodyLabel, bodyShort, getJurisdiction } from "@/lib/jurisdiction";
 import { requireRecord } from "@/lib/not-found";
 import { resultLine, subjectOf } from "@/lib/subject";
 
@@ -13,10 +14,10 @@ export const dynamic = "force-dynamic";
 const getMember = cache((slug: string) => api.member(slug));
 
 export async function generateMetadata({ params }: { params: { slug: string } }) {
-  const member = await requireRecord(getMember(params.slug));
+  const [member, j] = await Promise.all([requireRecord(getMember(params.slug)), getJurisdiction()]);
   return {
     title: member.name,
-    description: `${member.name}'s record in City of Fairfax meetings: ${member.record.votes} votes, where the no votes fall, who they vote with, and positions recorded in the minutes.`,
+    description: `${member.name}'s record in ${j.identity.short_name} meetings: ${member.record.votes} votes, where the no votes fall, who they vote with, and positions recorded in the minutes.`,
   };
 }
 
@@ -34,9 +35,9 @@ function lede(m: MemberDetail): string {
   const first = firstName(m.name);
   const isMayor = m.roles.includes("Mayor");
   if (r.votes === 0) return `No recorded votes yet${isMayor ? "; the mayor votes only to break a tie" : ""}.`;
-  const body = m.body ? BODY_SHORT[m.body] ?? "" : "";
+  const body = m.body ? bodyShort(m.body) : "";
   const parts = [
-    `${r.votes} recorded ${r.votes === 1 ? "vote" : "votes"} in ${r.meetings} ${body} ${r.meetings === 1 ? "meeting" : "meetings"} since ${r.first_vote ? monthYear(r.first_vote) : ""}${isMayor ? ", cast only to break ties" : ""}.`,
+    `${r.votes} recorded ${r.votes === 1 ? "vote" : "votes"} in ${r.meetings} ${body} ${r.meetings === 1 ? "meeting" : "meetings"} since ${r.first_vote ? monthYear(r.first_vote) : ""}${isMayor && r.votes <= r.contested ? ", cast only to break ties" : ""}.`,
   ];
   if (r.contested > 0) {
     const mt = r.minority;
@@ -88,11 +89,11 @@ function NoVotesByMatter({ member }: { member: MemberDetail }) {
   }
   return (
     <section className="border-t-2 border-ink pt-4">
-      <h2 className="text-[22px] font-semibold tracking-[-0.3px]">
+      <h2 className="font-display text-[22px] font-medium tracking-[-0.2px]">
         The {nos.length} no {nos.length === 1 ? "vote" : "votes"}
       </h2>
       <p className="mb-2 mt-1 text-[13px] text-muted">
-        Grouped by what was before the {member.body ? BODY_SHORT[member.body] : "body"}. The tally is the whole body&apos;s; &ldquo;with&rdquo; names who voted no alongside{" "}
+        Grouped by what was before the {member.body ? bodyShort(member.body) : "body"}. The tally is the whole body&apos;s; &ldquo;with&rdquo; names who voted no alongside{" "}
         {firstName(member.name)}.
       </p>
       {Array.from(groups.entries()).map(([name, g]) => (
@@ -142,6 +143,7 @@ function Stat({ value, label }: { value: string | number; label: string }) {
 }
 
 export default async function MemberPage({ params }: { params: { slug: string } }) {
+  await getJurisdiction();
   const member = await requireRecord(getMember(params.slug));
   const r = member.record;
   const first = firstName(member.name);
@@ -152,6 +154,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
   const eyebrow = [
     member.is_current ? null : "Former",
     member.roles.join(" · ") || "Member",
+    seatLabel(member.district),
     member.body ? bodyLabel(member.body) : null,
     r.first_vote ? `on the record since ${monthYear(r.first_vote)}` : null,
     r.meetings > 1 ? `${r.meetings} meetings` : null,
@@ -179,7 +182,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
   const categories = r.comparisons && member.categories.length >= 2 && (
     <section className="border-t-2 border-ink pt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[22px] font-semibold tracking-[-0.3px]">Where the no votes fall</h2>
+        <h2 className="font-display text-[22px] font-medium tracking-[-0.2px]">Where the no votes fall</h2>
         <span className="text-[11px] text-muted">
           <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-[3px] bg-forest opacity-20" />
           votes cast
@@ -195,7 +198,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
   const mattersShown = member.matters.filter((m) => m.n >= 2);
   const matters = mattersShown.length >= 3 && (
     <section className="border-t-2 border-ink pt-4">
-      <h2 className="text-[22px] font-semibold tracking-[-0.3px]">The matters {first} has voted on most</h2>
+      <h2 className="font-display text-[22px] font-medium tracking-[-0.2px]">The matters {first} has voted on most</h2>
       <p className="mb-2 mt-1 text-[13px] text-muted">
         Every motion links to the topic it was about. Several motions on one night count separately.
       </p>
@@ -205,7 +208,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
 
   const commentary = member.commentary.length > 0 && (
     <section className="border-t-2 border-ink pt-4">
-      <h2 className="text-[22px] font-semibold tracking-[-0.3px]">On the record</h2>
+      <h2 className="font-display text-[22px] font-medium tracking-[-0.2px]">On the record</h2>
       <p className="mb-1.5 mt-1 text-[13px] text-muted">
         What the minutes and transcripts record {first} saying, by topic. {member.commentary.length} topics.
       </p>
@@ -238,7 +241,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
       <div className="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-8">
           <div>
-            <h1 className="mb-2.5 text-[36px] font-medium leading-[1.1] tracking-[-0.7px]">{member.name}</h1>
+            <h1 className="font-display mb-2.5 text-[36px] font-medium leading-[1.1] tracking-[-0.4px]">{member.name}</h1>
             <p className="max-w-[70ch] text-[19px] leading-[1.45] tracking-[-0.2px] text-body-strong">{lede(member)}</p>
             {upcoming && <div className="mt-6">{upcoming}</div>}
           </div>
@@ -247,7 +250,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
           {matters}
           {commentary}
           <section className="border-t-2 border-ink pt-4">
-            <h2 className="mb-3 text-[22px] font-semibold tracking-[-0.3px]">Voting record</h2>
+            <h2 className="mb-3 font-display text-[22px] font-medium tracking-[-0.2px]">Voting record</h2>
             <MemberLedger votes={member.votes} possessive={`${first}’s`} />
           </section>
         </div>
@@ -261,6 +264,14 @@ export default async function MemberPage({ params }: { params: { slug: string } 
                 {r.votes === 1 ? "vote" : "votes"} in {r.meetings} {r.meetings === 1 ? "meeting" : "meetings"}
               </span>
             </div>
+            {(r.estimated ?? 0) > 0 && (
+              <div className="mt-1 text-[12px] text-muted">
+                {r.estimated === r.votes ? "All" : `${r.estimated} of these`} estimated from the meeting recordings
+                {r.status?.official_through
+                  ? `; the official record is posted only through ${formatDate(r.status.official_through)}.`
+                  : "; no official record has been posted yet."}
+              </div>
+            )}
             {r.votes > 0 && <SplitBar stats={member.vote_stats} className="my-2.5" />}
             {r.votes > 0 && (
               <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] text-muted">
@@ -285,7 +296,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
                   .{" "}
                 </>
               )}
-              {isMayor && "The mayor votes only to break a tie. "}
+              {isMayor && r.votes <= r.contested && "The mayor votes only to break a tie. "}
               {r.last_vote && !member.is_current && `Last vote ${formatDate(r.last_vote)}.`}
             </div>
             <div className="mt-3.5">
@@ -295,7 +306,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
 
           {r.comparisons && votingColleagues.length > 0 && (
             <div>
-              <div className="mb-1 text-xs font-semibold uppercase tracking-[1.5px] text-muted">No votes, current {member.body ? BODY_SHORT[member.body] : "members"}</div>
+              <div className="mb-1 text-xs font-semibold uppercase tracking-[1.5px] text-muted">No votes, current {member.body ? bodyShort(member.body) : "members"}</div>
               <p className="mb-2.5 text-[12px] text-muted">Members who joined later have fewer votes on record.</p>
               <NoVotesByMember colleagues={member.colleagues} self={{ slug: member.slug, name: member.name, no_votes: member.vote_stats.no ?? 0 }} />
             </div>
@@ -315,7 +326,7 @@ export default async function MemberPage({ params }: { params: { slug: string } 
           {r.comparisons && member.splits.length > 0 && (
             <div>
               <div className="mb-1 flex items-baseline justify-between">
-                <span className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">How the {member.body ? BODY_SHORT[member.body] : "body"} splits</span>
+                <span className="text-xs font-semibold uppercase tracking-[1.5px] text-muted">How the {member.body ? bodyShort(member.body) : "body"} splits</span>
                 <span className="text-[11px] text-muted">
                   <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full bg-forest" />
                   yes
