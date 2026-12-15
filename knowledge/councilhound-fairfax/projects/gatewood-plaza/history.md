@@ -7,7 +7,7 @@ generated:
   by: process:councilhound-okf
   at: '2025-02-10T00:00:00Z'
 timestamp: '2025-02-10'
-stale_after: '2026-09-22T23:00:00Z'
+stale_after: '2026-12-29T00:00:00Z'
 ---
 
 <!-- Pipeline-owned page: regenerated from the meeting record. Edits here will be overwritten. -->
@@ -21,7 +21,7 @@ stale_after: '2026-09-22T23:00:00Z'
 
 ## 2025-02-04 — City Council Work Session
 
-**Agenda item 1c**: Discussion on a request for rezoning from the RM Residential Medium and CR Commercial Retail zoning districts to CR Commercial Retail, a comprehensive plan amendment, a special use permit, and nine special exceptions for Gatewood Plaza, 10201 Fairfax Boulevard
+**Agenda item 1c**: Discussion on a request for rezoning from the RM Residential Medium and CR Commercial Retail zoning districts to CR Commercial Retail, a comprehensive plan amendment, a special use permit, and nine special exceptions for Gatewood Plaza, 10201 Fairfax Boulevard ([watch the moment](https://fairfax.granicus.com/MediaPlayer.php?view_id=13&clip_id=4088&starttime=4167&entrytime=4167))
 - Outcome: Discussed per the agenda. No formal action taken; this was a work session discussion only.
 - [1c] A request for rezoning from RM Residential Medium and CR Commercial Retail to CR Commercial Retail, along with a comprehensive plan amendment, a special use permit, and nine special exceptions for Gatewood Plaza was discussed at this work session. No formal action was taken.
 - Status after: **proposed**

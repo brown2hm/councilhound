@@ -31,3 +31,8 @@
 ## 2026-09-19
 
 - Meeting history updated through 2026-06-23.
+
+## 2026-12-14
+
+- Meeting history updated through 2026-12-08.
+- Added September 14, 2026 School Board presentation (amphitheater and trail elements on school grounds, board to recommend to Council) and December 8, 2026 Council consent-agenda approval of School Board's request to remove items from the project; added open question about removed items and pending School Board recommendation. (curator: claude-sonnet-4-6, through 2026-12-08)

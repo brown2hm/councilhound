@@ -8,7 +8,7 @@ generated:
   by: process:councilhound-okf
   at: '2026-07-13T00:00:00Z'
 timestamp: '2026-07-13'
-stale_after: '2026-09-22T23:00:00Z'
+stale_after: '2026-12-29T00:00:00Z'
 ---
 
 <!-- Pipeline-owned page: regenerated from the meeting record. Edits here will be overwritten. -->
@@ -23,7 +23,7 @@ stale_after: '2026-09-22T23:00:00Z'
 
 ## 2025-02-04 — City Council Work Session
 
-**Agenda item 1a**: Presentation and discussion by the Planning Commission regarding the proposed FY 26-30 Capital Improvement Program (CIP), Annual Planning Commission Report, and Implementation Guides
+**Agenda item 1a**: Presentation and discussion by the Planning Commission regarding the proposed FY 26-30 Capital Improvement Program (CIP), Annual Planning Commission Report, and Implementation Guides ([watch the moment](https://fairfax.granicus.com/MediaPlayer.php?view_id=13&clip_id=4088&starttime=52&entrytime=52))
 - Outcome: Presented and discussed per the agenda. No formal action taken; this was a work session discussion only.
 - [1a] Implementation Guides were presented and discussed at this work session. No formal action was taken.
 
