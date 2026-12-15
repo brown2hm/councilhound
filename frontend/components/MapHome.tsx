@@ -10,6 +10,7 @@ import type { DistrictMap, DistrictSeat, ProjectChangeItem } from "@/lib/api";
 import corridorData from "@/lib/corridors.json";
 import { bodyLabel, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
 import { paintPaper } from "@/lib/mapPaper";
+import { stripMarkers } from "@/lib/markers";
 import tokens from "@/lib/tokens.json";
 
 const C = tokens.color;
@@ -410,7 +411,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
                   {formatDay(m.date)} · {bodyName(m.body)}
                 </Link>
                 {m.agenda_item_title && <span className="text-muted"> · {m.agenda_item_title}</span>}
-                {m.update_text && <span className="mt-0.5 block text-body line-clamp-2">{m.update_text}</span>}
+                {m.update_text && <span className="mt-0.5 block text-body line-clamp-2">{stripMarkers(m.update_text)}</span>}
               </li>
             ))}
           </ul>
@@ -708,6 +709,11 @@ export default function MapHome({
         });
         map.on("load", () => {
           if (!map) return;
+          // phones: the credits open as two lines over the map's buttons;
+          // start them folded behind their (i), as MapLibre does after a drag
+          if (!window.matchMedia("(min-width: 640px)").matches) {
+            container.current?.querySelector(".maplibregl-compact-show")?.classList.remove("maplibregl-compact-show");
+          }
           if (theme === "paper") paintPaper(map);
           const light = THEMES[theme].ui === "light";
           const firstSymbol = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
@@ -1141,25 +1147,33 @@ export default function MapHome({
               Pulsing: newest changes
             </span>
           </div>
-          <div className="pointer-events-auto flex flex-wrap gap-2">
+          {/* phones: one row that scrolls sideways, so the buttons keep off the map */}
+          <div className="pointer-events-auto -mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden">
             <button
               type="button"
               onClick={toggleTour}
               aria-pressed={touring}
               disabled={!n}
-              className="flex min-h-[46px] items-center gap-2.5 rounded-2xl bg-[var(--ch-tour-bg)] px-4 text-[14px] font-semibold text-[color:var(--ch-tour-text)] disabled:opacity-60"
+              className="flex min-h-[40px] shrink-0 items-center gap-2 rounded-2xl bg-[var(--ch-tour-bg)] px-3.5 text-[13px] sm:min-h-[46px] sm:gap-2.5 sm:px-4 sm:text-[14px] font-semibold text-[color:var(--ch-tour-text)] disabled:opacity-60"
             >
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
                 {touring ? <path d="M3 2 H6 V12 H3 Z M8 2 H11 V12 H8 Z" fill="currentColor" /> : <path d="M3 1.5 L12 7 L3 12.5 Z" fill="currentColor" />}
               </svg>
-              {touring ? `Pause tour${tourPosition ? ` (${tourPosition})` : ""}` : tourLabel}
+              {touring ? (
+                `Pause tour${tourPosition ? ` (${tourPosition})` : ""}`
+              ) : (
+                <>
+                  <span className="sm:hidden">Tour</span>
+                  <span className="hidden sm:inline">{tourLabel}</span>
+                </>
+              )}
             </button>
             {touring && tourStops.length > 1 && (
-              <span className="flex overflow-hidden rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] text-[color:var(--ch-panel-strong)]">
-                <button type="button" onClick={() => tourTo(-1)} aria-label="Previous stop" className="min-h-[46px] px-3.5 text-[18px] leading-none hover:bg-[var(--ch-ground)]">
+              <span className="flex shrink-0 overflow-hidden rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] text-[color:var(--ch-panel-strong)]">
+                <button type="button" onClick={() => tourTo(-1)} aria-label="Previous stop" className="min-h-[40px] px-3.5 text-[18px] sm:min-h-[46px] leading-none hover:bg-[var(--ch-ground)]">
                   ‹
                 </button>
-                <button type="button" onClick={() => tourTo(1)} aria-label="Next stop" className="min-h-[46px] border-l border-[color:var(--ch-panel-border)] px-3.5 text-[18px] leading-none hover:bg-[var(--ch-ground)]">
+                <button type="button" onClick={() => tourTo(1)} aria-label="Next stop" className="min-h-[40px] border-l sm:min-h-[46px] border-[color:var(--ch-panel-border)] px-3.5 text-[18px] leading-none hover:bg-[var(--ch-ground)]">
                   ›
                 </button>
               </span>
@@ -1171,7 +1185,7 @@ export default function MapHome({
                 setSelected(null);
                 wholeCity();
               }}
-              className="min-h-[46px] rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] px-4 text-[14px] font-semibold text-[color:var(--ch-panel-strong)]"
+              className="min-h-[40px] shrink-0 whitespace-nowrap rounded-2xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] px-3.5 text-[13px] sm:min-h-[46px] sm:px-4 sm:text-[14px] font-semibold text-[color:var(--ch-panel-strong)]"
             >
               Whole {noun()}
             </button>
@@ -1180,7 +1194,7 @@ export default function MapHome({
                 type="button"
                 onClick={() => setHeatOpen((v) => !v)}
                 aria-pressed={heatOpen}
-                className={`min-h-[46px] rounded-2xl border px-4 text-[14px] font-semibold ${
+                className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-2xl border px-3.5 text-[13px] font-semibold sm:min-h-[46px] sm:px-4 sm:text-[14px] ${
                   heatOpen
                     ? "border-transparent bg-[var(--ch-tour-bg)] text-[color:var(--ch-tour-text)]"
                     : "border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] text-[color:var(--ch-panel-strong)]"
@@ -1195,7 +1209,7 @@ export default function MapHome({
                 type="button"
                 onClick={() => setShowDistricts((v) => !v)}
                 aria-pressed={showDistricts}
-                className={`min-h-[46px] rounded-2xl border px-4 text-[14px] font-semibold ${
+                className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-2xl border px-3.5 text-[13px] font-semibold sm:min-h-[46px] sm:px-4 sm:text-[14px] ${
                   showDistricts
                     ? "border-transparent bg-[var(--ch-tour-bg)] text-[color:var(--ch-tour-text)]"
                     : "border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] text-[color:var(--ch-panel-strong)]"

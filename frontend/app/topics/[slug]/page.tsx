@@ -12,6 +12,7 @@ import StatusBadge from "@/components/StatusBadge";
 import VoteBlock from "@/components/VotePills";
 import { api, formatDate, type EntityDetail, type EntityThread, type TimelineEntry } from "@/lib/api";
 import { splitSentences } from "@/lib/format";
+import { stripMarkers } from "@/lib/markers";
 import { requireRecord } from "@/lib/not-found";
 
 export const revalidate = 300;
@@ -42,7 +43,6 @@ export async function generateMetadata({ params }: { params: { slug: string } })
 
 /** Inline citation markers like "[7a]" that the extractor leaves in update
  * text; the row already names its item. */
-const stripMarkers = (t: string) => t.replace(/\s*\[\w+\]\s*/g, " ").trim();
 
 /** A summary as a lede and paragraphs: the first sentence leads, the rest
  * breaks where the extractor changed subject ("Separately," …), or every

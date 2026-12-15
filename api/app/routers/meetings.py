@@ -308,6 +308,41 @@ def _deferred_here(session: Session, body: str | None, day: datetime.date) -> li
     return rows
 
 
+# a zoning case number: SE-2025-FR-00044, RZ-2026-HM-00003, PCA-2012-MV-008
+_CASE_NUMBER = re.compile(r"^[A-Z]{2,5}[- ]?\d{4}-[A-Z]{2}-\d{3,5}$")
+# how far after a case's name its site's address is still read as that case's
+ADDRESS_REACH = 400
+# a street address standing as its own topic: "7301 Beulah Street Alexandria VA 22315"
+_ADDRESS = re.compile(r"^\d+[A-Z]?\s+\w")
+
+
+def _plain(text: str | None) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", (text or "").lower()).split())
+
+
+def drop_address_repeats(topics: list[dict], positions: dict[str, int] | None = None) -> list[dict]:
+    """Leave out a street address the agenda names only as the site of
+    another topic on the list ("7500 Leesburg Pike…" just after the VEG ER
+    for Pets case it belongs to): it says where, not what, and crowded out
+    the matters themselves on the home page's agenda tickets. `positions`
+    is where each topic (by slug) is first named in the agenda text."""
+    positions = positions or {}
+    matters = [t for t in topics if t["entity_type"] != "location"]
+
+    def site_of_a_matter(t: dict) -> bool:
+        addr = _plain(t["name"])
+        if any(addr in _plain(m.get("agenda_context")) for m in matters):
+            return True
+        at = positions.get(t["slug"])
+        return at is not None and any(
+            0 <= at - positions[m["slug"]] <= ADDRESS_REACH
+            for m in matters if m["slug"] in positions)
+
+    return [t for t in topics
+            if not (t["entity_type"] == "location" and _ADDRESS.match(t["name"] or "")
+                    and not t.get("deferred_from") and site_of_a_matter(t))]
+
+
 def _topic_row(session: Session, entity: Entity, n: int, last_date) -> dict:
     latest = session.execute(
         select(EntityUpdate, Meeting)
@@ -322,9 +357,15 @@ def _topic_row(session: Session, entity: Entity, n: int, last_date) -> dict:
                    ProjectEvaluation.city_project_id == CityProject.id)
         .where(CityProject.entity_id == entity.id)
     ).first()
+    # a County case filed under its number ("SE-2025-FR-00044") reads by the
+    # plain title the map feed gives it; the number stays as "case"
+    name, case = entity.name, None
+    if project_row and project_row[0].short_title and _CASE_NUMBER.match(entity.name or ""):
+        name, case = project_row[0].short_title, entity.name
     return {
         "slug": entity.canonical_slug,
-        "name": entity.name,
+        "name": name,
+        "case": case,
         "entity_type": entity.entity_type,
         "current_status": entity.current_status,
         "update_count": n,
@@ -361,6 +402,7 @@ def upcoming_detail(event_id: str, session: Session = Depends(db_session)):
         .subquery()
     )
     topics = []
+    positions: dict[str, int] = {}
     if u.agenda_text:
         text_low = u.agenda_text.lower()
         hearing_spans = _hearing_spans(text_low)
@@ -389,6 +431,7 @@ def upcoming_detail(event_id: str, session: Session = Depends(db_session)):
             row = _topic_row(session, entity, n, last_date)
             row["agenda_context"] = _agenda_context(u.agenda_text, hit)
             row["hearing"] = _is_hearing(text_low, text_low.find(hit), hearing_spans)
+            positions[row["slug"]] = text_low.find(hit)
             topics.append(row)
         topics.sort(key=lambda t: t["update_count"], reverse=True)
 
@@ -425,6 +468,8 @@ def upcoming_detail(event_id: str, session: Session = Depends(db_session)):
                 deferred.append(row)
         # what's already scheduled reads first
         topics.sort(key=lambda t: t["deferred_from"] is None)
+
+    topics = drop_address_repeats(topics, positions)
 
     return {
         "event_id": u.granicus_event_id,

@@ -16,6 +16,7 @@ import {
 } from "@/lib/api";
 import { chapterTints, UNCHAPTERED_TINT } from "@/lib/chapters";
 import { decidingVote, motionOutcome, outcomeTone, outcomeWord, type Outcome } from "@/lib/motions";
+import { stripMarkers } from "@/lib/markers";
 import { requireRecord } from "@/lib/not-found";
 
 export const revalidate = 300;
@@ -71,7 +72,6 @@ function clip(text: string, max = 200): string {
 
 /** Inline citation markers like "[7a]" that the extractor leaves in update
  * text; the row already names its item. */
-const stripMarkers = (t: string) => t.replace(/\s*\[[\w/-]+\]\s*/g, " ").replace(/\s{2,}/g, " ").trim();
 
 /** The result line for a vote: "Approved, unanimous", "Denied 4–2", …: the
  * decision's word, with the count from the breakdown when the minutes
