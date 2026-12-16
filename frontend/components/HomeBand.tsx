@@ -64,7 +64,7 @@ function Topics({ entry }: { entry: DocketEntry }) {
             <Link
               href={`/topics/${t.slug}`}
               className={`underline-offset-2 hover:text-ink hover:underline ${t.hearing ? "font-semibold text-tint-rust-text" : ""}`}
-              title={t.hearing ? "Public hearing" : t.current_status ? cap(t.current_status.replace(/_/g, " ")) : undefined}
+              title={[t.case, t.hearing ? "Public hearing" : t.current_status ? cap(t.current_status.replace(/_/g, " ")) : null].filter(Boolean).join(" · ") || undefined}
             >
               {t.name}
               {t.hearing && <span className="sr-only"> (public hearing)</span>}
@@ -107,18 +107,20 @@ export default function HomeBand({ docket, today }: { docket: DocketEntry[]; tod
               const e = entry.event;
               const t = ticketOf(e.body);
               const name = e.body ? bodyLabel(e.body) : e.title;
+              // a meeting under way whose listing carries no time is today's
+              const when = e.starts_at ?? (e.in_progress ? `${today}T00:00:00` : null);
               return (
                 <li key={e.event_id} className="flex w-[82%] min-w-0 shrink-0 snap-start overflow-hidden rounded-lg border border-hairline bg-white sm:w-auto sm:flex-1 sm:shrink">
                   <Link
                     href={meetingHref(e)}
-                    aria-label={`${name}${e.starts_at ? `, ${fmt(e.starts_at, { weekday: "long", month: "long", day: "numeric" })}` : ""}`}
+                    aria-label={`${name}${when ? `, ${fmt(when, { weekday: "long", month: "long", day: "numeric" })}` : ""}`}
                     className={`flex w-[50px] shrink-0 flex-col items-center justify-center py-1.5 text-center ${t.bg} ${t.text}`}
                   >
-                    {e.starts_at ? (
+                    {when ? (
                       <>
-                        <span className="text-[10px] font-semibold uppercase leading-none tracking-[0.08em]">{fmt(e.starts_at, { weekday: "short" })}</span>
-                        <span className="font-display text-[21px] font-medium leading-[1.05]">{fmt(e.starts_at, { day: "numeric" })}</span>
-                        <span className="text-[10px] font-semibold uppercase leading-none tracking-[0.08em]">{fmt(e.starts_at, { month: "short" })}</span>
+                        <span className="text-[10px] font-semibold uppercase leading-none tracking-[0.08em]">{fmt(when, { weekday: "short" })}</span>
+                        <span className="font-display text-[21px] font-medium leading-[1.05]">{fmt(when, { day: "numeric" })}</span>
+                        <span className="text-[10px] font-semibold uppercase leading-none tracking-[0.08em]">{fmt(when, { month: "short" })}</span>
                       </>
                     ) : (
                       <span className="text-[11px] font-semibold">TBA</span>

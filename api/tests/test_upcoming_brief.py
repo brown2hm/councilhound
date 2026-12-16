@@ -161,3 +161,49 @@ def test_brief_skips_agenda_furniture(db, client):
     db.commit()
     slugs = {t["slug"] for t in client.get("/meetings/upcoming/ev-42").json()["topics"]}
     assert slugs == {"george-snyder-trail", "davies-property"}
+
+
+def test_case_number_topic_reads_by_its_plain_title(db, client):
+    """A County case filed under its number shows the feed's plain title on
+    the agenda ticket; the number rides along as "case"."""
+    case = Entity(entity_type="project", name="SE-2025-FR-00044",
+                  canonical_slug="se-2025-fr-00044")
+    db.add(case)
+    db.flush()
+    m = Meeting(granicus_view_id="13", granicus_clip_id="c9", body="planning_commission",
+                meeting_type="planning_commission", title="Planning Commission",
+                meeting_date=datetime.date(2026, 11, 18))
+    db.add(m)
+    db.flush()
+    db.add(EntityUpdate(entity_id=case.id, meeting_id=m.id, update_text="Scheduled."))
+    db.add(CityProject(external_slug="se-2025-fr-00044", name="SE-2025-FR-00044",
+                       short_title="Senior independent living townhomes",
+                       detail_url="https://example.gov/se", entity_id=case.id))
+    db.add(UpcomingMeeting(
+        granicus_event_id="pc-1", granicus_view_id="13", title="Planning Commission Meeting",
+        body="planning_commission", starts_at=datetime.datetime(2027, 1, 7, 19, 30),
+        agenda_text="1. Public hearings\nSE-2025-FR-00044 – CM Beulah LLC\n"))
+    db.commit()
+    topic = client.get("/meetings/upcoming/pc-1").json()["topics"][0]
+    assert topic["name"] == "Senior independent living townhomes"
+    assert topic["case"] == "SE-2025-FR-00044"
+
+
+def test_address_beside_its_case_is_left_out():
+    """The site address printed under a case is not a second topic; an
+    address the agenda names on its own still is."""
+    from app.routers.meetings import drop_address_repeats
+
+    def t(slug, name, kind, ctx=""):
+        return {"slug": slug, "name": name, "entity_type": kind, "agenda_context": ctx,
+                "deferred_from": None}
+
+    veg = t("veg", "VEG ER for Pets", "project", "Request for a Special Exception for sign modifications")
+    site = t("addr", "7500 Leesburg Pike Falls Church VA 22043", "location")
+    beulah = t("se-44", "SE-2025-FR-00044", "project",
+               "SE-2025-FR-00044 – CM Beulah LLC (7301 Beulah Street, Alexandria, VA 22315)")
+    beulah_site = t("addr2", "7301 Beulah Street Alexandria VA 22315", "location")
+    alone = t("addr3", "10455 Armstrong Street", "location")
+    kept = drop_address_repeats([veg, site, beulah, beulah_site, alone],
+                                {"veg": 100, "addr": 260, "se-44": 2000, "addr2": 5000, "addr3": 9000})
+    assert [k["slug"] for k in kept] == ["veg", "se-44", "addr3"]

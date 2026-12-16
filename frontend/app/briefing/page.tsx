@@ -21,6 +21,7 @@ import { dissentLabel, motionOutcome } from "@/lib/motions";
 import { askSuggestions, dayOf, daysBetween, docketEntry, localDay, type DocketEntry } from "@/lib/docket";
 import { bodyLabel, bodyRecommends, getJurisdiction, hasElection, hotBodies, jurisdiction, legislativeBody } from "@/lib/jurisdiction";
 import { electionAhead, electionInNews } from "@/lib/election";
+import { stripMarkers } from "@/lib/markers";
 
 export const dynamic = "force-dynamic";
 
@@ -169,7 +170,7 @@ function agendaWords(context: string, name: string): string {
   return clip(text, 240);
 }
 // update texts open with the agenda label the extractor saw: "[7b] Carports were…"
-const unlabel = (text: string) => text.replace(/^\s*\[[^\]]*\]\s*/, "");
+const unlabel = stripMarkers;
 
 /** "five measures passed, all unanimous, and one failed" — lowercase, no period. */
 function voteSentence(decisions: Decision[]): string {

@@ -326,6 +326,8 @@ export interface UpcomingEvent {
 export interface UpcomingAgendaTopic {
   slug: string;
   name: string;
+  /** a case filed under its number: the number, when name is its plain title (API ≥ Dec 2026) */
+  case?: string | null;
   entity_type: string;
   current_status: string | null;
   update_count: number;
