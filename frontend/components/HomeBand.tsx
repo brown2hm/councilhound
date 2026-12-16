@@ -64,7 +64,7 @@ function Topics({ entry }: { entry: DocketEntry }) {
             <Link
               href={`/topics/${t.slug}`}
               className={`underline-offset-2 hover:text-ink hover:underline ${t.hearing ? "font-semibold text-tint-rust-text" : ""}`}
-              title={t.hearing ? "Public hearing" : t.current_status ?? undefined}
+              title={t.hearing ? "Public hearing" : t.current_status ? cap(t.current_status.replace(/_/g, " ")) : undefined}
             >
               {t.name}
               {t.hearing && <span className="sr-only"> (public hearing)</span>}

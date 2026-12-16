@@ -89,6 +89,13 @@ function dateLabel(c: ProjectChangeItem): string {
   return formatDay(c.event_date && !c.upcoming ? c.event_date : c.date);
 }
 
+/** The same words, give or take spacing and case: the feed often carries one
+ * text as the summary, the timeline note and the description. */
+function sameText(a?: string | null, b?: string | null): boolean {
+  const norm = (t?: string | null) => (t ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  return !!a && norm(a) === norm(b);
+}
+
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
@@ -100,9 +107,13 @@ function cameraPadding() {
   if (!wide) return { top: 50, right: 50, bottom: 130, left: 50 };
   const mapWidth = document.querySelector('[aria-label="Map of recent project changes"]')?.clientWidth ?? window.innerWidth;
   const feedWidth = document.querySelector('aside[aria-label="Recent changes"]')?.clientWidth ?? 460;
-  // the title card is ~360px wide; on a narrow map keep at most a third of the open part for it
-  // past the card column by a pin's width and some air, so no pin touches the cards
-  return { top: 70, right: feedWidth + 76, bottom: 110, left: Math.min(390, Math.round((mapWidth - feedWidth) / 3)) };
+  // the title card shows from 1280px up (it sat on the pins below that); clear
+  // its whole width there, else keep a small margin. Past the card column by a
+  // pin's width and some air, so no pin touches the cards.
+  const intro = document.querySelector<HTMLElement>("[data-map-intro]");
+  const introShown = !!intro && intro.offsetWidth > 0;
+  const left = introShown ? Math.min(intro!.offsetWidth + 16 + 36, Math.round((mapWidth - feedWidth) / 2)) : 50;
+  return { top: 70, right: feedWidth + 76, bottom: 110, left };
 }
 
 /** The pin's shape: a diamond for a city project, a circle for private development. */
@@ -263,6 +274,18 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
   const longAbout = (change.description ?? "").length > 320;
   return (
     <div id={`change-detail-${change.slug}`} className="mt-3 flex flex-col gap-4 border-t border-hairline-soft pt-3.5">
+      {/* phones: picking a pin scrolls down to this card, so offer the way back up */}
+      <button
+        type="button"
+        onClick={() =>
+          document
+            .querySelector('[aria-label="Map of recent project changes"]')
+            ?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" })
+        }
+        className="-mt-1 self-start py-1 text-[13px] font-semibold text-ink underline underline-offset-2 lg:hidden"
+      >
+        ↑ See it on the map
+      </button>
       <div className="rounded-2xl bg-soft p-3.5">
         <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">
           {change.change_kind === "standing" ? "Where it stands" : <>What changed · {dateLabel(change)}</>}
@@ -279,7 +302,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
                 <span className="font-semibold text-ink">{formatDay(h.date)}</span> · {h.case ? `${h.case}: ` : ""}
                 {headlineOf(h.headline)}
                 {h.before && h.after ? `: ${h.before} → ${h.after}` : ""}
-                {h.summary && <span className="block text-muted">{h.summary}</span>}
+                {h.summary && !sameText(h.summary, change.summary) && <span className="block text-muted">{h.summary}</span>}
               </li>
             ))}
           </ul>
@@ -334,7 +357,7 @@ function ProjectDetail({ change, onClose }: { change: ProjectChangeItem; onClose
         </DetailSection>
       )}
 
-      {change.description && (
+      {change.description && !sameText(change.description, change.summary) && (
         <DetailSection title="About the project">
           <p className={`text-[14px] leading-[1.55] text-body ${longAbout && !moreAbout ? "line-clamp-5" : ""}`}>{change.description}</p>
           {longAbout && (
@@ -495,7 +518,7 @@ function ChangeCard({
     <article
       ref={cardRef}
       id={`change-${change.slug}`}
-      className={`ch-float scroll-mt-4 rounded-3xl p-3.5 ${open ? "ch-float--open" : "ch-float--card"}`}
+      className={`ch-float scroll-mt-20 lg:scroll-mt-4 rounded-3xl p-3.5 ${open ? "ch-float--open" : "ch-float--card"}`}
     >
       {open && picture && <div className="mb-3">{picture}</div>}
       <div className="flex items-start gap-3.5">
@@ -1070,7 +1093,7 @@ export default function MapHome({
     <HeatContext.Provider value={heatControls}>
     <div data-map-ui={ui} data-map-home className="relative flex flex-col lg:block lg:min-h-0 lg:flex-1">
       {/* wide screens: the map fills the page and the changes float over its right side */}
-      <section aria-label="Map of recent project changes" className="relative h-[62vh] min-h-[420px] bg-[var(--ch-ground)] lg:absolute lg:inset-0 lg:h-auto lg:min-h-0">
+      <section aria-label="Map of recent project changes" className="relative scroll-mt-16 h-[62vh] min-h-[420px] bg-[var(--ch-ground)] lg:absolute lg:inset-0 lg:h-auto lg:min-h-0">
         {/* inline: maplibre's own .maplibregl-map class sets position: relative */}
         <div ref={container} style={{ position: "absolute", inset: 0 }} />
         {mapFailed && (
@@ -1080,7 +1103,7 @@ export default function MapHome({
         )}
 
         {/* the intro steps aside once a change is picked: on a narrow map it sat on top of the selected pin */}
-        <div className={`pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 transition-opacity duration-300 lg:block ${selected || explored || heatOpen ? "opacity-0" : "opacity-100"}`} aria-hidden={selected || explored || heatOpen ? true : undefined}>
+        <div data-map-intro className={`pointer-events-none absolute left-4 top-4 hidden max-w-[340px] rounded-3xl border border-[color:var(--ch-panel-border)] bg-[var(--ch-panel-bg)] p-5 transition-opacity duration-300 xl:block ${selected || explored || heatOpen ? "opacity-0" : "opacity-100"}`} aria-hidden={selected || explored || heatOpen ? true : undefined}>
           <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[color:var(--ch-panel-text)]">{j.name}</p>
           <h1 className="mt-1.5 font-display text-[30px] font-medium leading-[1.1] text-[color:var(--ch-panel-strong)]">
             See what changed, where it changed
