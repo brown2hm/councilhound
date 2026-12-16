@@ -207,3 +207,23 @@ def test_address_beside_its_case_is_left_out():
     kept = drop_address_repeats([veg, site, beulah, beulah_site, alone],
                                 {"veg": 100, "addr": 260, "se-44": 2000, "addr2": 5000, "addr3": 9000})
     assert [k["slug"] for k in kept] == ["veg", "se-44", "addr3"]
+
+
+def test_address_deferred_with_its_case_is_left_out():
+    """An address carried over with its case from the same earlier agenda
+    item is still only that case's site; one carried over on its own stays."""
+    from app.routers.meetings import drop_address_repeats
+
+    oct29 = {"meeting_id": 7, "date": "2026-10-29", "item_label": "PH-2",
+             "item_title": "SE-2025-FR-00044 - CM Beulah LLC", "outcome": "Deferred"}
+    other = {**oct29, "item_label": "PH-5", "item_title": "Another matter"}
+
+    def t(slug, name, kind, deferred):
+        return {"slug": slug, "name": name, "entity_type": kind, "agenda_context": "",
+                "deferred_from": deferred}
+
+    case = t("se-44", "86 townhome-style independent living units", "project", oct29)
+    site = t("addr", "7301 Beulah Street Alexandria VA 22315", "location", oct29)
+    lone = t("addr2", "9070 Power House Road", "location", other)
+    kept = drop_address_repeats([case, site, lone])
+    assert [k["slug"] for k in kept] == ["se-44", "addr2"]
