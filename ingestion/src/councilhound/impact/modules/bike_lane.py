@@ -3,18 +3,30 @@ projects (new bike facilities along a named street).
 
 `run(spec, ctx, prior=None) -> (ModuleResult, {label: geojson})`.
 
-Mechanism + literature bounds: the model is a bike-access mechanism — who can
-newly reach the corridor by bike, and what do bike visits spend — while the
-honesty lives in the `induced_corridor_visit_share` assumption, whose BOUNDS
-are calibrated so corridor-level results stay inside the observed corridor
-natural experiments (Liu & Shi 2020; Arancibia et al. 2019; Volker & Handy
-2021). Its center is a screening default; its bounds carry the claim.
+Mechanism: a facility does not create shoppers out of thin air — it makes
+cycling to the corridor somewhat more attractive. So the model starts from
+the bike trips the catchment already makes to shops and restaurants that look
+like the corridor's, and scales them by the ridership increase observed after
+comparable facilities were built:
+
+    induced visits/day = decay-weighted catchment population
+                         x latent bike trips per resident-day     (NHTS)
+                         x share of bike trips to shops/dining     (NHTS)
+                         x corridor share of nearby retail         (data)
+                         x ridership uplift from the facility      (before/after counts)
+
+Revised 2026-12: the earlier form (catchment x trip rate x a 3-20% "induced
+corridor visit share") sent up to a fifth of ALL bike trips by tens of
+thousands of residents to a single corridor, which put 100+ new bike visits a
+day on a quarter-mile of painted lanes in a suburban city where before/after
+counts on comparable streets show ~10 cyclists a day rising 17%.
 
 Pipeline: corridor line -> bike-graph nodes within CORRIDOR_NODE_BUFFER_M ->
 multi-source Dijkstra over bike travel_min -> decay-weighted catchment
-population (beta_bike) -> induced daily bike visits -> annual spending by
-establishment group (Clifton et al. 2013 per-trip means) -> per-business
-allocation + calibration diagnostic against a rough corridor sales baseline.
+population (beta_bike) + the corridor's decay-weighted share of retail POIs ->
+induced daily bike visits -> annual spending by establishment group (Clifton
+et al. 2013 per-trip means) -> per-business allocation + calibration
+diagnostic against a rough corridor sales baseline.
 """
 from __future__ import annotations
 
@@ -41,6 +53,9 @@ DIAG_SALES_PER_SQFT = 400.0
 DIAG_UPLIFT_CEILING = 0.50  # Liu & Shi Minneapolis food +52% vs +22% control
 
 _BIKE_FACILITY_WORDS = ("bike", "bicycle", "cycle")
+_PROTECTED_WORDS = ("protected", "separated", "cycle track", "cycletrack",
+                    "buffered", "shared use path", "shared-use path",
+                    "multi-use path", "sidepath")
 
 # establishment groups for the Clifton per-trip spend means
 _SPEND_GROUP = {
@@ -48,6 +63,11 @@ _SPEND_GROUP = {
     "retail_convenience": "convenience",
 }
 SPEND_GROUPS = ("restaurant", "convenience", "other_retail")
+
+# slider-adjustable demand assumptions: induced visits are linear in each
+DEMAND_KEYS = ("bike_trips_per_resident_day", "bike_commercial_trip_share",
+               "bike_lane_ridership_uplift")
+DEMAND_EXPS = {k: 1.0 for k in DEMAND_KEYS}
 
 # ledger labels for the corridor establishment groups
 GROUP_LABELS = {
@@ -61,7 +81,41 @@ def _spend_group(taxonomy: str) -> str:
     return _SPEND_GROUP.get(taxonomy, "other_retail")
 
 
-def _assumptions(ctx) -> dict[str, Assumption]:
+def _is_protected(spec) -> bool:
+    corridor = getattr(getattr(spec, "proposed", None), "corridor", None)
+    if corridor is None:
+        return False
+    return any(any(w in f.lower() for w in _PROTECTED_WORDS)
+               for f in corridor.facilities)
+
+
+def _uplift_assumption(spec) -> Assumption:
+    """Facility-dependent ridership increase. Same key either way so the
+    assumptions lab shows one knob; the center and bounds move with the
+    facility class the documents describe."""
+    if _is_protected(spec):
+        return Assumption(
+            key="bike_lane_ridership_uplift", value=0.50, low=0.20, high=1.00,
+            basis="Monsere et al. (2014) Lessons from the Green Lanes "
+                  "(NITC-RR-583): bike volumes rose 21%-171% on 8 new "
+                  "protected-lane corridors in 5 big cities (median ~+60%), "
+                  "part of it citywide growth over the same period; center "
+                  "+50% for a suburban corridor. Local: docs/references/"
+                  "BIKE_IMPACT_REFERENCES.md",
+            rationale="proportional increase in bike trips to the corridor "
+                      "attributable to a protected/separated facility")
+    return Assumption(
+        key="bike_lane_ridership_uplift", value=0.20, low=0.05, high=0.45,
+        basis="Painted lanes: St. Petersburg FL before/after counts (FDOT/"
+              "USF 2007, TRID 910322) +17% overall, -3% to +42% by street, on "
+              "~9 cyclists/day suburban arterials; New Orleans St. Claude Ave "
+              "(Parker et al. 2013) larger gains on a dense urban street. "
+              "Center +20%, high end +45%",
+        rationale="proportional increase in bike trips to the corridor "
+                  "attributable to painted bike lanes / markings")
+
+
+def _assumptions(ctx, spec=None) -> dict[str, Assumption]:
     # beta_bike is shared with the economic module verbatim (the bundle
     # dedupes assumptions by key) — import it so the two cannot drift
     beta_bike = _econ_assumptions(ctx)["beta_bike"]
@@ -76,25 +130,16 @@ def _assumptions(ctx) -> dict[str, Assumption]:
                          "fhwa-2020-nhts-nonmotorized-brief.pdf",
                    rationale="latent daily bike trips per catchment resident — "
                              "the dominant demand lever of the corridor model"),
-        Assumption(key="induced_corridor_visit_share", value=0.10, low=0.03, high=0.20,
-                   basis="bounds chosen so the implied corridor food/retail sales "
-                         "uplift stays inside observed corridor natural "
-                         "experiments: Liu & Shi (2020, NITC-RR-1031/1161; 14 "
-                         "corridors, 6 cities, sales-tax data — Minneapolis "
-                         "Central Ave food sales +52% vs +22% control, Seattle "
-                         "Broadway food-service employment +31% vs 2.5-16% "
-                         "controls); Arancibia et al. (2019, JAPA 85(4)) Bloor "
-                         "St: customer counts and spending rose, vacancies "
-                         "stable; Volker & Handy (2021, Transport Reviews "
-                         "41(4)): 23 studies, positive-or-null for food/retail. "
-                         "Local: docs/references/liu-shi-2020-nitc-street-"
-                         "improvements-business-impacts.pdf, arancibia-2019-"
-                         "japa-bloor-bike-lanes.pdf",
-                   rationale="share of catchment residents' latent daily bike "
-                             "trips newly ending at corridor businesses because "
-                             "the facility exists (induced cycling and route "
-                             "shift combined); the model's honesty knob — its "
-                             "bounds, not its center, carry the claim"),
+        Assumption(key="bike_commercial_trip_share", value=0.30, low=0.20, high=0.40,
+                   basis="FHWA (2020) NHTS brief, Fig. 6: shopping/errands are "
+                         "22% of suburban non-motorized trips (28% urban); "
+                         "Table 1: social/recreational 37-49%, a slice of "
+                         "which ends at restaurants/bars. Center 0.30 adds "
+                         "~8 points of dining to the suburban 22%",
+                   rationale="share of latent bike trips that end at a shop, "
+                             "restaurant or service business (the rest are "
+                             "commute, school, exercise loops and visits)"),
+        _uplift_assumption(spec),
         Assumption(key="bike_spend_per_trip_restaurant", value=12.0, low=8.0, high=17.0,
                    basis="Clifton et al. (2013) Table 3, cyclist expenditure per "
                          "trip: restaurant $10.97 (N=29), bar $16.90 (N=20); "
@@ -143,8 +188,7 @@ def _spending(trips: Interval, mix: dict[str, float], a: dict[str, Assumption]):
              * Interval.from_assumption(a[f"bike_spend_per_trip_{g}"]))
         spend_by_group[g] = s
         group_terms.append(term(s.value, GROUP_LABELS.get(g, g),
-                                bike_trips_per_resident_day=1.0,
-                                induced_corridor_visit_share=1.0,
+                                **DEMAND_EXPS,
                                 **{f"bike_spend_per_trip_{g}": 1.0}))
         total = s if total is None else total + s
     return spend_by_group, group_terms, total
@@ -219,8 +263,36 @@ def _catchment(ctx, corridor_nodes, beta: Assumption):
                         weighted(beta.low))
     detail = {"lon": blocks["lon"].to_numpy(), "lat": blocks["lat"].to_numpy(),
               "pop": pop, "minutes": t,
-              "weight": pop * np.exp(-beta.value * t)}
+              "weight": pop * np.exp(-beta.value * t),
+              "dist": dist}
     return interval, detail
+
+
+def _destination_share(ctx, dist, line_4326, beta: Assumption) -> float:
+    """Corridor businesses' share of the retail the catchment can reach:
+    sum of exp(-beta x bike minutes to the corridor) over corridor POIs /
+    the same sum over every retail POI. Corridor POIs sit at ~0 minutes, so
+    the numerator is ~their count; competing destinations are discounted by
+    how far they sit from the corridor. A network quantity at central beta
+    (like the catchment), so it carries no slider term."""
+    import numpy as np
+    import osmnx as ox
+    from shapely.ops import transform as shp_transform
+
+    pois = ctx.pois
+    retail = pois[pois["taxonomy"].isin(RETAIL_CLASSES)]
+    if len(retail) == 0:
+        return 0.0
+    nearest = ox.distance.nearest_nodes(ctx.bike_graph, list(retail.geometry.x),
+                                        list(retail.geometry.y))
+    t = np.array([dist.get(n, np.inf) for n in nearest])
+    with np.errstate(over="ignore"):
+        w = np.exp(-beta.value * t)
+    line = shp_transform(ctx.transformer().transform, line_4326)
+    on_corridor = (retail.to_crs(ctx.cfg.crs_projected).distance(line)
+                   <= CORRIDOR_POI_BUFFER_M * M_TO_FT).to_numpy()
+    denom = float(w.sum())
+    return float(w[on_corridor].sum()) / denom if denom > 0 else 0.0
 
 
 def _corridor_layer(line_4326) -> dict:
@@ -282,14 +354,15 @@ def run(spec, ctx, prior=None):
             "'protected bike lane' to proposed.corridor.facilities in the "
             "spec YAML if the documents support it")
 
-    a = _assumptions(ctx)
+    a = _assumptions(ctx, spec)
     notes = [
-        "Corridor bike capture is a screening estimate: a bike-access "
-        "mechanism (decay-weighted catchment x latent bike trips x induced "
-        "visit share x per-trip spending) whose induced-share bounds are "
-        "calibrated to observed corridor natural experiments. It ranks "
-        "plausible magnitudes with sensitivity bounds — it is not a "
-        "prediction.",
+        "Corridor bike capture is a screening estimate: the catchment's "
+        "existing bike trips to shops and restaurants, the corridor's share "
+        "of those destinations, and the ridership increase measured after "
+        "comparable facilities were built, priced with surveyed cyclist "
+        "spending per trip. Part of this spending moves from other local "
+        "businesses rather than being new to the city. It ranks plausible "
+        "magnitudes with sensitivity bounds — it is not a prediction.",
     ]
 
     corridor_nodes = _corridor_nodes(ctx, line)
@@ -299,9 +372,12 @@ def run(spec, ctx, prior=None):
     catchment, detail = _catchment(ctx, corridor_nodes, a["beta_bike"])
     businesses = _corridor_businesses(ctx, line)
 
+    dest_share = _destination_share(ctx, detail["dist"], line, a["beta_bike"])
     trips = (catchment
              * Interval.from_assumption(a["bike_trips_per_resident_day"])
-             * Interval.from_assumption(a["induced_corridor_visit_share"]))
+             * Interval.from_assumption(a["bike_commercial_trip_share"])
+             * dest_share
+             * Interval.from_assumption(a["bike_lane_ridership_uplift"]))
 
     osm_prov = prov("OpenStreetMap bike network + Census 2020 block population",
                     "https://www.openstreetmap.org", "current",
@@ -320,15 +396,19 @@ def run(spec, ctx, prior=None):
         "the corridor); beta_bike is a network parameter, so this metric has "
         "no slider terms (changing it requires a full rerun)"))
     metrics.append(metric(
+        "Corridor share of nearby retail (decay-weighted)",
+        Interval.point(dest_share), "fraction", [osm_prov], [a["beta_bike"]],
+        "corridor retail POIs / all retail POIs, each weighted by "
+        "exp(-beta_bike x bike minutes to the corridor); a network quantity, "
+        "so it has no slider terms"))
+    metrics.append(metric(
         "Induced bike visits per day (corridor)", trips, "visits/day",
         [osm_prov, clifton_prov],
-        [a["beta_bike"], a["bike_trips_per_resident_day"],
-         a["induced_corridor_visit_share"]],
-        "catchment population x latent bike trips per resident-day x induced "
-        "corridor visit share",
-        adjust=[term(trips.value, "Induced bike visits",
-                     bike_trips_per_resident_day=1.0,
-                     induced_corridor_visit_share=1.0)]))
+        [a["beta_bike"], *[a[k] for k in DEMAND_KEYS]],
+        "catchment population x latent bike trips per resident-day x share "
+        "of bike trips to shops/dining x corridor share of nearby retail x "
+        "ridership uplift from the facility",
+        adjust=[term(trips.value, "Induced bike visits", **DEMAND_EXPS)]))
 
     layers = {
         "bike_corridor": _corridor_layer(line),
@@ -354,8 +434,7 @@ def run(spec, ctx, prior=None):
     mix = {g: float((groups == g).mean()) for g in SPEND_GROUPS}
     spend_by_group, group_terms, total = _spending(trips, mix, a)
 
-    spend_assumptions = [a["beta_bike"], a["bike_trips_per_resident_day"],
-                         a["induced_corridor_visit_share"],
+    spend_assumptions = [a["beta_bike"], *[a[k] for k in DEMAND_KEYS],
                          *[a[f"bike_spend_per_trip_{g}"] for g in SPEND_GROUPS
                            if mix[g] > 0]]
     mechanism = ("induced daily bike visits x corridor establishment-group "
@@ -369,11 +448,10 @@ def run(spec, ctx, prior=None):
         metrics.append(metric(
             f"New annual corridor spending: {g}", s, "$/yr",
             [clifton_prov], [a[f"bike_spend_per_trip_{g}"],
-                             a["induced_corridor_visit_share"]],
+                             a["bike_lane_ridership_uplift"]],
             mechanism,
             adjust=[term(s.value, GROUP_LABELS.get(g, g),
-                         bike_trips_per_resident_day=1.0,
-                         induced_corridor_visit_share=1.0,
+                         **DEMAND_EXPS,
                          **{f"bike_spend_per_trip_{g}": 1.0})]))
 
     # per-business allocation (even within group) for the map + top names
@@ -395,7 +473,7 @@ def run(spec, ctx, prior=None):
             value=float(alloc[i]), unit="$/yr",
             low=s.low / members, high=s.high / members,
             provenance=[clifton_prov], method=mechanism,
-            assumptions=["induced_corridor_visit_share",
+            assumptions=["bike_lane_ridership_uplift",
                          f"bike_spend_per_trip_{g}"],
         ))
 
@@ -419,7 +497,7 @@ def run(spec, ctx, prior=None):
             f"CONSISTENCY FLAG: implied corridor sales uplift is "
             f"{uplift.value:.0%}, above the ~{DIAG_UPLIFT_CEILING:.0%} ceiling "
             "observed in corridor natural experiments (Liu & Shi 2020) — the "
-            "catchment or induced-share assumptions are too aggressive for "
+            "catchment, trip-share or uplift assumptions are too aggressive for "
             "this corridor; revisit them before leaning on the spending "
             "figures.")
 
