@@ -32,3 +32,8 @@
 ## 2026-09-19
 
 - Meeting history updated through 2026-07-27.
+
+## 2026-12-16
+
+- Meeting history updated through 2026-09-22.
+- Added 2026-09-22 City Council final approval actions: unanimous Comp Plan amendment, 4-2 rezoning/GDP/MDP approval, and 4-2 Certificate of Appropriateness approval with conditions; recorded member vote positions; resolved open question about planning commission hearing outcome remains open (no record available). (curator: claude-sonnet-4-6, through 2026-09-22)

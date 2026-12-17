@@ -20,3 +20,8 @@
 ## 2026-09-19
 
 - Meeting history updated through 2026-06-02.
+
+## 2026-12-16
+
+- Meeting history updated through 2026-12-08.
+- Updated overview and positions to reflect the December 1, 2026 work session update and the unanimous consent-agenda adoption of the TDP on December 8, 2026; resolved the open question about formal adoption timing. (curator: claude-sonnet-4-6, through 2026-12-08)

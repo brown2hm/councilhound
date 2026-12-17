@@ -31,3 +31,8 @@
 ## 2026-09-19
 
 - Meeting history updated through 2026-06-23.
+
+## 2026-12-16
+
+- Meeting history updated through 2026-12-08.
+- Added September 14, 2026 School Board presentation on the plan (including amphitheater on Fairfax High School grounds) and December 8, 2026 City Council consent agenda approval of School Board's request to remove items from the project; added open question about the scope of removed items. (curator: claude-sonnet-4-6, through 2026-12-08)
