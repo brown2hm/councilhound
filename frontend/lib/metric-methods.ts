@@ -219,20 +219,26 @@ export const METRIC_METHODS: MetricMethod[] = [
   {
     name: "Induced bike visits per day (corridor)",
     description: "Estimates daily bike visits to corridor businesses that the new facility itself brings about.",
-    method: "Decay-weighted catchment population multiplied by latent bike trips per resident and the induced corridor visit share (bounds calibrated to corridor before/after studies)",
-    assumptions: ["Bike trips per resident per day", "Induced corridor visit share", "Bike impedance decay"],
+    method: "Decay-weighted catchment population x latent bike trips per resident x the share of bike trips that go to shops and restaurants (national travel survey) x the corridor's share of nearby retail x the ridership increase measured after comparable bike facilities were built (before/after counts)",
+    assumptions: ["Bike trips per resident per day", "Share of bike trips to shops & dining", "Ridership increase from the bike facility", "Bike impedance decay"],
+  },
+  {
+    name: "Corridor share of nearby retail (decay-weighted)",
+    description: "Estimates what fraction of the shops and restaurants that catchment cyclists can reach sit on the corridor itself.",
+    method: "Retail businesses within 100 m of the corridor divided by all retail businesses, each weighted by exponential decay in bike travel time to the corridor",
+    assumptions: ["Bike impedance decay"],
   },
   {
     name: "New annual spending at corridor businesses",
     description: "Estimates the yearly spending corridor businesses may gain from new bike visits after the facility is built.",
     method: "Induced daily bike visits split across the corridor's business mix and priced with surveyed cyclist spending per trip (Portland intercept surveys)",
-    assumptions: ["Bike trips per resident per day", "Induced corridor visit share", "Cyclist spending per trip"],
+    assumptions: ["Bike trips per resident per day", "Share of bike trips to shops & dining", "Ridership increase from the bike facility", "Cyclist spending per trip"],
   },
   {
     name: "Implied corridor sales uplift (diagnostic)",
     description: "Reasonableness check comparing the model's new corridor spending against rough existing sales, flagged when it exceeds what corridor studies have ever observed.",
     method: "New corridor spending divided by a rough baseline (business count at typical suite size and sales per square foot); compared with the 0-50% envelope from corridor natural experiments",
-    assumptions: ["Cyclist spending per trip", "Induced corridor visit share"],
+    assumptions: ["Cyclist spending per trip", "Ridership increase from the bike facility"],
   },
   {
     name: "Trail catchment population (decay-weighted)",

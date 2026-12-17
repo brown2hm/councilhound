@@ -5,6 +5,15 @@
 From a design review of both live sites: give the map the screen, make every
 page read as one design, and break up the long record pages.
 
+- **Realistic bike lane spending.** The bike lane estimate sent up to a
+  fifth of every bike trip made by tens of thousands of nearby residents to
+  one corridor, so a quarter mile of painted lanes on University Drive showed
+  about 123 new bike visits a day and $482k a year. It now starts from the
+  bike trips that already go to shops and restaurants (national travel
+  survey: about 30%), takes the corridor's share of the nearby retail, and
+  scales by the ridership increase actually counted after similar lanes went
+  in (+20% for painted lanes, +50% for protected ones). Each bike lane
+  analysis has to be re-run for the new figures to show.
 - **Spending heat on the home map.** A "Spending heat" button (and a link
   on each analysed project's card) lays the impact analyses' new-spending
   estimates over the map. Every project is drawn on one fixed scale, dollars

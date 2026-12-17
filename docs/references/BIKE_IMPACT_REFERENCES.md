@@ -96,6 +96,34 @@ sources are link-only.
   walk module) — the dominant lever; scale by city via ACS commute share
   (college towns run 5–10x).
 
+- **Trip purpose (Table 1, Fig. 6)** — anchors `bike_commercial_trip_share`:
+  shopping/errands are 22% of suburban non-motorized trips (28% urban);
+  social/recreational 37% weekday / 49% weekend, part of it meals out.
+
+---
+
+## Ridership change after a facility opens (anchors `bike_lane_ridership_uplift`)
+
+Added 2026-12 when the corridor model was rebuilt around observed ridership
+change instead of an "induced share" of all catchment bike trips.
+
+### Painted lanes — St. Petersburg, FL before/after counts (USF/FDOT 2007)
+- https://trid.trb.org/View/910322 ; report https://rosap.ntl.bts.gov/view/dot/38760
+- Suburban arterials, ~9 cyclists/day before. Overall +17.1% (9.06 to 10.49
+  bikes/day); 31st St -3% (n.s.), 37th St +42%. → painted center 0.20,
+  bounds 0.05-0.45. Also a reality check on volume: a suburban corridor
+  carries tens of cyclists a day, not hundreds.
+
+### Protected lanes — Monsere et al. (2014), *Lessons from the Green Lanes* (NITC-RR-583)
+- https://www.littlerock.gov/media/3155/nitc-rr-583_protectedlanes_finalreportb.pdf
+- 8 new protected-lane corridors in 5 large cities: bike volumes +21% to
+  +171% (median about +60%), partly citywide growth. → protected center
+  0.50, bounds 0.20-1.00.
+
+### New Orleans St. Claude Ave — Parker et al. (2013), Ann. Behav. Med.
+- https://pubmed.ncbi.nlm.nih.gov/23334767/ — cycling rose on all three
+  study streets, most on the one that got lanes. Supports a positive center.
+
 ---
 
 ## Trail user spending (anchors trail `spend_per_user_day`, user counts)

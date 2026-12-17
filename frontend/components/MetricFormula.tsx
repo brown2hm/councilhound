@@ -137,7 +137,10 @@ function formulaForMetric(name: string): string | null {
     return String.raw`P_{\mathrm{eff}} = \sum_b \mathrm{pop}_b\,e^{-\beta_{\mathrm{bike}} t_b}`;
   }
   if (name === "Induced bike visits per day (corridor)") {
-    return String.raw`V = P_{\mathrm{eff}} \times \tau_{\mathrm{bike}} \times \sigma_{\mathrm{induced}}`;
+    return String.raw`V = P_{\mathrm{eff}} \times \tau_{\mathrm{bike}} \times p_{\mathrm{shop}} \times d_{\mathrm{corr}} \times u_{\mathrm{facility}}`;
+  }
+  if (name === "Corridor share of nearby retail (decay-weighted)") {
+    return String.raw`d_{\mathrm{corr}} = \frac{\sum_{j \in \mathrm{corr}} e^{-\beta_{\mathrm{bike}} t_j}}{\sum_{j} e^{-\beta_{\mathrm{bike}} t_j}}`;
   }
   if (name === "New annual spending at corridor businesses") {
     return String.raw`S_{\mathrm{corridor}} = 365 \sum_g V\,m_g\,\bar{s}_g`;
