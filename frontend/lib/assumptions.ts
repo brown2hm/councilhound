@@ -38,6 +38,7 @@ export const ASSUMPTION_LABELS: Record<string, string> = {
   bike_spend_per_trip_other_retail: "Bike spend per trip — other retail ($)",
   beta_trail_access_km: "Trail-access decay (β per km)",
   trail_user_days_per_capita: "Trail user-days per resident per year",
+  trail_new_use_share: "Share of trail use that is new",
   trail_spend_per_user_day: "Trail spending per user-day ($)",
   trail_property_premium: "Trail property premium",
 };

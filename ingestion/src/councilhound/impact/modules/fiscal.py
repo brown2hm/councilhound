@@ -10,6 +10,7 @@ in-city capture shares (the intentional cross-module link).
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
 
 from councilhound.impact.assumption_util import apply_overrides, is_for_sale
@@ -246,6 +247,27 @@ def _giscama_values(ctx, pins) -> dict[str, float]:
     return out
 
 
+# a parcel whose building the roll dates this recently is taken to be the
+# project itself (built or partly built before the analysis ran)
+REBUILT_WITHIN_YEARS = 5
+
+# land-use class descriptions for parcels that pay no real estate tax
+_EXEMPT_LUC = re.compile(
+    r"exempt|church|religio|worship|charit|cemeter|government|municipal|"
+    r"federal|school|educat|non-?profit",
+    re.IGNORECASE)
+# the same idea for the free-text existing use extracted from documents
+_EXEMPT_USE = re.compile(
+    r"church|religio|worship|parish|synagogue|mosque|temple|non-?profit|"
+    r"catholic|government|municipal|public school|private school|high school",
+    re.IGNORECASE)
+
+
+def _is_exempt(record: dict) -> bool:
+    desc = record.get("luc_description") or ""
+    return bool(desc) and bool(_EXEMPT_LUC.search(desc))
+
+
 def _site_assessment(spec, ctx, notes):
     """Current assessed value: prefer the extracted (document-stated) value,
     else sum per-parcel WebPro records for the resolved parcels, filling any
@@ -267,6 +289,7 @@ def _site_assessment(spec, ctx, notes):
     client = WebProClient()
     bulk = _giscama_values(ctx, spec.parcels)
     webpro: dict[str, float] = {}
+    webpro_records: dict[str, dict] = {}
     for pin in spec.parcels:
         try:
             record = client.assessment_for_pin(pin)
@@ -275,19 +298,53 @@ def _site_assessment(spec, ctx, notes):
             record = None
         if record and record.get("total_value"):
             webpro[norm_pin(pin)] = float(record["total_value"])
+            webpro_records[norm_pin(pin)] = record
 
     total = 0.0
     from_webpro, from_bulk, missing = [], [], []
+    exempt, rebuilt = [], []
+    rebuilt_since = date.today().year - REBUILT_WITHIN_YEARS
     for pin in spec.parcels:
         key = norm_pin(pin)
         if key in webpro:
-            total += webpro[key]
+            record = webpro_records[key]
             from_webpro.append(pin)
+            if _is_exempt(record):
+                # tax-exempt land (church, private school, government)
+                # pays no real estate tax today, so nothing is removed
+                exempt.append(pin)
+                continue
+            built = record.get("year_built")
+            if (built and built >= rebuilt_since
+                    and record.get("land_value") is not None):
+                # the roll already carries the new building: the pre-project
+                # baseline is the land alone
+                rebuilt.append(pin)
+                total += float(record["land_value"])
+                continue
+            total += webpro[key]
         elif key in bulk:
             total += bulk[key]
             from_bulk.append(pin)
         else:
             missing.append(pin)
+
+    if exempt:
+        notes.append(
+            f"baseline: {len(exempt)} parcel(s) are tax-exempt by land-use class "
+            f"({', '.join(exempt)}) and count as $0 of current real estate tax")
+    if rebuilt:
+        notes.append(
+            f"baseline: {len(rebuilt)} parcel(s) carry a building assessed as built "
+            f"in {rebuilt_since} or later ({', '.join(rebuilt)}), so the roll "
+            "already reflects the project; their land value alone is used as the "
+            "pre-project baseline")
+    if not exempt and spec.existing.use and _EXEMPT_USE.search(spec.existing.use):
+        notes.append(
+            "WARNING: the existing use reads as tax-exempt "
+            f"(\"{spec.existing.use[:80]}\") but no parcel's land-use class says "
+            "so; if the site pays no real estate tax today, the increase is "
+            "understated by the full current tax")
 
     if not from_webpro and not from_bulk:
         notes.append("Not computed: baseline revenue — assessment lookups failed for "
@@ -373,7 +430,17 @@ def run(spec, ctx, prior=None):
     retail_sqft = spec.proposed.retail_sqft or 0
     office_sqft = spec.proposed.office_sqft or 0
     av_assumptions = []
-    if units or retail_sqft or office_sqft:
+    units_missing = (spec.project_type in ("residential", "mixed_use")
+                     and spec.proposed.units is None)
+    if units_missing:
+        # valuing only the commercial space of a project whose homes could
+        # not be counted publishes a confidently wrong (often negative) tax
+        # change; say so instead
+        notes.append("Not computed: projected assessed value and real estate "
+                     "tax increase — the proposed unit count could not be "
+                     "extracted, so the homes would be valued at $0. Set "
+                     "proposed.units in the spec YAML and re-run.")
+    elif units or retail_sqft or office_sqft:
         residential = (Interval.point(units)
                        * Interval.from_assumption(a["residential_value_per_unit"]))
         commercial = (Interval.point(retail_sqft)
@@ -790,7 +857,7 @@ def run(spec, ctx, prior=None):
             interval = _interval_from_metric(m)
             revenue = interval if revenue is None else revenue + interval
             revenue_terms += _terms_of(m)
-        if revenue is not None:
+        if revenue is not None and not units_missing:
             # one net, on the marginal cost framing. The per-capita
             # average-cost net was retired: it always landed low because it
             # bills every new resident for fixed citywide costs.

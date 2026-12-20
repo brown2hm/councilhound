@@ -424,3 +424,89 @@ def test_every_metric_decomposition_sums_to_its_value(monkeypatch):
             continue
         assert sum(t.value for t in m.adjust) == pytest.approx(
             m.value, abs=max(1e-6 * abs(m.value), 0.51)), m.name
+
+
+def _webpro_ctx_and_client(monkeypatch, records):
+    gpd = pytest.importorskip("geopandas")
+    from shapely.geometry import Point
+    layer = gpd.GeoDataFrame({"pin": [], "assessed_total": []},
+                             geometry=[], crs="EPSG:4326")
+    ctx = _Ctx(parcels=layer)
+
+    class _Client:
+        def assessment_for_pin(self, pin):
+            return records.get(pin)
+
+    import councilhound.impact.context.assessments as assessments
+    monkeypatch.setattr(assessments, "WebProClient", lambda: _Client())
+    return ctx
+
+
+def test_baseline_counts_exempt_parcels_as_zero_tax(monkeypatch):
+    """A church or private school pays no real estate tax today, so the
+    baseline must not subtract tax on its assessed value (Fairfax
+    Presbyterian Church showed a -$206k 'increase' this way)."""
+    ctx = _webpro_ctx_and_client(monkeypatch, {
+        "57 1 02 123A": {"total_value": 20_000_000.0, "land_value": 8_000_000.0,
+                         "luc": "910", "luc_description": "EXEMPT RELIGIOUS"},
+        "57 1 02 122": {"total_value": 800_000.0, "land_value": 500_000.0,
+                        "luc": "101", "luc_description": "SINGLE FAMILY",
+                        "year_built": 1962},
+    })
+    spec = _spec()
+    spec.parcels = ["57 1 02 123A", "57 1 02 122"]
+    spec.existing.assessed_value = None
+    notes = []
+    site_av, _ = fiscal._site_assessment(spec, ctx, notes)
+    assert site_av.value == pytest.approx(800_000.0)
+    assert any("tax-exempt" in n and "123A" in n for n in notes)
+
+
+def test_baseline_uses_land_value_when_the_roll_already_has_the_project(monkeypatch):
+    """Breezeway's lots were already assessed with the new townhouses, so the
+    baseline equalled the projection. A recently built building is the
+    project: the pre-project baseline is the land."""
+    from datetime import date
+    ctx = _webpro_ctx_and_client(monkeypatch, {
+        "57 1 41 001": {"total_value": 900_000.0, "land_value": 250_000.0,
+                        "luc": "102", "luc_description": "TOWNHOUSE",
+                        "year_built": date.today().year - 1},
+        "57 1 41 002": {"total_value": 400_000.0, "land_value": 300_000.0,
+                        "luc": "101", "luc_description": "SINGLE FAMILY",
+                        "year_built": 1955},
+    })
+    spec = _spec()
+    spec.parcels = ["57 1 41 001", "57 1 41 002"]
+    spec.existing.assessed_value = None
+    notes = []
+    site_av, _ = fiscal._site_assessment(spec, ctx, notes)
+    assert site_av.value == pytest.approx(250_000.0 + 400_000.0)
+    assert any("already reflects the project" in n for n in notes)
+
+
+def test_exempt_existing_use_without_an_exempt_class_warns(monkeypatch):
+    ctx = _webpro_ctx_and_client(monkeypatch, {
+        "57 1 39 100": {"total_value": 5_000_000.0, "land_value": 3_000_000.0,
+                        "luc": "400", "luc_description": "COMMERCIAL",
+                        "year_built": 1983},
+    })
+    spec = _spec()
+    spec.parcels = ["57 1 39 100"]
+    spec.existing.assessed_value = None
+    spec.existing.use = "Paul VI Catholic High School (private non-profit high school)"
+    notes = []
+    fiscal._site_assessment(spec, ctx, notes)
+    assert any(n.startswith("WARNING: the existing use reads as tax-exempt") for n in notes)
+
+
+def test_missing_unit_count_withholds_the_tax_change(monkeypatch):
+    """Northfax West: units not extracted, so only its retail was valued
+    against $110M already on the roll -> a -$1.1M 'increase'."""
+    spec = _spec(units=None)
+    result, _ = _run(spec, comps=_comps(360_000, 400_000, 460_000),
+                     monkeypatch=monkeypatch)
+    names = set(_by_name(result))
+    assert "Real estate tax increase" not in names
+    assert "Net annual fiscal impact — marginal framing" not in names
+    assert any("unit count could not be extracted" in n
+               for n in result.narrative_notes)

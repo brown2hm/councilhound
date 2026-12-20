@@ -241,16 +241,28 @@ export const METRIC_METHODS: MetricMethod[] = [
     assumptions: ["Trail-access distance decay"],
   },
   {
+    name: "Residents within one mile of the trail",
+    description: "Counts the people who live within a one-mile walk of a trail access point.",
+    method: "Census-block population within one mile over the walking network; the base the North Carolina per-resident use rates were measured on",
+    assumptions: [],
+  },
+  {
     name: "Annual trail user-days",
-    description: "Estimates how many visits the trail is likely to generate in a year from its catchment.",
-    method: "Decay-weighted catchment population multiplied by annual user-days per catchment resident (North Carolina four-trail count program)",
-    assumptions: ["Trail-access distance decay", "Trail user-days per resident"],
+    description: "Estimates how many visits the trail would see in a year at greenway use rates.",
+    method: "Residents within one mile multiplied by annual user-days per resident (North Carolina four-trail count program)",
+    assumptions: ["Trail user-days per resident"],
+  },
+  {
+    name: "New annual trail user-days",
+    description: "Estimates the yearly visits that are new trips the trail itself brings about, not trips people already make on that road or elsewhere.",
+    method: "Annual user-days multiplied by the new-use share: about half for an off-road greenway, about 15% for a path built along a road",
+    assumptions: ["Trail user-days per resident", "Share of trail use that is new"],
   },
   {
     name: "Annual trail-user spending at nearby businesses",
     description: "Estimates the yearly spending trail users may leave at businesses near the trail.",
-    method: "Annual user-days multiplied by surveyed direct spending per user-day (ordinary urban greenways; destination-trail tourism excluded), allocated to businesses by walking distance from the access points",
-    assumptions: ["Trail user-days per resident", "Trail spending per user-day", "Walk impedance decay"],
+    method: "New annual user-days multiplied by surveyed direct spending per user-day (ordinary urban greenways; destination-trail tourism excluded), allocated to businesses by walking distance from the access points",
+    assumptions: ["Trail user-days per resident", "Share of trail use that is new", "Trail spending per user-day", "Walk impedance decay"],
   },
   {
     name: "Assessed value within the trail premium band",
