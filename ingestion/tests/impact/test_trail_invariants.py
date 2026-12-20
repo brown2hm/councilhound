@@ -117,3 +117,31 @@ def test_premium_tax_identity_and_terms():
     recomputed = t.value * (shifted / a["trail_property_premium"].value)
     direct = 250_000_000.0 * shifted * rate / 100.0
     assert recomputed == pytest.approx(direct, rel=1e-12)
+
+
+def test_roadside_paths_get_low_new_use_and_premium():
+    """A shared-use path along a road (street_multimodal) mostly carries
+    people who already walk or bike that road; a park greenway does not."""
+    side = _spec(project_type="street_multimodal",
+                 proposed={"corridor": {"facilities": ["shared use path"],
+                                        "street_name": "Chain Bridge Road"}})
+    green = _spec(project_type="park")
+    a_side = trail._assumptions(_Ctx(), side)
+    a_green = trail._assumptions(_Ctx(), green)
+    assert a_side["trail_new_use_share"].value < a_green["trail_new_use_share"].value
+    assert a_side["trail_property_premium"].value < 0.01
+    assert a_green["trail_property_premium"].value == pytest.approx(0.03)
+
+
+def test_roadside_path_spending_stays_below_a_flagship_greenway():
+    """Regression for the 2026-12 fix: a roadside path with ~10k residents
+    within a mile must land far below Little Sugar Creek's $2.8M/yr."""
+    side = _spec(project_type="street_multimodal",
+                 proposed={"corridor": {"facilities": ["shared use path"],
+                                        "street_name": "Pickett Road"}})
+    a = trail._assumptions(_Ctx(), side)
+    spend = 10_000.0
+    for k in ("trail_user_days_per_capita", "trail_new_use_share",
+              "trail_spend_per_user_day"):
+        spend *= a[k].value
+    assert spend < 500_000

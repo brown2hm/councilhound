@@ -148,11 +148,17 @@ function formulaForMetric(name: string): string | null {
   if (name === "Trail catchment population (decay-weighted)") {
     return String.raw`P_{\mathrm{eff}} = \sum_b \mathrm{pop}_b\,e^{-\beta_{\mathrm{access}} d_b}`;
   }
+  if (name === "Residents within one mile of the trail") {
+    return String.raw`P_{1\mathrm{mi}} = \sum_{b:\,d_b \le 1\,\mathrm{mi}} \mathrm{pop}_b`;
+  }
   if (name === "Annual trail user-days") {
-    return String.raw`D = P_{\mathrm{eff}} \times u_{\mathrm{capita}}`;
+    return String.raw`D = P_{1\mathrm{mi}} \times u_{\mathrm{capita}}`;
+  }
+  if (name === "New annual trail user-days") {
+    return String.raw`D_{\mathrm{new}} = D \times n_{\mathrm{new}}`;
   }
   if (name === "Annual trail-user spending at nearby businesses") {
-    return String.raw`S_{\mathrm{trail}} = D \times \bar{s}_{\mathrm{day}}`;
+    return String.raw`S_{\mathrm{trail}} = D_{\mathrm{new}} \times \bar{s}_{\mathrm{day}}`;
   }
   if (name === "Assessed value within the trail premium band") {
     return String.raw`V_{\mathrm{band}} = \sum_{p \in \mathrm{band}} \mathrm{AV}_p`;

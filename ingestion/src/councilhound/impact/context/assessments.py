@@ -246,7 +246,19 @@ class WebProClient:
             rows = self.search(SearchParcel=query)
             for row in rows:
                 if pins_match(row["pin"], pin):
-                    return self.detail(row["account"])
+                    return self._with_class(self.detail(row["account"]), row)
             if rows and len(rows) == 1:
-                return self.detail(rows[0]["account"])
+                return self._with_class(self.detail(rows[0]["account"]), rows[0])
         return None
+
+    @staticmethod
+    def _with_class(record: dict, row: dict) -> dict:
+        """The detail page carries values, the search row carries the land-use
+        class (LUC) — which is how tax-exempt parcels are told apart. Merge
+        them without touching the cached detail record."""
+        out = dict(record)
+        out["luc"] = row.get("luc")
+        out["luc_description"] = row.get("luc_description")
+        if out.get("year_built") is None:
+            out["year_built"] = row.get("year_built")
+        return out

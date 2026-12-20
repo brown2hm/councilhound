@@ -5,6 +5,20 @@
 From a design review of both live sites: give the map the screen, make every
 page read as one design, and break up the long record pages.
 
+- **Real estate tax baseline.** The tax increase no longer subtracts tax
+  on land that pays none: parcels whose land-use class is exempt (churches,
+  private schools, government) count as $0 today. Parcels whose building the
+  roll dates to the last five years are treated as the project itself, so
+  their land value alone is the "before". A residential or mixed-use project
+  whose unit count could not be extracted gets no tax change or net figure,
+  instead of valuing its homes at $0. Fixes the negative increases on
+  Fairfax Presbyterian Church, Paul VI, Breezeway and Northfax West.
+- **Trail spending.** The per-resident use rate is applied to the people
+  within a mile of the trail, the base it was measured on, instead of a
+  catchment that outnumbered the city. Only new trips count: about half for
+  an off-road greenway, about 15% for a path built along a road, which also
+  gets a near-zero property premium. The three roadside paths drop from
+  $3.7M-$4.1M a year to the low hundreds of thousands once re-run.
 - **Spending heat on the home map.** A "Spending heat" button (and a link
   on each analysed project's card) lays the impact analyses' new-spending
   estimates over the map. Every project is drawn on one fixed scale, dollars

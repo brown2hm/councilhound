@@ -7,9 +7,17 @@ Two additive channels:
 (a) trail-user spending — access points along the trail line -> per-access-
     point Dijkstra over the walk network -> decay-weighted catchment
     population (beta_trail_access_km, the best-powered curve in Iacono's
-    MnDOT report: N=1,967, R2=0.93) -> annual user-days x spend per user-day
-    (NCDOT/ITRE four-trail transcription) -> allocated to nearby businesses
-    with the walk-decay Huff machinery.
+    MnDOT report: N=1,967, R2=0.93), which weights the business allocation;
+    the user-day TOTAL is the one-mile band population x NCDOT's per-capita
+    rate (derived on that same band) x the share of those user-days that are
+    new trips (low for roadside paths) x spend per user-day -> allocated to
+    nearby businesses with the walk-decay Huff machinery.
+
+    Revised 2026-12: the per-capita rate used to be applied to the decay-
+    weighted catchment (which reaches 5+ km and outnumbered the whole city)
+    and every user-day counted as new, so three roadside paths showed
+    $3.7M-$4.1M a year each — more than Charlotte's Little Sugar Creek
+    Greenway ($2.8M on 382,600 trips).
 (b) property capitalization — parcels within TRAIL_PREMIUM_BAND_FT of the
     line x trail_property_premium (Crompton & Nicholls 2019; 0 floor per the
     null findings, incl. NCDOT's own ATT hedonic) -> assessed-value uplift ->
@@ -40,12 +48,76 @@ TRAIL_PREMIUM_BAND_FT = 1_650.0  # ~1/3 mi: the Crompton evidence window
 CATCHMENT_TOP_POINTS = 500
 MIN_POINT_USD = 100
 WALK_MIN_PER_M = 60.0 / 4.8 / 1000.0  # walk minutes per network meter
+ONE_MILE_KM = 1.609  # the NCDOT per-capita rates were derived on a 1-mile band
 
 _TRAIL_FACILITY_WORDS = ("trail", "shared use path", "shared-use path",
                          "greenway", "multi-use", "multiuse")
 
 
-def _assumptions(ctx) -> dict[str, Assumption]:
+def _is_sidepath(spec) -> bool:
+    """A shared-use path built along a road (a street_multimodal project)
+    rather than an off-road greenway through a park or stream valley. The
+    NCDOT anchors are greenways; a roadside path mostly carries people who
+    already walk or bike that road, and its frontage is an arterial."""
+    if spec is None or spec.project_type != "street_multimodal":
+        return False
+    corridor = spec.proposed.corridor
+    facilities = " ".join(corridor.facilities).lower() if corridor else ""
+    return "greenway" not in facilities
+
+
+def _new_use_assumption(spec) -> Assumption:
+    if _is_sidepath(spec):
+        return Assumption(
+            key="trail_new_use_share", value=0.15, low=0.05, high=0.35,
+            basis="judgment anchored on facility before/after counts: painted "
+                  "lanes raise corridor cycling ~17% (St. Petersburg FL, TRID "
+                  "910322) and protected lanes 21-171% (Monsere et al. 2014, "
+                  "NITC-RR-583), both on bases far below greenway use rates. "
+                  "A roadside path replaces a sidewalk or shoulder that "
+                  "already carries most of its users",
+            rationale="share of greenway-rate user-days that a ROADSIDE "
+                      "shared-use path newly brings to the corridor (the rest "
+                      "would walk or bike that road anyway, or never come)")
+    return Assumption(
+        key="trail_new_use_share", value=0.50, low=0.30, high=0.75,
+        basis="judgment: an off-road greenway creates a new route and "
+              "destination, but NCDOT/ITRE counts every user, including "
+              "people who would otherwise exercise or shop elsewhere in the "
+              "city; half is new to the corridor at the center",
+        rationale="share of counted greenway user-days that are new trips "
+                  "the trail brings about, rather than trips moved from "
+                  "elsewhere")
+
+
+def _premium_assumption(spec) -> Assumption:
+    if _is_sidepath(spec):
+        return Assumption(
+            key="trail_property_premium", value=0.005, low=0.0, high=0.02,
+            basis="the Crompton & Nicholls (2019) 3-5% range comes from "
+                  "greenways; NCDOT's own American Tobacco Trail hedonic was "
+                  "null (0.7-2.6% n.s.). A path along an arterial adds little "
+                  "amenity to homes that already front traffic, so the center "
+                  "sits near zero",
+            rationale="capitalization premium for parcels near a ROADSIDE "
+                      "shared-use path")
+    return Assumption(
+        key="trail_property_premium", value=0.03, low=0.0, high=0.05,
+        basis="Crompton & Nicholls (2019, JPRA 37(3)): 20 hedonic "
+              "analyses, typical 3-5% premium for homes near "
+              "trails; null-result cases (Indianapolis; NCDOT's own "
+              "American Tobacco Trail regression, 0.7-2.6% n.s.) "
+              "set the 0 floor; destination mega-trails (Chicago "
+              "606 ~22%) are a different regime and excluded. "
+              "Local: docs/references/crompton-nicholls-2019-"
+              "greenways-property-values.pdf",
+        rationale="capitalization premium applied to assessed value "
+                  "in the proximity band; hold to the lower half of "
+                  "the interval for unpaved or low-quality "
+                  "facilities")
+
+
+def _assumptions(ctx, spec=None) -> dict[str, Assumption]:
     # beta_walk is shared with the economic module verbatim (bundle dedupes
     # by key) — it shapes only the business allocation, not the totals
     beta_walk = _econ_assumptions(ctx)["beta_walk"]
@@ -73,8 +145,10 @@ def _assumptions(ctx) -> dict[str, Assumption]:
                          "Trail excluded (beach-tourism regime). Local: docs/"
                          "references/ncdot-itre-2018-shared-use-paths-economic-"
                          "impact.pdf",
-                   rationale="annual trail user-days generated per decay-"
-                             "weighted catchment resident"),
+                   rationale="annual trail user-days per resident living "
+                             "within one mile of the trail — applied to the "
+                             "one-mile band population, the base it was "
+                             "derived on (not the decay-weighted catchment)"),
         Assumption(key="trail_spend_per_user_day", value=7.5, low=6.0, high=11.0,
                    basis="NCDOT/ITRE (2018) Table 26 direct expenditure per "
                          "trip: American Tobacco $6.24, Little Sugar Creek "
@@ -84,19 +158,8 @@ def _assumptions(ctx) -> dict[str, Assumption]:
                          "ncdot-itre-2018-shared-use-paths-economic-impact.pdf",
                    rationale="dollars a trail user-day leaves at nearby "
                              "businesses (ordinary urban greenway regime)"),
-        Assumption(key="trail_property_premium", value=0.03, low=0.0, high=0.05,
-                   basis="Crompton & Nicholls (2019, JPRA 37(3)): 20 hedonic "
-                         "analyses, typical 3-5% premium for homes near "
-                         "trails; null-result cases (Indianapolis; NCDOT's own "
-                         "American Tobacco Trail regression, 0.7-2.6% n.s.) "
-                         "set the 0 floor; destination mega-trails (Chicago "
-                         "606 ~22%) are a different regime and excluded. "
-                         "Local: docs/references/crompton-nicholls-2019-"
-                         "greenways-property-values.pdf",
-                   rationale="capitalization premium applied to assessed value "
-                             "in the proximity band; hold to the lower half of "
-                             "the interval for unpaved or low-quality "
-                             "facilities"),
+        _new_use_assumption(spec),
+        _premium_assumption(spec),
     ]}
 
 
@@ -222,7 +285,8 @@ def _catchment_and_capture(ctx, access_nodes, beta_km: Assumption,
                 p_slots[slot] += share[k] * p
 
     detail = {"lon": blocks["lon"].to_numpy(), "lat": blocks["lat"].to_numpy(),
-              "weight": w_val, "km": d_km}
+              "weight": w_val, "km": d_km,
+              "band_pop": float(pop[d_km <= ONE_MILE_KM].sum())}
     return catchment, detail, retail, p_slots
 
 
@@ -329,7 +393,7 @@ def run(spec, ctx, prior=None):
             "corridor at extract/confirm or supply one with "
             "`impact-confirm --geometry`")
 
-    a = _assumptions(ctx)
+    a = _assumptions(ctx, spec)
     notes = [
         "Trail estimates are screening ranges for an ORDINARY urban greenway: "
         "user-day and spending anchors come from the NCDOT/ITRE four-trail "
@@ -346,8 +410,16 @@ def run(spec, ctx, prior=None):
     catchment, detail, retail, p_slots = _catchment_and_capture(
         ctx, access_nodes, a["beta_trail_access_km"], a["beta_walk"])
 
-    user_days = catchment * Interval.from_assumption(a["trail_user_days_per_capita"])
-    spending = user_days * Interval.from_assumption(a["trail_spend_per_user_day"])
+    band_pop = Interval.point(detail["band_pop"])
+    user_days = band_pop * Interval.from_assumption(a["trail_user_days_per_capita"])
+    new_days = user_days * Interval.from_assumption(a["trail_new_use_share"])
+    spending = new_days * Interval.from_assumption(a["trail_spend_per_user_day"])
+    if _is_sidepath(spec):
+        notes.append(
+            "Treated as a ROADSIDE shared-use path: most of its users already "
+            "walk or bike this road, so only the trail_new_use_share of "
+            "greenway-rate use counts as new, and the property premium sits "
+            "near zero.")
 
     iacono_prov = prov(
         "Iacono, Krizek & El-Geneidy (MnDOT 2008-11), Table 2 trail-access "
@@ -370,20 +442,32 @@ def run(spec, ctx, prior=None):
         "the nearest trail access point); the decay parameter is a network "
         "shape, so this metric has no slider terms"))
     metrics.append(metric(
+        "Residents within one mile of the trail", band_pop, "residents",
+        [osm_prov], [],
+        "census-block population within 1 mile (walk network) of a trail "
+        "access point — the base the NCDOT per-capita use rates were "
+        "derived on"))
+    metrics.append(metric(
         "Annual trail user-days", user_days, "user-days/yr",
-        [ncdot_prov], [a["beta_trail_access_km"], a["trail_user_days_per_capita"]],
-        "catchment population x annual user-days per catchment resident",
+        [ncdot_prov], [a["trail_user_days_per_capita"]],
+        "one-mile band population x annual user-days per resident",
         adjust=[term(user_days.value, "Annual trail user-days",
                      trail_user_days_per_capita=1.0)]))
     metrics.append(metric(
+        "New annual trail user-days", new_days, "user-days/yr",
+        [ncdot_prov], [a["trail_user_days_per_capita"], a["trail_new_use_share"]],
+        "annual user-days x share that are new trips the trail brings about",
+        adjust=[term(new_days.value, "New trail user-days",
+                     trail_user_days_per_capita=1.0, trail_new_use_share=1.0)]))
+    metrics.append(metric(
         "Annual trail-user spending at nearby businesses", spending, "$/yr",
-        [ncdot_prov], [a["beta_trail_access_km"], a["trail_user_days_per_capita"],
+        [ncdot_prov], [a["trail_user_days_per_capita"], a["trail_new_use_share"],
                        a["trail_spend_per_user_day"]],
-        "annual user-days x direct spending per user-day (NCDOT four-trail "
-        "range, destination trails excluded); allocated to businesses by "
-        "walk-decay Huff from the access points", headline=True,
+        "new annual user-days x direct spending per user-day (NCDOT "
+        "four-trail range, destination trails excluded); allocated to "
+        "businesses by walk-decay Huff from the access points", headline=True,
         adjust=[term(spending.value, "Trail-user spending",
-                     trail_user_days_per_capita=1.0,
+                     trail_user_days_per_capita=1.0, trail_new_use_share=1.0,
                      trail_spend_per_user_day=1.0)]))
 
     # per-business allocation (three slots so top businesses carry bounds)
@@ -405,7 +489,7 @@ def run(spec, ctx, prior=None):
                 method="trail spending x access-point catchment shares x "
                        "walk-decay Huff probability of this business",
                 assumptions=["beta_walk", "trail_user_days_per_capita",
-                             "trail_spend_per_user_day"],
+                             "trail_new_use_share", "trail_spend_per_user_day"],
             ))
     else:
         notes.append("No retail businesses are walk-reachable from the trail "
