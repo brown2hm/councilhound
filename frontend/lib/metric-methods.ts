@@ -21,14 +21,14 @@ export const METRIC_METHODS: MetricMethod[] = [
   {
     name: "Aggregate household income",
     description: "Approximates the total purchasing power of the development's new households.",
-    method: "Households use the mean income of the site's census tract (aggregate income / households), adjusted for new construction",
-    assumptions: ["Tract mean household income", "New-construction income premium", "Occupancy rate"],
+    method: "Households multiplied by the average income of the households moving in, estimated by home type (rental flat, condominium, townhouse, affordable unit) rather than from the surrounding census tract",
+    assumptions: ["Household income of new residents", "Occupancy rate"],
   },
   {
     name: "New annual spending by category",
     description: "Shows how much new household spending may be available for groceries, dining, retail, services, and entertainment each year.",
     method: "Consumer Expenditure Survey category spending per household, income-scaled with per-category Engel elasticities (necessities grow slower than income)",
-    assumptions: ["CES category spending share", "Category income elasticity", "CES scaling factor", "New-construction income premium"],
+    assumptions: ["CES category spending share", "Category income elasticity", "CES scaling factor", "Household income of new residents"],
   },
   {
     name: "Annual capture at a destination",

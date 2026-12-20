@@ -61,6 +61,10 @@ class ExistingConditions(BaseModel):
     units: int | None = None
     assessed_value: float | None = None
     jobs_estimate: float | None = None
+    # True when the site paid no real estate tax before the project (a
+    # church, a school, public land): the starting tax is then zero, whatever
+    # the assessment roll shows today.
+    tax_exempt: bool | None = None
 
 
 class ProposedProgram(BaseModel):
@@ -71,6 +75,10 @@ class ProposedProgram(BaseModel):
     acres: float | None = None
     parking_spaces: int | None = None
     affordable_units: int | None = None
+    # how many of `units` are townhouses (the rest are flats: apartments or
+    # condominiums by tenure). Townhouses assess higher, house larger
+    # households and generate about three times the students per unit.
+    townhouse_units: int | None = None
     # for-sale condos assess several times an apartment building's per-unit
     # value and carry different household size/occupancy/school yield; None
     # means the documents never said, and consumers use rental defaults.

@@ -26,6 +26,49 @@ def is_for_sale(spec) -> bool:
     return tenure in FOR_SALE
 
 
+def unit_mix(spec) -> tuple[int, int, int]:
+    """(flats, townhouses, affordable) dwelling-unit counts for a spec.
+
+    Flats are apartments or condominiums by tenure. Affordable units are
+    counted separately from the market-rate homes only for household income;
+    they keep their physical type everywhere else. A missing spec (unit
+    tests) is all flats."""
+    proposed = getattr(spec, "proposed", None)
+    units = int(getattr(proposed, "units", None) or 0)
+    townhouses = min(units, int(getattr(proposed, "townhouse_units", None) or 0))
+    affordable = min(units, int(getattr(proposed, "affordable_units", None) or 0))
+    return units - townhouses, townhouses, affordable
+
+
+def blend(parts: list[tuple[float, dict]]) -> dict:
+    """Unit-weighted average of per-type defaults -> dict(value, low, high).
+
+    A project that mixes home types still gets ONE assumption per concept
+    (one key per concept, above): its default is the mix-weighted average of
+    the type defaults, so a 42-townhouse / 20-condo project sits between the
+    two. Zero-weight parts drop out; with no units at all the first part's
+    default stands."""
+    total = sum(weight for weight, _ in parts)
+    if total <= 0:
+        return dict(parts[0][1])
+    return {k: sum(weight * default[k] for weight, default in parts) / total
+            for k in ("value", "low", "high")}
+
+
+def mix_label(spec) -> str:
+    """'42 townhouses + 20 flats' style description for an assumption basis."""
+    flats, townhouses, affordable = unit_mix(spec)
+    bits = []
+    if townhouses:
+        bits.append(f"{townhouses} townhouse(s)")
+    if flats:
+        bits.append(f"{flats} flat(s)")
+    label = " + ".join(bits) or "no units"
+    if affordable:
+        label += f", {affordable} of them affordable"
+    return label
+
+
 def apply_overrides(assumptions: dict[str, Assumption], spec,
                     notes: list[str]) -> dict[str, Assumption]:
     """Replace value/low/high for any assumption the spec overrides.

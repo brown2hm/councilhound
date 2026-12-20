@@ -5,7 +5,10 @@ import type { ImpactMetric } from "@/lib/api";
 export const ASSUMPTION_LABELS: Record<string, string> = {
   occupancy_rate: "Occupancy rate",
   avg_hh_size_multifamily: "Household size (multifamily)",
-  income_premium_new_construction: "New-construction income premium",
+  new_household_income: "Household income of new residents ($/yr)",
+  local_store_share: "Share of shop spending made in physical stores",
+  near_home_spend_share: "Share of in-person spending made near home",
+  walk_penalty_outside_centers: "Walk-time penalty outside activity centers (×)",
   ces_scale: "Spending-survey scaling",
   walk_trips_per_resident_day: "Walk trips per resident per day",
   sqft_per_office_job: "Sq ft per office job",

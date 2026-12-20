@@ -67,12 +67,12 @@ def test_demand_terms_reproduce_direct_rerun_at_shifted_assumptions():
 
     baseline = {"occupancy_rate": a["occupancy_rate"].value,
                 "ces_scale": a["ces_scale"].value,
-                "income_premium_new_construction":
-                    a["income_premium_new_construction"].value}
+                "new_household_income":
+                    a["new_household_income"].value}
     adjusted = {"occupancy_rate": baseline["occupancy_rate"] * 0.93,
                 "ces_scale": baseline["ces_scale"] * 1.10,
-                "income_premium_new_construction":
-                    baseline["income_premium_new_construction"] * 1.08}
+                "new_household_income":
+                    baseline["new_household_income"] * 1.08}
 
     terms = []
     bike_terms = []
@@ -81,15 +81,15 @@ def test_demand_terms_reproduce_direct_rerun_at_shifted_assumptions():
         eps = ces_shares.CATEGORY_ELASTICITY[category]
         terms.append(term(float(by_cat["capture"][category].sum()),
                           occupancy_rate=1.0, ces_scale=1.0,
-                          income_premium_new_construction=eps))
+                          new_household_income=eps))
         bike_terms.append(term(float(by_cat["bike"][category].sum()),
                                occupancy_rate=1.0, ces_scale=1.0,
-                               income_premium_new_construction=eps))
+                               new_household_income=eps))
         # the demand a direct rerun would see under the shifted assumptions
         factor = ((adjusted["occupancy_rate"] / baseline["occupancy_rate"])
                   * (adjusted["ces_scale"] / baseline["ces_scale"])
-                  * (adjusted["income_premium_new_construction"]
-                     / baseline["income_premium_new_construction"]) ** eps)
+                  * (adjusted["new_household_income"]
+                     / baseline["new_household_income"]) ** eps)
         shifted_spend[category] = spend[category].scale(factor)
 
     direct, _, direct_bike, _, _, _ = _capture(dest, shifted_spend, a)

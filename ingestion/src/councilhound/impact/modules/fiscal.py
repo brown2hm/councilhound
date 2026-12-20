@@ -12,7 +12,9 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from councilhound.impact.assumption_util import apply_overrides, is_for_sale
+from councilhound.impact.assumption_util import (apply_overrides, blend,
+                                                 is_for_sale, mix_label,
+                                                 unit_mix)
 from councilhound.impact.jurisdiction import MissingRateError, require_rate
 from councilhound.impact.pins import norm_pin
 from councilhound.impact.provenance import (Interval, metric, prov, term,
@@ -23,6 +25,17 @@ from councilhound.impact.schemas import Assumption, MetricValue, ModuleResult
 log = logging.getLogger(__name__)
 
 COMP_LOOKBACK_YEARS = 15
+
+# Townhouse value per unit when no townhouse comps are available: the City of
+# Fairfax Fiscal Impact Estimate Template valued new townhouses at $710k-$790k
+# (Paul VI, 2018) and $800k-$880k (Park Road, 2023).
+TOWNHOUSE_VALUE_DEFAULT = dict(value=850_000.0, low=700_000.0, high=1_000_000.0)
+
+# A site already under construction or built shows the NEW project on the
+# assessment roll. When today's assessment is this large a share of the
+# projected value, it is not a usable "before" value.
+REBUILT_STATUSES = ("under construction", "complete", "completed", "built")
+REBUILT_VALUE_SHARE = 0.5
 
 
 def _residential_value_assumption(spec, comps, notes) -> tuple[Assumption, object | None]:
@@ -94,7 +107,38 @@ def _residential_value_assumption(spec, comps, notes) -> tuple[Assumption, objec
             None)
 
 
-def _assumptions(spec, comps, notes) -> tuple[dict[str, Assumption], object | None]:
+def _with_townhouses(flat: Assumption, spec, townhouse_comps) -> Assumption:
+    """Blend the per-flat value with the townhouse value by unit mix. One
+    key per concept: a project of townhouses and flats still has a single
+    residential_value_per_unit, the mix-weighted average."""
+    flats, townhouses, _ = unit_mix(spec)
+    if not townhouses:
+        return flat
+    th = dict(TOWNHOUSE_VALUE_DEFAULT)
+    th_basis = ("townhouses at a screening value of $850k ($700k-$1.0M) from "
+                "the City of Fairfax Fiscal Impact Estimate Template "
+                "($800k-$880k per townhouse in 2023)")
+    if townhouse_comps and len(townhouse_comps) >= 3:
+        import statistics
+        per_unit = sorted(c["per_unit_value"] for c in townhouse_comps)
+        quart = (statistics.quantiles(per_unit, n=4) if len(per_unit) >= 4
+                 else [per_unit[0], statistics.median(per_unit), per_unit[-1]])
+        th = dict(value=statistics.median(per_unit), low=quart[0], high=quart[2])
+        th_basis = (f"townhouses at the median assessed value of "
+                    f"{len(per_unit)} townhouse comps (${th['value']:,.0f})")
+    blended = blend([(flats, dict(value=flat.value, low=flat.low, high=flat.high)),
+                     (townhouses, th)])
+    flat_basis = flat.basis if isinstance(flat.basis, str) else flat.basis.source_name
+    return flat.model_copy(update={
+        **blended,
+        "basis": f"unit-mix weighted ({mix_label(spec)}): {th_basis}; flats: {flat_basis}",
+        "rationale": "assessed value per new dwelling unit, averaged over the "
+                     "project's townhouses and flats",
+    })
+
+
+def _assumptions(spec, comps, notes, townhouse_comps=None
+                 ) -> tuple[dict[str, Assumption], object | None]:
     """Fiscal assumptions, tenure-branched then human-overridden.
 
     Tenure changes a default's VALUE, never its key: bundle dedupe and the
@@ -102,30 +146,32 @@ def _assumptions(spec, comps, notes) -> tuple[dict[str, Assumption], object | No
     dead knobs in the assumptions lab.
     """
     residential, comp_prov = _residential_value_assumption(spec, comps, notes)
-    # for-sale product skews slightly more family-ward than small-unit rental.
-    # Centrals recalibrated 2026-08-22 from the Rutgers literature midpoints
-    # (0.12/0.10) toward local evidence: benchmarking against City of Fairfax
-    # staff fiscal estimates (WillowWood Jul 2024, Davies Jun 2025) implies
-    # 0.057-0.073 students/unit for new multifamily; values sit above that
-    # implied range on purpose, moving only partway from the literature.
-    students = (dict(value=0.10, low=0.05, high=0.16) if is_for_sale(spec)
-                else dict(value=0.08, low=0.05, high=0.12))
+    residential = _with_townhouses(residential, spec, townhouse_comps)
+    # Student yields by home type, from the City of Fairfax Fiscal Impact
+    # Estimate Template's education worksheet (recalibrated 2026-12):
+    # townhouse 0.220; apartments 0.100-0.123 across all units; condominiums
+    # 0.062-0.075. The June 2025 Davies staff report states 27 students for
+    # 276 apartments (0.098). This replaces the 2026-08-22 centrals (rental
+    # 0.08, for-sale 0.10), which were inferred indirectly from staff net
+    # ranges and had condominiums above apartments, the reverse of the
+    # city's own worksheet.
+    flats, townhouses, _ = unit_mix(spec)
+    flat_students = (dict(value=0.07, low=0.04, high=0.10) if is_for_sale(spec)
+                     else dict(value=0.10, low=0.06, high=0.14))
+    students = blend([(flats, flat_students),
+                      (townhouses, dict(value=0.22, low=0.15, high=0.30))])
     students_basis = (
-        "owner-occupied condominium student generation (Rutgers demographic "
-        "multipliers for owner-occupied multifamily run above small-unit "
-        "rental rates, below garden-apartment and single-family rates), "
-        "shaded down toward City of Fairfax staff fiscal-estimate benchmarks"
-        if is_for_sale(spec) else
-        "high-rise/small-unit multifamily student generation rates "
-        "(below garden-apartment averages per the Rutgers demographic "
-        "multipliers, shaded down toward the 0.06-0.07 implied by City of "
-        "Fairfax staff fiscal estimates for comparable projects); "
-        "university-adjacent renter pools skew to single/roommate "
-        "households over families")
+        "City of Fairfax Fiscal Impact Estimate Template education worksheet: "
+        "townhouse 0.220 students per unit, apartments 0.100-0.123, "
+        "condominiums 0.062-0.075; Davies staff report (June 2025): 27 "
+        f"students for 276 apartments. Weighted by the unit mix ({mix_label(spec)})")
     out = {a.key: a for a in [
         residential,
-        Assumption(key="commercial_value_per_sqft", value=275.0, low=200.0, high=400.0,
-                   basis="screening range for new ground-floor commercial assessed value",
+        Assumption(key="commercial_value_per_sqft", value=450.0, low=350.0, high=550.0,
+                   basis="City of Fairfax Fiscal Impact Estimate Template: new retail "
+                         "space valued at $450-$550 per sqft (Paul VI 2018; "
+                         "Breezeway 2021 implies $455-$548). Raised 2026-12 from "
+                         "a $275 screening value",
                    rationale="assessed $/sqft applied to proposed retail space; refine "
                              "with commercial comps in a follow-up"),
         Assumption(key="office_value_per_sqft", value=300.0, low=200.0, high=450.0,
@@ -259,6 +305,14 @@ def _site_assessment(spec, ctx, notes):
     if spec.existing.assessed_value:
         return (Interval.point(spec.existing.assessed_value),
                 prov("Project documents (extracted spec)", spec.source_url, "current"))
+    if getattr(spec.existing, "tax_exempt", None):
+        notes.append(
+            "The site was tax-exempt before this project, so its starting real "
+            "estate tax is $0 whatever the assessment roll shows: all of the "
+            "projected tax is new revenue.")
+        return (Interval.point(0.0),
+                prov("Project documents (site was tax-exempt before the project)",
+                     spec.source_url, "current"))
     if not spec.parcels:
         notes.append("Not computed: baseline revenue — no assessed value in documents "
                      "and no resolved parcels to look up")
@@ -333,7 +387,8 @@ def run(spec, ctx, prior=None):
     cfg = ctx.cfg
     # comps first: they seed the residential value-per-unit assumption
     comps = _comps(spec, ctx, notes) if spec.proposed.units else None
-    a, comp_prov = _assumptions(spec, comps, notes)
+    townhouse_comps = _townhouse_comps(spec, ctx)
+    a, comp_prov = _assumptions(spec, comps, notes, townhouse_comps)
 
     # revenue registry. Membership used to be a hard-coded tuple of metric
     # names matched by string, so a new revenue line silently never reached
@@ -353,6 +408,28 @@ def run(spec, ctx, prior=None):
     units = spec.proposed.units or 0
     acres = spec.proposed.acres
     site_av, site_prov = _site_assessment(spec, ctx, notes)
+
+    # a site already under construction shows the new project on the roll:
+    # today's assessment is then not a "before" value, and subtracting it
+    # turned Paul VI, Breezeway and Fairfax Presbyterian into tax losers
+    if (site_av is not None and site_av.value > 0
+            and not spec.existing.assessed_value
+            and (spec.status or "").strip().lower() in REBUILT_STATUSES):
+        rough_av = (units * a["residential_value_per_unit"].value
+                    + (spec.proposed.retail_sqft or 0) * a["commercial_value_per_sqft"].value
+                    + (spec.proposed.office_sqft or 0) * a["office_value_per_sqft"].value)
+        if rough_av > 0 and site_av.value >= REBUILT_VALUE_SHARE * rough_av:
+            notes.append(
+                "WARNING: the site is already {} and its current assessment "
+                "(${:,.0f}) is {:.0%} of the projected value, so the roll "
+                "already reflects the new project and cannot serve as the "
+                "starting value. The real estate tax line below is the GROSS "
+                "projected tax, with nothing subtracted for what the site paid "
+                "before. Set `existing.assessed_value` to the pre-construction "
+                "value, or `existing.tax_exempt: true`, in the spec YAML.".format(
+                    (spec.status or "").lower(), site_av.value,
+                    site_av.value / rough_av))
+            site_av, site_prov = None, None
 
     # 1. baseline revenue
     if site_av is not None and re_rate is not None:
@@ -625,17 +702,38 @@ def run(spec, ctx, prior=None):
         if all(spend_ms):
             taxable = sum((_interval_from_metric(m) for m in spend_ms[1:]),
                           _interval_from_metric(spend_ms[0]))
-            base = taxable * _interval_from_metric(in_city_all_m)
+            # Online orders are taxed where they are delivered (Virginia has
+            # required remote sellers to collect since July 2019), so the
+            # online share pays the city's local tax in full; only in-store
+            # spending is split by where the store is.
+            online_m = _prior_metric(prior, "Shop spending made online")
+            in_city = _interval_from_metric(in_city_all_m)
             sales_terms = []
             for m in spend_ms:
                 sales_terms += terms_scale(_terms_of(m, "Local sales tax"),
                                            in_city_all_m.value * sales_rate.value)
+            if online_m:
+                online = _interval_from_metric(online_m)
+                in_store = Interval(taxable.value - online.value,
+                                    max(0.0, taxable.low - online.high),
+                                    taxable.high - online.low)
+                base = in_store * in_city + online
+                sales_terms += terms_scale(
+                    _terms_of(online_m, "Local sales tax — online orders"),
+                    (1.0 - in_city_all_m.value) * sales_rate.value)
+                notes.append(
+                    "Local sales tax counts online orders in full: they are "
+                    "taxed at the delivery address, so they pay the city's 1% "
+                    "wherever the seller is.")
+            else:
+                base = taxable * in_city
             add_revenue(metric(
                 "Local sales tax share on captured in-city retail",
                 base * sales_rate.value, "$/yr",
                 [prov("Local-option sales tax share", sales_rate.source or "",
                       sales_rate.fy or "")],
-                [], "in-city captured retail spend x local sales tax share",
+                [], "(in-store retail spend x in-city capture share + online "
+                    "orders) x local sales tax share",
                 adjust=sales_terms))
 
     # local sales tax on the project's own retail sales, same net-new framing
@@ -900,6 +998,25 @@ def _external_estimates(spec, metrics, notes, projected_av):
                 "figure far outside that band usually means the assessed value per unit "
                 "is drawn from the wrong product class — review "
                 "`residential_value_per_unit`.")
+
+
+def _townhouse_comps(spec, ctx):
+    """Assessment comps for townhouses, when the project has any and the
+    jurisdiction pins a townhouse land-use code. None otherwise — the
+    caller then uses the screening value from the city's fiscal template."""
+    if not unit_mix(spec)[1]:
+        return None
+    luc = (getattr(ctx.cfg, "assessment_lucs", None) or {}).get("townhouse")
+    if not luc:
+        return None
+    from councilhound.impact.context.assessments import WebProClient
+    try:
+        return WebProClient().residential_comps(
+            built_since=date.today().year - COMP_LOOKBACK_YEARS,
+            luc=luc, unit_mode="per_account", year_window=5)
+    except Exception as exc:
+        log.warning("townhouse comp query failed: %s", exc)
+        return None
 
 
 def _comps(spec, ctx, notes):

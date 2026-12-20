@@ -433,6 +433,11 @@ class JurisdictionConfig(BaseModel):
     boundary_source: str | None = None  # ArcGIS layer URL — discovered, then pinned
     parcels_source: str | None = None
     zoning_source: str | None = None
+    # Named walkable districts (the city's Activity Centers). When pinned,
+    # the economic module keeps walking trips inside the project's own
+    # district; null means only the walk-time limit applies.
+    activity_centers_source: str | None = None
+    activity_centers_name_field: str | None = None
     assessment_source: str | None = None
     development_review_map_source: str | None = None
     geohub_portal_url: str | None = None

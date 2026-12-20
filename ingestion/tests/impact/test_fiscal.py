@@ -179,7 +179,7 @@ def test_screening_default_used_and_flagged_when_comps_missing(monkeypatch):
     assert any("SCREENING DEFAULT" in n for n in result.narrative_notes)
 
 
-def test_for_sale_tenure_raises_the_default_and_student_yield(monkeypatch):
+def test_for_sale_tenure_raises_the_value_and_lowers_student_yield(monkeypatch):
     rental, _ = _run(_spec(tenure="rental"), comps=None, monkeypatch=monkeypatch)
     for_sale, _ = _run(_spec(tenure="for_sale"), comps=None, monkeypatch=monkeypatch)
 
@@ -187,7 +187,9 @@ def test_for_sale_tenure_raises_the_default_and_student_yield(monkeypatch):
         return next(a for a in result.assumptions if a.key == key).value
 
     assert value(for_sale, "residential_value_per_unit") > value(rental, "residential_value_per_unit")
-    assert value(for_sale, "students_per_unit") > value(rental, "students_per_unit")
+    # the city's education worksheet: condominiums yield fewer students per
+    # unit (0.062-0.075) than apartments (0.100-0.123)
+    assert value(for_sale, "students_per_unit") < value(rental, "students_per_unit")
     # one key per concept: tenure changes the default, never the key set
     assert ({a.key for a in rental.assumptions} == {a.key for a in for_sale.assumptions})
 
@@ -203,7 +205,7 @@ def test_assumption_override_replaces_the_default(monkeypatch):
     assert seeded.value == pytest.approx(2_030_000)
     assert any("overridden by hand" in n for n in result.narrative_notes)
     av = _by_name(result)["Projected assessed value"]
-    assert av.value == pytest.approx(79 * 2_030_000 + 7731 * 275 + 36862 * 300)
+    assert av.value == pytest.approx(79 * 2_030_000 + 7731 * 450 + 36862 * 300)
 
 
 # ------------------------------------------------------- revenue ledger
@@ -424,3 +426,109 @@ def test_every_metric_decomposition_sums_to_its_value(monkeypatch):
             continue
         assert sum(t.value for t in m.adjust) == pytest.approx(
             m.value, abs=max(1e-6 * abs(m.value), 0.51)), m.name
+
+
+# --------------------------- calibration to the city's fiscal template
+
+def _assumption(result, key):
+    return next(a for a in result.assumptions if a.key == key)
+
+
+def test_townhouses_raise_value_and_student_yield_by_unit_mix(monkeypatch):
+    """Park Road: 13 townhouses were valued as apartments ($361k a unit, the
+    city used $800k-$880k) and given one student (the city counts three)."""
+    flats, _ = _run(_spec(units=13, tenure="for_sale", retail_sqft=None,
+                          office_sqft=None), comps=None, monkeypatch=monkeypatch)
+    townhouses, _ = _run(_spec(units=13, townhouse_units=13, tenure="for_sale",
+                               retail_sqft=None, office_sqft=None),
+                         comps=None, monkeypatch=monkeypatch)
+    assert _assumption(townhouses, "residential_value_per_unit").value == pytest.approx(850_000)
+    assert _assumption(townhouses, "students_per_unit").value == pytest.approx(0.22)
+    assert _by_name(townhouses)["Estimated K-12 students"].value == pytest.approx(13 * 0.22)
+    assert (_assumption(flats, "students_per_unit").value
+            < _assumption(townhouses, "students_per_unit").value)
+
+
+def test_mixed_project_blends_the_type_defaults(monkeypatch):
+    """Breezeway: 42 townhouses + 20 condominiums sits between the two."""
+    result, _ = _run(_spec(units=62, townhouse_units=42, tenure="for_sale"),
+                     comps=None, monkeypatch=monkeypatch)
+    students = _assumption(result, "students_per_unit")
+    assert students.value == pytest.approx((42 * 0.22 + 20 * 0.07) / 62)
+    assert students.low <= students.value <= students.high
+    value = _assumption(result, "residential_value_per_unit")
+    assert value.value == pytest.approx((42 * 850_000 + 20 * 750_000) / 62)
+    assert "42 townhouse(s) + 20 flat(s)" in value.basis
+
+
+def test_townhouse_count_is_capped_at_the_unit_count(monkeypatch):
+    result, _ = _run(_spec(units=10, townhouse_units=25, tenure="for_sale"),
+                     comps=None, monkeypatch=monkeypatch)
+    assert _assumption(result, "students_per_unit").value == pytest.approx(0.22)
+
+
+def test_tax_exempt_site_starts_from_zero(monkeypatch):
+    """Fairfax Presbyterian: a church paid no tax, so the whole projected tax
+    is new revenue instead of a $245k loss against today's assessment."""
+    spec = _spec()
+    spec.existing.assessed_value = None
+    spec.existing.tax_exempt = True
+    result, _ = _run(spec, comps=None, monkeypatch=monkeypatch)
+    by_name = _by_name(result)
+    assert by_name["Current real estate tax (site)"].value == 0.0
+    assert (by_name["Real estate tax increase"].value
+            == pytest.approx(by_name["Projected real estate tax"].value))
+    assert any("tax-exempt" in n for n in result.narrative_notes)
+
+
+def test_rebuilt_site_does_not_subtract_the_new_projects_own_tax(monkeypatch):
+    """Paul VI: under construction, so the roll already carries the new
+    homes. Subtracting it as the 'current' tax made the project a tax loser."""
+    spec = _spec()
+    spec.existing.assessed_value = None
+    spec.status = "Under Construction"
+    monkeypatch.setattr(fiscal, "_site_assessment",
+                        lambda spec, ctx, notes: (Interval.point(60_000_000.0),
+                                                  prov("roll", "u", "2026")))
+    result, _ = _run(spec, comps=None, monkeypatch=monkeypatch)
+    by_name = _by_name(result)
+    assert "Real estate tax increase" not in by_name
+    assert "Current real estate tax (site)" not in by_name
+    assert any("already reflects the new project" in n for n in result.narrative_notes)
+    # the gross projected tax still reaches the net
+    net = by_name["Net annual fiscal impact — marginal framing"]
+    assert any(t.label and "Projected RE tax" in t.label for t in net.adjust)
+
+
+def test_site_under_construction_with_a_small_old_value_keeps_its_baseline(monkeypatch):
+    """WillowWood: under construction, but the roll still shows the old
+    parking lot. That is a real starting value and stays subtracted."""
+    spec = _spec()
+    spec.existing.assessed_value = None
+    spec.status = "Under Construction"
+    monkeypatch.setattr(fiscal, "_site_assessment",
+                        lambda spec, ctx, notes: (Interval.point(2_000_000.0),
+                                                  prov("roll", "u", "2026")))
+    result, _ = _run(spec, comps=None, monkeypatch=monkeypatch)
+    assert "Real estate tax increase" in _by_name(result)
+
+
+def test_online_orders_pay_local_sales_tax_in_full(monkeypatch):
+    """Online orders are taxed at the delivery address: the online share
+    pays the city's 1% whatever share of in-store spending stays in town."""
+    site = prov("Project documents", "https://example/project", "current")
+    prior = _prior_economic()
+    base, _ = _run(_spec(), comps=None, prior=prior, monkeypatch=monkeypatch)
+    online = 200_000.0
+    prior[0].metrics.append(
+        metric("Shop spending made online", Interval(online, 150_000.0, 250_000.0),
+               "$/yr", [site], [], "m", adjust=[term(online, "Online")]))
+    result, _ = _run(_spec(), comps=None, prior=prior, monkeypatch=monkeypatch)
+    name = "Local sales tax share on captured in-city retail"
+    shop = 573_186.0 + 646_379.0 + 105_244.0
+    expected = ((shop - online) * 0.630 + online) * 0.01
+    line = _by_name(result)[name]
+    assert line.value == pytest.approx(expected)
+    assert line.low <= line.value <= line.high
+    assert sum(t.value for t in line.adjust) == pytest.approx(line.value)
+    assert line.value > _by_name(base)[name].value

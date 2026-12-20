@@ -43,6 +43,9 @@ directory; paywalled sources are link-only. Companion page:
   refine the center; the interval already spans the bedroom mix.
 
 ### `income_premium_new_construction` = 1.125 (1.0–1.25)
+> **Retired December 2026.** Replaced by `new_household_income`, set by home
+> type. See `CITY_FISCAL_TEMPLATE_CALIBRATION.md`.
+
 - **Harvard JCHS, The State of the Nation's Housing 2025.** **Local:**
   `harvard-jchs-state-of-nations-housing-2025.pdf`;
   https://www.jchs.harvard.edu/

@@ -68,3 +68,47 @@ def test_commercial_retail_zones_combine_whole_and_split_parcels(tmp_path, monke
         "dissolved_parts": 1,
         "zone": "CR",
     }
+
+
+def test_activity_centers_are_named_and_cached(tmp_path, monkeypatch):
+    calls = []
+    square = {"type": "Polygon",
+              "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]}
+
+    def fake_fetch(url, **kwargs):
+        calls.append(url)
+        return {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": square, "properties": {"FairfaxAC": "Old Town"}},
+            {"type": "Feature", "geometry": None, "properties": {"FairfaxAC": "Empty"}},
+            {"type": "Feature", "geometry": square, "properties": {"FairfaxAC": None}},
+        ]}
+
+    recorded = {}
+
+    class FakeManifest:
+        def __init__(self, _slug):
+            pass
+
+        def record(self, layer, provenance, stats):
+            recorded.update(layer=layer, stats=stats)
+
+    monkeypatch.setattr(geohub, "context_dir", lambda _slug: tmp_path)
+    monkeypatch.setattr(geohub, "fetch_all_features", fake_fetch)
+    monkeypatch.setattr(geohub, "Manifest", FakeManifest)
+    ctx = SimpleNamespace(cfg=SimpleNamespace(
+        slug="fairfax_city_va",
+        activity_centers_source="https://example.test/ActivityCenters/FeatureServer/0",
+        activity_centers_name_field="FairfaxAC"))
+
+    result = geohub.load_activity_centers(ctx)
+    assert [f["properties"]["name"] for f in result["features"]] == ["Old Town", "District 3"]
+    assert recorded["layer"] == "activity_centers"
+    assert geohub.load_activity_centers(ctx) == result  # second read is from disk
+    assert len(calls) == 1
+
+
+def test_no_activity_center_source_means_no_districts(tmp_path, monkeypatch):
+    monkeypatch.setattr(geohub, "context_dir", lambda _slug: tmp_path)
+    ctx = SimpleNamespace(cfg=SimpleNamespace(slug="elsewhere",
+                                              activity_centers_source=None))
+    assert geohub.load_activity_centers(ctx)["features"] == []

@@ -93,3 +93,17 @@ def test_population_within_radius():
     assert result[1] == pytest.approx(30.0 + 20.0)   # 60 and 95 within 50 of x=100
     empty = population_within_radius(nodes, [], [], radius=50.0)
     assert list(empty) == [0.0, 0.0]
+
+
+def test_flows_follow_the_named_weight_attribute():
+    """With perceived minutes (the outside-center penalty) on the far leg,
+    the far destination loses trips relative to real minutes."""
+    g = _toy_graph()
+    for u, v, data in g.edges(data=True):
+        data["perceived_min"] = data["travel_min"] * (2.0 if v == "D3" else 1.0)
+    weights = {"D1": 1.0, "D3": 1.0}
+    real = marginal_edge_flows(g, "O", weights, beta=0.1, total_trips=100.0)
+    felt = marginal_edge_flows(g, "O", weights, beta=0.1, total_trips=100.0,
+                               weight="perceived_min")
+    assert 0 < felt[("M", "D3")] < real[("M", "D3")]
+    assert felt[("O", "M")] == pytest.approx(100.0)

@@ -12,7 +12,7 @@ function formulaForMetric(name: string): string | null {
   if (name === "New households") return String.raw`H = U \times o`;
   if (name === "New residents") return String.raw`R = H \times \bar{h}`;
   if (name === "Aggregate household income") {
-    return String.raw`I = H \times M_{\mathrm{tract}} \times p_{\mathrm{new}}`;
+    return String.raw`I = H \times M_{\mathrm{home\ type}}`;
   }
   if (name.startsWith("New annual spending:" ) || name === "New annual spending by category") {
     return String.raw`S_c = I \times s_c^{\mathrm{CES}} \times k_{\mathrm{CES}}`;

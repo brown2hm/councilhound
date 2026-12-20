@@ -121,3 +121,98 @@ def test_walk_and_bike_shares_leave_positive_drive_remainder():
     for category in RETAIL_CLASSES:
         ws, bs = _walk_share_for(category, a), _bike_share_for(category, a)
         assert ws.high + bs.high < 1.0
+
+
+# ------------------------------------ walking between activity centers
+
+def test_perceived_minutes_penalize_only_edges_outside_centers():
+    nx = pytest.importorskip("networkx")
+    from councilhound.impact.modules.economic import set_perceived_minutes
+
+    g = nx.MultiDiGraph()
+    g.add_edge("a", "b", travel_min=4.0)   # inside the center
+    g.add_edge("b", "c", travel_min=10.0)  # leaves it
+    g.add_edge("c", "d", travel_min=6.0)   # sprawl
+    set_perceived_minutes(g, {"a", "b"}, 2.0)
+    minutes = {(u, v): d["perceived_min"] for u, v, d in g.edges(data=True)}
+    assert minutes == {("a", "b"): 4.0, ("b", "c"): 20.0, ("c", "d"): 12.0}
+    # a jurisdiction with no centers penalizes nothing
+    set_perceived_minutes(g, set(), 2.0)
+    assert all(d["perceived_min"] == d["travel_min"] for _, _, d in g.edges(data=True))
+
+
+def test_penalty_moves_walk_dollars_to_other_modes_without_losing_any():
+    """Old Town to Kamp Washington: the trip still happens and some still
+    walk, but fewer; total capture is conserved."""
+    a = _assumptions(_Ctx())
+    spend = _spend()
+    dest = _dest()
+    open_capture, open_walk, _, _, _, _ = _capture(dest, spend, a)
+
+    perceived = dest["walk_min"].copy()
+    perceived[1] *= 2.0  # the restaurant is reached through sprawl
+    dest["walk_min_slots"] = [perceived, perceived, perceived]
+    capture, walk, _, _, _, _ = _capture(dest, spend, a)
+    assert 0 < walk[0][1] < open_walk[0][1]
+    assert capture[0].sum() == pytest.approx(open_capture[0].sum(), rel=1e-9)
+
+
+# ---------------------------------------------- income and online spending
+
+def _unit_spec(**proposed):
+    from councilhound.impact.schemas import ProjectSpec
+    return ProjectSpec.model_validate({
+        "name": "T", "jurisdiction": "testville", "city_project_slug": "t",
+        "source_url": "u", "project_type": "residential", "status": "Approved",
+        "proposed": proposed})
+
+
+def test_household_income_follows_home_type_not_the_tract():
+    income = lambda **p: _assumptions(_Ctx(), _unit_spec(**p))["new_household_income"].value
+    assert income(units=100, tenure="rental") == pytest.approx(120_000)
+    assert income(units=100, tenure="for_sale") == pytest.approx(160_000)
+    assert income(units=10, townhouse_units=10, tenure="for_sale") == pytest.approx(200_000)
+    # Lamb Center: every unit income-restricted
+    assert income(units=54, affordable_units=54, tenure="rental") == pytest.approx(75_000)
+    # 16 affordable of 261 rental flats
+    assert income(units=261, affordable_units=16, tenure="rental") == pytest.approx(
+        (245 * 120_000 + 16 * 75_000) / 261)
+
+
+def test_townhouses_raise_household_size():
+    size = lambda **p: _assumptions(_Ctx(), _unit_spec(**p))["avg_hh_size_multifamily"].value
+    assert size(units=62, townhouse_units=42, tenure="for_sale") == pytest.approx(
+        (42 * 2.7 + 20 * 2.0) / 62)
+
+
+def test_only_near_home_in_person_spending_reaches_local_businesses():
+    from councilhound.impact.modules.economic import SHOP_CATEGORIES, _local_spend
+
+    a = _assumptions(_Ctx())
+    spend = _spend()
+    local, online = _local_spend(spend, a)
+    store, near = a["local_store_share"].value, a["near_home_spend_share"].value
+    for category in RETAIL_CLASSES:
+        in_person = store if category in SHOP_CATEGORIES else 1.0
+        assert local[category].value == pytest.approx(
+            spend[category].value * in_person * near)
+        assert local[category].low <= local[category].value <= local[category].high
+    shop = sum(spend[c].value for c in SHOP_CATEGORIES)
+    assert online.value == pytest.approx(shop * (1.0 - store))
+    assert online.low <= online.value <= online.high
+
+
+def test_adjacent_activity_centers_merge_into_one_district():
+    from shapely.geometry import box
+
+    from councilhound.impact.modules.economic import merge_adjacent_zones
+
+    merged = merge_adjacent_zones([
+        ("Old Town", box(0.0, 0.0, 0.01, 0.01)),
+        ("Kamp Washington", box(0.05, 0.0, 0.06, 0.01)),
+        ("County Courthouse", box(0.01, 0.0, 0.02, 0.01)),   # shares an edge
+    ])
+    names = sorted(name for name, _ in merged)
+    assert names == ["Kamp Washington", "Old Town / County Courthouse"]
+    district = dict(merged)["Old Town / County Courthouse"]
+    assert district.area == pytest.approx(0.02 * 0.01)

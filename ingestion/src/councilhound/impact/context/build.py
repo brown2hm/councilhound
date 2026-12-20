@@ -21,6 +21,7 @@ LAYER_FILES = {
     "pois": ["pois.geoparquet", "node_weights*.parquet"],
     "transit": ["transit_stops.geoparquet"],
     "parcels": ["parcels.geoparquet", "value_per_acre.geojson"],
+    "activity_centers": ["activity_centers.geojson"],
 }
 
 
@@ -56,6 +57,7 @@ def build_context(jurisdiction: str, refresh: str | None = None, echo=print) -> 
         ("node_weights", lambda: ctx.node_weights),
         ("transit_stops", lambda: ctx.transit_stops),
         ("parcels", lambda: ctx.parcels),
+        ("activity_centers", lambda: ctx.activity_centers),
     ]
     from councilhound.impact.cache import Manifest
     total_start = time.monotonic()

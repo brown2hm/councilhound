@@ -66,7 +66,7 @@ def test_for_sale_defaults_exceed_rental_defaults():
     rental = dict(economic._assumptions(_Ctx(), _spec("rental")))
     for_sale = dict(economic._assumptions(_Ctx(), _spec("for_sale")))
     for key in ("occupancy_rate", "avg_hh_size_multifamily",
-                "income_premium_new_construction"):
+                "new_household_income"):
         assert for_sale[key].value > rental[key].value, key
 
 

@@ -169,6 +169,43 @@ def load_boundary(ctx):
     return unary_union([shape(f["geometry"]) for f in fc["features"]])
 
 
+def load_activity_centers(ctx) -> dict:
+    """The jurisdiction's named walkable districts as a GeoJSON
+    FeatureCollection (EPSG:4326), one feature per district with a `name`
+    property. Returns an empty collection when the jurisdiction pins no
+    source, which callers read as "no districts: walk-time limit only".
+
+    City of Fairfax: the Activity Centers of the 2035 Comprehensive Plan
+    (Old Town, Northfax, Kamp Washington, Fairfax Circle, Pickett & Main)
+    plus the County Courthouse complex, as the city publishes them."""
+    url = getattr(ctx.cfg, "activity_centers_source", None)
+    if not url:
+        return {"type": "FeatureCollection", "features": []}
+    path = context_dir(ctx.cfg.slug) / "activity_centers.geojson"
+    if not path.exists():
+        name_field = getattr(ctx.cfg, "activity_centers_name_field", None)
+        raw = fetch_all_features(url)
+        features = []
+        for i, feature in enumerate(raw["features"]):
+            if not feature.get("geometry"):
+                continue
+            props = feature.get("properties") or {}
+            name = (props.get(name_field) if name_field else None) or f"District {i + 1}"
+            features.append({"type": "Feature", "geometry": feature["geometry"],
+                             "properties": {"name": str(name).strip()}})
+        if not features:
+            raise RuntimeError(f"activity-center layer {url} returned no features")
+        atomic_write_json(path, {"type": "FeatureCollection", "features": features})
+        Manifest(ctx.cfg.slug).record(
+            "activity_centers",
+            prov("Activity Centers (GeoHub)", url, "live",
+                 "ArcGIS FeatureServer").model_dump(),
+            {"features": len(features),
+             "names": sorted(f["properties"]["name"] for f in features)},
+        )
+    return json.loads(path.read_text())
+
+
 def load_commercial_retail_zones(ctx) -> dict:
     """Dissolved city zoning footprint for the CR (Commercial Retail) district.
 

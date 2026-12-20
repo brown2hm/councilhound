@@ -128,6 +128,11 @@ class JurisdictionContext:
         from councilhound.impact.context import geohub
         return geohub.load_commercial_retail_zones(self)
 
+    @functools.cached_property
+    def activity_centers(self):
+        from councilhound.impact.context import geohub
+        return geohub.load_activity_centers(self)
+
     def transformer(self):
         """pyproj transformer EPSG:4326 -> the jurisdiction's projected CRS."""
         import pyproj

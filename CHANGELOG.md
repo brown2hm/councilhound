@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased — impact model calibrated to the city's fiscal estimates (December 2026)
+
+Compared 21 published analyses with the City of Fairfax's staff fiscal
+impact worksheets. Details and sources:
+`docs/references/CITY_FISCAL_TEMPLATE_CALIBRATION.md`. Analyses must be
+re-run to pick these up.
+
+- **Household income by home type.** New residents' income is set by home
+  type (rental flat $120k, for-sale flat $160k, townhouse $200k, affordable
+  $75k) in place of tract mean income times a premium, which ran $184-263k.
+- **Online and away-from-home spending.** 15% of shop spending is online
+  and 30% of in-person spending happens away from home; neither reaches a
+  local business. In-city share falls from 54-68% to about 40%, the top of
+  the city's 35-40%. Online orders still count toward sales tax.
+- **Walking between activity centers is penalised.** A minute walked
+  outside the city's Activity Centers counts double, so few walked dollars
+  cross between centers. Uses the city's Activity Centers layer (new
+  `activity_centers_source` in the jurisdiction file).
+- **Townhouses.** `townhouse_units` on a project splits value, household
+  size and student rates between flats and townhouses.
+- **Students by home type.** 0.10 per rental flat, 0.07 per for-sale flat,
+  0.22 per townhouse, from the city's worksheets.
+- **Starting tax.** `tax_exempt` sites start at $0, and a site the tax
+  roll already shows as rebuilt no longer has its new value subtracted
+  as the baseline.
+- **Shop value.** New commercial space is valued at $450 per sq ft.
+
 ## Unreleased — design polish (December 2026)
 
 From a design review of both live sites: give the map the screen, make every

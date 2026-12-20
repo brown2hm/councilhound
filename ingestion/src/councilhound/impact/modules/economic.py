@@ -25,7 +25,9 @@ from __future__ import annotations
 import logging
 import math
 
-from councilhound.impact.assumption_util import apply_overrides, is_for_sale
+from councilhound.impact.assumption_util import (apply_overrides, blend,
+                                                 is_for_sale, mix_label,
+                                                 unit_mix)
 from councilhound.impact.provenance import (Interval, metric, prov, term,
                                             terms_pow_extend, terms_scale)
 from councilhound.impact.schemas import Assumption, MetricValue, ModuleResult
@@ -55,6 +57,10 @@ ALPHA = 1.0
 # docs/references/WALK_ECONOMIC_IMPACT_REFERENCES.md (recalibration candidate).
 BETA_DRIVE = 0.15
 
+# categories bought partly online; restaurants, personal services and
+# entertainment are consumed in person
+SHOP_CATEGORIES = ("grocery", "retail_comparison", "retail_convenience")
+
 RETAIL_CLASSES = ("grocery", "restaurant_bar", "retail_comparison",
                   "retail_convenience", "personal_services", "entertainment")
 
@@ -82,10 +88,28 @@ def _assumptions(ctx, spec=None) -> dict[str, Assumption]:
     for_sale = spec is not None and is_for_sale(spec)
     occupancy = (dict(value=0.97, low=0.93, high=0.99) if for_sale
                  else dict(value=0.95, low=0.90, high=0.97))
-    hh_size = (dict(value=2.0, low=1.6, high=2.4) if for_sale
-               else dict(value=1.8, low=1.5, high=2.2))
-    income_premium = (dict(value=1.35, low=1.15, high=1.60) if for_sale
-                      else dict(value=1.125, low=1.0, high=1.25))
+    flats, townhouses, affordable = unit_mix(spec)
+    flat_size = (dict(value=2.0, low=1.6, high=2.4) if for_sale
+                 else dict(value=1.8, low=1.5, high=2.2))
+    hh_size = blend([(flats, flat_size),
+                     (townhouses, dict(value=2.7, low=2.3, high=3.1))])
+    # Household income by home type, not by neighborhood. The census-tract
+    # mean (plus a premium) put every new household at $184k-$263k, about
+    # double the $79k-$110k in the City of Fairfax Fiscal Impact Estimate
+    # Template and well above the citywide median ($132,774, ACS 2019-23):
+    # the people who rent a new one-bedroom are not the tract's homeowners.
+    # Affordable units are income-restricted, so they get their own level.
+    market_flat = (dict(value=160_000.0, low=125_000.0, high=200_000.0) if for_sale
+                   else dict(value=120_000.0, low=95_000.0, high=145_000.0))
+    affordable_flats = min(flats, affordable)
+    affordable_townhouses = affordable - affordable_flats
+    income = blend([
+        (flats - affordable_flats, market_flat),
+        (townhouses - affordable_townhouses,
+         dict(value=200_000.0, low=160_000.0, high=250_000.0)),
+        (affordable, dict(value=75_000.0, low=60_000.0, high=90_000.0)),
+    ])
+    mix = mix_label(spec) if spec is not None else "all flats"
     out = {a.key: a for a in [
         Assumption(key="occupancy_rate", **occupancy,
                    basis=("stabilized owner occupancy for new for-sale product; "
@@ -105,15 +129,65 @@ def _assumptions(ctx, spec=None) -> dict[str, Assumption]:
                    rationale=("persons per occupied new for-sale condominium unit"
                               if for_sale else
                               "persons per occupied new multifamily unit for a "
-                              "typical studio/1BR/2BR mix")),
-        Assumption(key="income_premium_new_construction", **income_premium,
-                   basis="documented openly per the methodology brief",
-                   rationale=("for-sale condominium buyers anchor to purchase "
-                              "price rather than rent, drawing incomes further "
-                              "above the area median than new rental does"
-                              if for_sale else
-                              "new-construction multifamily rents draw higher-income "
-                              "households than the area median")),
+                              "typical studio/1BR/2BR mix")
+                   + ("; townhouses at 2.7 (2.3-3.1), near the citywide "
+                      f"average of 2.61, weighted by the unit mix ({mix})"
+                      if townhouses else "")),
+        Assumption(key="new_household_income", **income,
+                   basis="ESTIMATE by home type, weighted by the unit mix "
+                         f"({mix}): rental flat $120k ($95k-$145k), for-sale "
+                         "condominium $160k ($125k-$200k), townhouse $200k "
+                         "($160k-$250k), income-restricted affordable unit $75k "
+                         "($60k-$90k, about 60% of area median for a two-person "
+                         "household). Anchors: City of Fairfax Fiscal Impact "
+                         "Estimate Template household incomes of $79k (condo) "
+                         "and $105k (townhouse) in 2018 and $110k (condo) in "
+                         "2023; citywide median $132,774 (ACS 2019-23); "
+                         "assessed values of about $590k per new condominium "
+                         "and $850k per townhouse at 3.7-4.2x income. See "
+                         "docs/references/CITY_FISCAL_TEMPLATE_CALIBRATION.md",
+                   rationale="average pre-tax income of the households that move "
+                             "in; replace with rents or sale prices for the "
+                             "project when they are known"),
+        Assumption(key="local_store_share", value=0.85, low=0.75, high=0.90,
+                   basis="US Census Bureau Quarterly Retail E-Commerce Sales: "
+                         "e-commerce was 17.9% of total retail sales in Q3 2026; "
+                         "grocery runs below that average and comparison goods "
+                         "above it",
+                   rationale="share of grocery, comparison and convenience "
+                             "spending made at physical stores rather than "
+                             "online; the online share reaches no local "
+                             "business. Restaurants, personal services and "
+                             "entertainment are not reduced"),
+        Assumption(key="near_home_spend_share", value=0.70, low=0.60, high=0.80,
+                   basis="ESTIMATE, calibrated to the City of Fairfax Fiscal "
+                         "Impact Estimate Template, which assumes residents "
+                         "spend 35% of their restaurant budget and 35-40% of "
+                         "their retail budget inside the city. The Huff run "
+                         "alone kept 54-68% in the city, and no drive-decay "
+                         "value brings that below about 50%, because every "
+                         "dollar is forced onto a business in or just around "
+                         "the city. See docs/references/"
+                         "CITY_FISCAL_TEMPLATE_CALIBRATION.md",
+                   rationale="share of in-person spending made at businesses in "
+                             "the study area (the city and its surroundings) "
+                             "rather than near work, on trips, or at regional "
+                             "destinations beyond it; the rest reaches no "
+                             "business in the model"),
+        Assumption(key="walk_penalty_outside_centers", value=2.0, low=1.5, high=2.5,
+                   basis="ESTIMATE, calibrated so the share of walk-arriving "
+                         "dollars that travel more than a mile matches national "
+                         "walking surveys: Yang & Diez-Roux (2012, NHTS) find "
+                         "8.5% of meal walks and about 12% of shopping walks "
+                         "exceed one mile, against 26% in this model before the "
+                         "penalty. See docs/references/"
+                         "CITY_FISCAL_TEMPLATE_CALIBRATION.md",
+                   rationale="how much longer a minute of walking feels outside "
+                             "an activity center than inside one. The streets "
+                             "between the city's centers are car-oriented "
+                             "strips, so a walk from one center to another is "
+                             "possible but discouraged; walks inside a center "
+                             "are not penalized"),
         Assumption(key="ces_scale", value=1.0, low=0.85, high=1.15,
                    basis=ces,
                    rationale="CES line items are national averages; ±15% covers "
@@ -247,65 +321,17 @@ def _site_point(spec, ctx):
     return shape(spec.geometry).centroid  # EPSG:4326
 
 
-def _acs_vintage(ctx) -> str:
-    entry = ctx.manifest.get("census_bg")
-    return (entry["provenance"].get("vintage") if entry else None) or "latest"
-
-
-def _site_income(ctx, site_pt_4326) -> tuple[float, str]:
-    """MEAN household income for the site's census tract: ACS B19025
-    (aggregate income) / B11001 (households), summed over the tract's block
-    groups. The mean is the right estimator for total purchasing power —
-    median x household count understates aggregate income under right-skewed
-    distributions. Falls back to the population-weighted median (tract, then
-    citywide) when the aggregate tables are suppressed."""
-    bg = ctx.census_bg
-    populated = bg[bg["population"].fillna(0) > 0]
-
-    def mean_income(frame):
-        if "aggregate_hh_income" not in frame.columns or "households" not in frame.columns:
-            return None
-        rows = frame[frame["aggregate_hh_income"].notna()
-                     & frame["households"].notna() & (frame["households"] > 0)]
-        if not len(rows) or rows["households"].sum() <= 0:
-            return None
-        return float(rows["aggregate_hh_income"].sum() / rows["households"].sum())
-
-    def weighted_median(frame):
-        rows = frame[frame["median_hh_income"].notna() & (frame["population"] > 0)]
-        if not len(rows):
-            return None
-        return float((rows["median_hh_income"] * rows["population"]).sum()
-                     / rows["population"].sum())
-
-    hit = bg[bg.contains(site_pt_4326)]
-    if len(hit):
-        tract = hit.iloc[0]["geoid"][:11]
-        tract_rows = populated[populated["geoid"].str[:11] == tract]
-        income = mean_income(tract_rows)
-        if income is not None:
-            return income, f"mean income of site tract {tract} (B19025/B11001)"
-        income = weighted_median(tract_rows)
-        if income is not None:
-            return income, f"median income of site tract {tract} (aggregate suppressed)"
-    income = mean_income(populated) or weighted_median(populated)
-    if income is None:
-        raise ValueError("no usable household income in the census layer")
-    return income, "citywide (site tract suppressed)"
-
-
-def _demand(spec, ctx, a: dict[str, Assumption], site_pt_4326):
+def _demand(spec, a: dict[str, Assumption]):
     """Households, residents, income, per-category spend — all Intervals.
     Category spending scales with income by per-category Engel elasticities
     (ces_shares.CATEGORY_ELASTICITY), not linearly: at an income ratio r,
-    spend_c = households x e_c x r^elasticity_c x ces_scale."""
+    spend_c = households x e_c x r^elasticity_c x ces_scale. Income is the
+    home-type estimate (new_household_income), not the surrounding tract's."""
     units = spec.proposed.units
-    income_base, income_scope = _site_income(ctx, site_pt_4326)
 
     households = Interval.point(units) * Interval.from_assumption(a["occupancy_rate"])
     residents = households * Interval.from_assumption(a["avg_hh_size_multifamily"])
-    hh_income = (Interval.point(income_base)
-                 * Interval.from_assumption(a["income_premium_new_construction"]))
+    hh_income = Interval.from_assumption(a["new_household_income"])
     aggregate_income = households * hh_income
 
     income_ratio = hh_income * (1.0 / ces_shares.CES_AVG_PRETAX_INCOME)
@@ -316,7 +342,104 @@ def _demand(spec, ctx, a: dict[str, Assumption], site_pt_4326):
         spend[category] = (households * per_cu
                            * (income_ratio ** elasticity)
                            * Interval.from_assumption(a["ces_scale"]))
-    return households, residents, aggregate_income, spend, income_base, income_scope
+    return households, residents, aggregate_income, spend
+
+
+def _local_spend(spend, a):
+    """Spending that reaches businesses in the study area: every category
+    keeps only its near-home share, and shop categories first lose their
+    online share. Returns ({category: Interval}, online Interval). The low
+    bound of local spending pairs with the low shares, so online's bounds
+    run the other way."""
+    store = a["local_store_share"]
+    near = Interval.from_assumption(a["near_home_spend_share"])
+    local, online = {}, Interval.point(0.0)
+    for category, total in spend.items():
+        in_person = total
+        if category in SHOP_CATEGORIES:
+            in_person = Interval(total.value * store.value,
+                                 total.low * store.low,
+                                 total.high * store.high)
+            online = online + Interval(total.value * (1.0 - store.value),
+                                       total.low * (1.0 - store.high),
+                                       total.high * (1.0 - store.low))
+        local[category] = in_person * near
+    return local, online
+
+
+# --- walk shed: the project's own activity center, else a walk-time limit ---
+
+# activity centers closer together than this are one walkable district: the
+# city draws Old Town and the County Courthouse complex as separate shapes
+# that share an edge, and nobody stops walking at that line
+ZONE_MERGE_GAP_DEG = 0.001  # ~100 m
+
+
+def merge_adjacent_zones(named: list[tuple[str, object]]) -> list[tuple[str, object]]:
+    """Union shapes that touch or nearly touch into one district, named after
+    its members ("Old Town / County Courthouse"). Pure shapely."""
+    from shapely.ops import unary_union
+
+    groups: list[list[int]] = []
+    for i, (_, shape_i) in enumerate(named):
+        linked = [g for g in groups
+                  if any(shape_i.distance(named[j][1]) <= ZONE_MERGE_GAP_DEG for j in g)]
+        merged = [i] + [j for g in linked for j in g]
+        groups = [g for g in groups if g not in linked] + [sorted(merged)]
+    return [(" / ".join(named[j][0] for j in group),
+             unary_union([named[j][1] for j in group]))
+            for group in sorted(groups)]
+
+
+def _zone_index(ctx):
+    """[(name, prepared polygon)] for the jurisdiction's activity centers in
+    EPSG:4326, adjacent centers merged; empty when none are pinned or the
+    layer is unavailable."""
+    from shapely.geometry import shape
+    from shapely.prepared import prep
+
+    try:
+        collection = ctx.activity_centers
+    except Exception as exc:  # layer unbuilt/unreachable: no walking penalty
+        log.warning("activity centers unavailable, applying no walking "
+                    "penalty: %s", exc)
+        return []
+    named = [(f["properties"]["name"], shape(f["geometry"]).buffer(0))
+             for f in (collection or {}).get("features", [])]
+    return [(name, prep(polygon)) for name, polygon in merge_adjacent_zones(named)]
+
+
+def _zone_of(zones, lon: float, lat: float) -> str | None:
+    from shapely.geometry import Point
+
+    point = Point(lon, lat)
+    for name, polygon in zones:
+        if polygon.contains(point):
+            return name
+    return None
+
+
+def center_node_set(zones, graph) -> set:
+    """Walk-graph nodes that sit inside any activity center."""
+    from shapely.geometry import Point
+
+    inside = set()
+    for node, data in graph.nodes(data=True):
+        point = Point(data["x"], data["y"])
+        if any(polygon.contains(point) for _, polygon in zones):
+            inside.add(node)
+    return inside
+
+
+def set_perceived_minutes(graph, center_nodes: set, factor: float,
+                          attr: str = "perceived_min") -> None:
+    """Write each edge's perceived walk time: its real minutes inside an
+    activity center (both ends in one), `factor` times that outside. With no
+    centers at all nothing is penalized. Pure networkx."""
+    for u, v, data in graph.edges(data=True):
+        minutes = data.get("travel_min", 0.0)
+        inside = not center_nodes or (u in center_nodes and v in center_nodes)
+        data[attr] = minutes if inside else minutes * factor
 
 
 # --- destinations: every retail POI, individually ---------------------------
@@ -368,7 +491,8 @@ def _intersection_name(index, x: float, y: float) -> str | None:
     return labels[int(i)]
 
 
-def _destinations(ctx, site_pt_4326, site_projected, own_retail_equiv):
+def _destinations(ctx, site_pt_4326, site_projected, own_retail_equiv,
+                  walk_penalties=(1.0, 1.0, 1.0)):
     """Per-POI destination table + cluster rollup metadata.
 
     Returns dict with parallel arrays over destinations (all retail POIs plus
@@ -430,10 +554,28 @@ def _destinations(ctx, site_pt_4326, site_projected, own_retail_equiv):
     boundary_projected = shp_transform(tx.transform, ctx.boundary)
     in_city = np.array([boundary_projected.contains(Point(x, y)) for x, y in coords])
 
+    # perceived walk time: minutes outside an activity center count for more
+    # (walk_penalty_outside_centers), one Dijkstra per sensitivity slot —
+    # central, then the high penalty (low walk dollars), then the low one
+    zones = _zone_index(ctx)
+    site_zone = _zone_of(zones, site_pt_4326.x, site_pt_4326.y)
+    center_nodes = center_node_set(zones, ctx.walk_graph) if zones else set()
+    walk_min_slots = []
+    for factor in walk_penalties:
+        set_perceived_minutes(ctx.walk_graph, center_nodes, factor)
+        dist = nx.single_source_dijkstra_path_length(
+            ctx.walk_graph, walk_origin, weight="perceived_min")
+        walk_min_slots.append(
+            np.append(np.array([dist.get(n, np.inf) for n in walk_nodes]), 0.0))
+
     # append the project's own retail as the final destination (t = 0: it is
     # the origin), attractiveness supplied per category by own_retail_equiv
     n = len(retail)
     return {
+        "site_zone": site_zone,
+        "zone_names": [name for name, _ in zones],
+        "center_nodes": center_nodes,
+        "walk_min_slots": walk_min_slots,
         "n": n + 1,
         "taxonomy": np.append(retail["taxonomy"].to_numpy(), "__own__"),
         "walk_min": np.append(walk_min, 0.0),
@@ -470,10 +612,17 @@ def _capture(dest, spend, a):
     takes share from the drive remainder beyond its zero-impedance split.
     That is the intended behavior (bikes reach 3-4x walk distance), and the
     pinned bike invariants are conservation, t=0 equality, far-destination
-    decay, and monotonicity in bike travel time."""
+    decay, and monotonicity in bike travel time.
+
+    Walk times are PERCEIVED minutes when the destination table carries
+    them (walk_min_slots): minutes walked outside an activity center count
+    for more, so walking between centers loses share to driving and biking.
+    Conservation is unaffected."""
     import numpy as np
 
     n = dest["n"]
+    # synthetic tables carry no perceived times: real minutes in every slot
+    walk_slots = dest.get("walk_min_slots") or [dest["walk_min"]] * 3
     capture = {slot: np.zeros(n) for slot in range(3)}
     walk_dollars = {slot: np.zeros(n) for slot in range(3)}
     bike_dollars = {slot: np.zeros(n) for slot in range(3)}
@@ -497,9 +646,10 @@ def _capture(dest, spend, a):
             (a["beta_walk"].low, a["beta_bike"].low,
              ws.high, bs.high, spend[category].high),
         )):
+            walk_min = walk_slots[slot]
             p_total, (p_walk, p_bike, _p_drive) = huff.joint_multimode_probabilities(
                 attractiveness,
-                [(ws_value, bw, dest["walk_min"]),
+                [(ws_value, bw, walk_min),
                  (bs_value, bb, dest["bike_min"]),
                  (1.0 - ws_value - bs_value, BETA_DRIVE, dest["drive_min"])],
                 alpha=ALPHA)
@@ -543,14 +693,14 @@ def _rollup(dest, capture, walk_dollars, bike_dollars):
 
 # --- foot traffic: exact marginal flows -------------------------------------
 
-def route_edge_amounts(sub, origin, amounts: dict) -> dict:
+def route_edge_amounts(sub, origin, amounts: dict, weight: str = "travel_min") -> dict:
     """Route fixed per-destination amounts (already-decided trips or dollars)
     from `origin` along shortest paths; returns {edge: amount}. Destinations
     missing from the graph or unreachable are skipped. Deterministic; pure
     networkx; unit-tested against a hand-computed toy case."""
     import networkx as nx
 
-    _dists, paths = nx.single_source_dijkstra(sub, origin, weight="travel_min")
+    _dists, paths = nx.single_source_dijkstra(sub, origin, weight=weight)
     flows: dict[tuple, float] = {}
     for node, amount in amounts.items():
         if amount <= 0 or node == origin:
@@ -564,29 +714,32 @@ def route_edge_amounts(sub, origin, amounts: dict) -> dict:
 
 
 def marginal_edge_flows(sub, origin, dest_weights: dict, beta: float,
-                        total_trips: float) -> dict:
+                        total_trips: float, weight: str = "travel_min") -> dict:
     """Exact per-edge walk flows generated by `total_trips` starting at
     `origin`: destination choice ∝ weight × exp(-beta × t), routed along
     shortest paths. Deterministic — no sampling. Pure networkx; unit-tested
-    against a hand-computed toy case."""
+    against a hand-computed toy case. `weight` names the edge attribute
+    holding minutes (real, or perceived with the outside-center penalty)."""
     import networkx as nx
 
-    dists, _paths = nx.single_source_dijkstra(sub, origin, weight="travel_min")
+    dists, _paths = nx.single_source_dijkstra(sub, origin, weight=weight)
     utilities = {}
-    for node, weight in dest_weights.items():
+    for node, node_weight in dest_weights.items():
         t = dists.get(node)
-        if t is None or weight <= 0 or node == origin:
+        if t is None or node_weight <= 0 or node == origin:
             continue
-        utilities[node] = weight * math.exp(-beta * t)
+        utilities[node] = node_weight * math.exp(-beta * t)
     total = sum(utilities.values())
     if total <= 0:
         return {}
     return route_edge_amounts(
         sub, origin,
-        {node: total_trips * utility / total for node, utility in utilities.items()})
+        {node: total_trips * utility / total for node, utility in utilities.items()},
+        weight=weight)
 
 
-def _foot_traffic(ctx, spec, total_trips: float, trip_rate: float, beta: float):
+def _foot_traffic(ctx, spec, total_trips: float, trip_rate: float, beta: float,
+                  center_nodes: set | None = None, walk_penalty: float = 1.0):
     """(flows {edge: trips/day}, pct {edge: %Δ vs baseline}, nearest-10
     commercial mean %Δ, subgraph). The marginal flows are exact; the baseline
     is the seeded sampled betweenness of today's population, used only as the
@@ -622,7 +775,12 @@ def _foot_traffic(ctx, spec, total_trips: float, trip_rate: float, beta: float):
 
     # exact marginal flows from the site
     dest_weights = {node: poi[i] for node, i in index_of.items() if poi[i] > 0}
-    flows = marginal_edge_flows(sub, site_node, dest_weights, beta, total_trips)
+    # the same perceived walk times the spending model uses: minutes outside
+    # an activity center count for more, so trips concentrate in the site's
+    # own center without being cut off at its edge
+    set_perceived_minutes(sub, center_nodes or set(), walk_penalty)
+    flows = marginal_edge_flows(sub, site_node, dest_weights, beta, total_trips,
+                                weight="perceived_min")
 
     # seeded sampled baseline (today's walkers), for the % comparison only
     rng = np.random.default_rng(BASELINE_SEED)
@@ -758,7 +916,7 @@ def run(spec, ctx, prior=None):
         notes.append(
             "Residential tenure (for-sale vs rental) is not established in the "
             "project documents; rental defaults are used for household size, "
-            "occupancy, and the income premium. For-sale product would raise all "
+            "occupancy, and household income. For-sale product would raise all "
             "three.")
 
     if spec.proposed.units is None:
@@ -770,8 +928,9 @@ def run(spec, ctx, prior=None):
         ), {})
 
     site = _site_point(spec, ctx)
-    households, residents, aggregate_income, spend, income_base, income_scope = \
-        _demand(spec, ctx, a, site)
+    households, residents, aggregate_income, spend = _demand(spec, a)
+    # only spending made at physical stores reaches the Huff run
+    local_spend, online_spend = _local_spend(spend, a)
 
     tx = ctx.transformer()
     sx, sy = tx.transform(site.x, site.y)
@@ -781,17 +940,39 @@ def run(spec, ctx, prior=None):
     own_equiv_total = (spec.proposed.retail_sqft or 0) / a["own_retail_sqft_per_equiv_poi"].value
     own_retail_equiv = {cls: own_equiv_total * share for cls, share in OWN_RETAIL_MIX.items()}
 
-    dest = _destinations(ctx, site, site_projected, own_retail_equiv)
+    penalty = a["walk_penalty_outside_centers"]
+    # slot order matches _capture: central, low walk dollars (high penalty),
+    # high walk dollars (low penalty)
+    dest = _destinations(ctx, site, site_projected, own_retail_equiv,
+                         walk_penalties=(penalty.value, penalty.high, penalty.low))
     capture, walk_dollars, bike_dollars, share_food, share_all, by_cat = \
-        _capture(dest, spend, a)
+        _capture(dest, local_spend, a)
     rolled = _rollup(dest, capture, walk_dollars, bike_dollars)
+    if dest["zone_names"]:
+        where = (f"in the {dest['site_zone']} activity center" if dest["site_zone"]
+                 else "outside every activity center")
+        notes.append(
+            f"Walking: the site is {where}. Residents can walk anywhere, but "
+            f"each minute walked outside an activity center counts as "
+            f"{penalty.value:g} minutes, because the streets between the "
+            "centers are car-oriented. Walks inside a center are not "
+            "penalized; trips discouraged by the penalty go by car or bike.")
 
     # exponents of each category's demand on the adjustable assumptions:
     # spend_c = households x e_c x (income ratio)^elasticity_c x ces_scale
     def demand_exps(category):
         return {"occupancy_rate": 1.0, "ces_scale": 1.0,
-                "income_premium_new_construction":
+                "new_household_income":
                     ces_shares.CATEGORY_ELASTICITY[category]}
+
+    def local_exps(category):
+        """Exponents of spending that reaches local stores: shop categories
+        also scale with the physical-store share."""
+        exps = demand_exps(category)
+        exps["near_home_spend_share"] = 1.0
+        if category in SHOP_CATEGORIES:
+            exps["local_store_share"] = 1.0
+        return exps
 
     def cat_terms(kind, members=None):
         """Per-category adjustment terms for a capture/walk aggregate."""
@@ -801,7 +982,7 @@ def run(spec, ctx, prior=None):
             amount = float(arr.sum() if members is None else arr[members].sum())
             if amount > 0:
                 out.append(term(amount, CATEGORY_LABELS.get(category, category),
-                                **demand_exps(category)))
+                                **local_exps(category)))
         return out
 
     metrics: list[MetricValue] = []
@@ -810,8 +991,10 @@ def run(spec, ctx, prior=None):
     cupr_prov = prov("Rutgers CUPR residential demographic multipliers "
                      "(Listokin et al. 2006), multifamily",
                      "https://cupr.rutgers.edu", "2006")
-    acs_prov = prov(f"Census ACS 5-yr {_acs_vintage(ctx)} (B19025/B11001, "
-                    "site tract)", "https://api.census.gov", str(_acs_vintage(ctx)))
+    income_prov = prov("Household income by home type (estimate anchored to the "
+                       "City of Fairfax Fiscal Impact Estimate Template and ACS)",
+                       "https://www.fairfaxva.gov/Property-Business/Development/Projects",
+                       "2026", "see docs/references/CITY_FISCAL_TEMPLATE_CALIBRATION.md")
     huff_method = ("Huff model over individual retail POIs: joint destination+"
                    "mode choice, P(j,m) ~ A_j * w_m * exp(-b_m t_mj), CES "
                    "category spend; clusters are a reporting rollup")
@@ -829,21 +1012,41 @@ def run(spec, ctx, prior=None):
                                        avg_hh_size_multifamily=1.0)]))
     metrics.append(metric(
         "Aggregate household income", aggregate_income, "$/yr",
-        [acs_prov], [a["income_premium_new_construction"], a["occupancy_rate"]],
-        f"households x {income_scope} (${income_base:,.0f}) "
-        "x new-construction premium",
+        [income_prov], [a["new_household_income"], a["occupancy_rate"]],
+        "households x average income of the households moving in (by home "
+        "type; not the surrounding census tract)",
         adjust=[term(aggregate_income.value, "Aggregate household income",
-                     occupancy_rate=1.0,
-                     income_premium_new_construction=1.0)]))
+                     occupancy_rate=1.0, new_household_income=1.0)]))
 
     for category in RETAIL_CLASSES:
         metrics.append(metric(
             f"New annual spending: {category}", spend[category], "$/yr",
-            [ces_prov], [a["ces_scale"], a["income_premium_new_construction"]],
+            [ces_prov], [a["ces_scale"], a["new_household_income"]],
             "households x CES category spend x (income ratio)^elasticity "
             "(Engel scaling, sublinear for necessities)",
             adjust=[term(spend[category].value, CATEGORY_LABELS.get(category, category),
                          **demand_exps(category))]))
+
+    # the online share of shop spending never reaches a local business; it
+    # is published so the reader (and the fiscal module's sales-tax line,
+    # which taxes online orders at the delivery address) can see it
+    metrics.append(metric(
+        "Shop spending made online", online_spend, "$/yr",
+        [ces_prov], [a["local_store_share"], a["ces_scale"],
+                     a["new_household_income"]],
+        "grocery, comparison and convenience spending x (1 - physical-store "
+        "share); excluded from every local-capture figure",
+        adjust=[term(spend[c].value * (1.0 - a["local_store_share"].value),
+                     CATEGORY_LABELS.get(c, c), **demand_exps(c))
+                for c in SHOP_CATEGORIES]))
+    notes.append(
+        "Online shopping: {:.0%} of grocery, comparison and convenience "
+        "spending (${:,.0f}/yr) is assumed to be bought online and is left "
+        "out of the local-capture figures. Of what is spent in person, "
+        "{:.0%} is assumed to be spent away from home (near work, on trips, "
+        "at regional destinations) and also reaches no business here.".format(
+            1.0 - a["local_store_share"].value, online_spend.value,
+            1.0 - a["near_home_spend_share"].value))
 
     named = [c for label, c in rolled.items() if label >= 0]
     for c in sorted(named, key=lambda c: -c["value"])[:5]:
@@ -857,14 +1060,20 @@ def run(spec, ctx, prior=None):
 
     for label, shares in (("food_away", share_food), ("all_retail", share_all)):
         import numpy as np
-        ratio = [float(shares[slot][0] / shares[slot][1]) if shares[slot][1] > 0 else 0.0
-                 for slot in range(3)]
+        # of ALL in-person spending, so the near-home share comes off first:
+        # this is the figure comparable to the city template's "% spent in
+        # City" (35-40%)
+        near = a["near_home_spend_share"]
+        ratio = [float(shares[slot][0] / shares[slot][1]) * near_slot
+                 if shares[slot][1] > 0 else 0.0
+                 for slot, near_slot in enumerate((near.value, near.low, near.high))]
         metrics.append(MetricValue(
             name=f"In-city capture share: {label}",
             value=ratio[0], unit="fraction", low=min(ratio), high=max(ratio),
-            provenance=[ces_prov], method=huff_method + "; share of capture at "
-            "destinations inside the city boundary",
-            assumptions=["beta_walk", "walk_share_neighborhood"],
+            provenance=[ces_prov], method=huff_method + "; near-home spending "
+            "share x share of capture at destinations inside the city boundary",
+            assumptions=["near_home_spend_share", "beta_walk",
+                         "walk_share_neighborhood"],
         ))
 
     own = rolled[-2]
@@ -936,9 +1145,11 @@ def run(spec, ctx, prior=None):
                             a["walk_share_grocery_entertainment"], a["ces_scale"]]
     metrics.append(metric(
         "New annual spending arriving on foot", walk_total, "$/yr",
-        [ces_prov], [*ces_mode_assumptions, a["beta_walk"]],
+        [ces_prov], [*ces_mode_assumptions, a["beta_walk"],
+                     a["walk_penalty_outside_centers"]],
         "walk-mode share of the joint destination+mode Huff choice, summed "
-        "over businesses; walking loses to driving with walk time, so the "
+        "over businesses; walking loses to driving with perceived walk time "
+        "(minutes outside an activity center count for more), so the "
         "remainder of the mode-split budget arrives by car", headline=True,
         adjust=cat_terms("walk")))
 
@@ -979,7 +1190,8 @@ def run(spec, ctx, prior=None):
     flows, pct, nearest_delta, sub = _foot_traffic(
         ctx, spec, total_trips=trips.value,
         trip_rate=a["walk_trips_per_resident_day"].value,
-        beta=a["beta_walk"].value)
+        beta=a["beta_walk"].value,
+        center_nodes=dest["center_nodes"], walk_penalty=penalty.value)
 
     # consistency diagnostic: dollars per walk trip should be plausible.
     # Adjustment terms: walk terms / trips — occupancy cancels (exponent nets
@@ -1048,7 +1260,8 @@ def run(spec, ctx, prior=None):
     for i, node in enumerate(dest["walk_nodes"]):  # excludes the own destination
         if node in sub:
             dollar_amounts[node] = dollar_amounts.get(node, 0.0) + float(walk_dollars[0][i])
-    dollar_flows = route_edge_amounts(sub, dest["walk_origin"], dollar_amounts)
+    dollar_flows = route_edge_amounts(sub, dest["walk_origin"], dollar_amounts,
+                                      weight="perceived_min")
 
     layers = {
         "site": {"type": "FeatureCollection", "features": [{
