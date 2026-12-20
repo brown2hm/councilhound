@@ -122,3 +122,24 @@ older space.
   design.
 - Spending per household is still above the city's because the model's
   household incomes are current and the city's 2018 figures are not.
+
+## The template's vehicle tax is out of date
+
+The template computes vehicle tax per household as "FY14 Adopted Total"
+$7,599,000 / 9,000 households = $800-840. Current inputs:
+
+- FY 2027 adopted General Fund Revenue Detail: Personal Property
+  $13,605,995 (411210 PP Current $12,800,995; 411213 Delinquent $530,000;
+  411312 PSC PP $275,000) and 412013 Motor Vehicle Licenses $750,000.
+  Source: FY 2027 Adopted Budget book,
+  https://fairfaxva.openbook.questica.com/#/budget-book/DA69D212-C02F-47F4-B92F-771352A43BB4
+- Households: 9,158 (Census QuickFacts, ACS 2019-2023).
+
+The same division gives $1,568 per household. That is a ceiling: the
+personal property total includes business tangible property and the budget
+does not split it out. An ESTIMATE for household vehicles alone is about
+$1,100 (1.8 vehicles x $14,000 x 4.13% + $33 fee per vehicle). The model's
+rough estimate for multifamily households is $809 (1.4 vehicles), so the
+city's published ranges understate vehicle tax by roughly $280-750 per
+home relative to current figures. `personal_property_per_household` is
+left unpinned because the residential share of the levy is not published.
