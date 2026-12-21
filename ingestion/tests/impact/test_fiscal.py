@@ -32,6 +32,7 @@ class _Tax:
         self.sales_tax_local_share = _Pinned(0.01)
         self.personal_property_per_household = _Pinned(None)
         self.personal_property_rate_per_100 = _Pinned(4.13)
+        self.vehicle_registration_fee = _Pinned(33.0)
         self.bpol_retail_rate_per_100 = _Pinned(0.20)
         self.bpol_office_rate_per_100 = _Pinned(0.40)
         self.bpp_rate_per_100 = _Pinned(4.13)
@@ -532,3 +533,22 @@ def test_online_orders_pay_local_sales_tax_in_full(monkeypatch):
     assert line.low <= line.value <= line.high
     assert sum(t.value for t in line.adjust) == pytest.approx(line.value)
     assert line.value > _by_name(base)[name].value
+
+
+def test_vehicle_tax_uses_citywide_vehicles_and_adds_the_registration_fee(monkeypatch):
+    """The 1.4-vehicle default matched the city template's $800-840, which
+    divides a FY14 budget total; FY 2027 figures put a household near $1,100."""
+    flats, _ = _run(_spec(), comps=None, monkeypatch=monkeypatch)
+    by_name = _by_name(flats)
+    households = by_name["Personal property tax on resident vehicles (rough estimate)"].value \
+        / (1.8 * 14_000 * 0.0413)
+    assert _assumption(flats, "vehicles_per_household").value == pytest.approx(1.8)
+    fee = by_name["Vehicle registration fees (new households)"]
+    assert fee.value == pytest.approx(households * 1.8 * 33.0)
+    assert sum(term.value for term in fee.adjust) == pytest.approx(fee.value)
+    per_household = (fee.value + households * 1.8 * 14_000 * 0.0413) / households
+    assert per_household == pytest.approx(1100, abs=5)
+
+    townhouses, _ = _run(_spec(units=13, townhouse_units=13, tenure="for_sale"),
+                         comps=None, monkeypatch=monkeypatch)
+    assert _assumption(townhouses, "vehicles_per_household").value == pytest.approx(2.0)

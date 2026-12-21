@@ -139,6 +139,12 @@ export const METRIC_METHODS: MetricMethod[] = [
     assumptions: ["Vehicles per household", "Average vehicle assessed value", "Personal property tax rate", "Occupancy rate"],
   },
   {
+    name: "Vehicle registration fees (new households)",
+    description: "Annual city vehicle registration fees from new households. The fee per vehicle is real; the vehicle count is an assumption.",
+    method: "New households multiplied by assumed vehicles per household and the city's annual fee per vehicle",
+    assumptions: ["Vehicles per household", "Vehicle registration fee", "Occupancy rate"],
+  },
+  {
     name: "BPOL business license tax on project retail (rough estimate)",
     description: "Rough estimate of annual business-license (BPOL) tax from the project's own shops and restaurants, counting only the share of sales that is new to the city. Sales captured from existing city businesses stop being taxed at their old location, so they move the tax base rather than adding to it. The city's rate schedule is real; tenant sales are assumed from typical sales per square foot.",
     method: "Proposed retail floor area multiplied by assumed gross sales per square foot, less resident spending already counted elsewhere, taxed at the city's BPOL retail rate and scaled by the net-new share",

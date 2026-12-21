@@ -158,6 +158,15 @@ def _assumptions(spec, comps, notes, townhouse_comps=None
     flats, townhouses, _ = unit_mix(spec)
     flat_students = (dict(value=0.07, low=0.04, high=0.10) if is_for_sale(spec)
                      else dict(value=0.10, low=0.06, high=0.14))
+    # Vehicles per household (recalibrated 2026-12): the citywide all-tenure
+    # average for flats, a little more for townhouses. The earlier 1.4 gave
+    # $809 a household, in line with the city template's $800-840 — but that
+    # template figure divides a FY14 budget total. FY 2027 personal property
+    # ($13.6M) plus licence fees ($0.75M) over 9,158 households is $1,568
+    # including business property; household vehicles alone come to about
+    # $1,100. See docs/references/CITY_FISCAL_TEMPLATE_CALIBRATION.md.
+    vehicles = blend([(flats, dict(value=1.8, low=1.4, high=2.2)),
+                      (townhouses, dict(value=2.0, low=1.6, high=2.4))])
     students = blend([(flats, flat_students),
                       (townhouses, dict(value=0.22, low=0.15, high=0.30))])
     students_basis = (
@@ -219,10 +228,13 @@ def _assumptions(spec, comps, notes, townhouse_comps=None
         # rough-estimate inputs: the three below exist only to keep the revenue
         # side from silently reading as zero for taxes the city does levy —
         # their metrics are labeled "rough estimate" and carry wide bounds
-        Assumption(key="vehicles_per_household", value=1.4, low=1.0, high=1.8,
-                   basis="ACS vehicles-available norms for multifamily renter "
-                         "households in Northern Virginia (below the ~1.8 "
-                         "citywide all-tenure average)",
+        Assumption(key="vehicles_per_household", **vehicles,
+                   basis="ESTIMATE: about 1.8 vehicles per household citywide "
+                         "(all tenures), 2.0 for townhouses; " + mix_label(spec)
+                         + ". Checked against the FY 2027 adopted budget: "
+                         "$13.6M personal property tax plus $0.75M licence "
+                         "fees over 9,158 households caps the figure at "
+                         "$1,568 a household including business property",
                    rationale="rough-estimate input: converts new households to "
                              "taxable vehicles for the personal property levy"),
         Assumption(key="avg_vehicle_assessed_value", value=14000.0, low=9000.0, high=20000.0,
@@ -548,6 +560,20 @@ def run(spec, ctx, prior=None):
                 "ROUGH ESTIMATE: new households x assumed vehicles per household "
                 "x assumed value per vehicle x PP rate / 100 — no project-specific "
                 "vehicle data; treat as order-of-magnitude", adjust=pp_terms))
+            fee = cfg.tax.vehicle_registration_fee
+            if fee.value is not None:
+                add_revenue(metric(
+                    "Vehicle registration fees (new households)",
+                    vehicles * fee.value, "$/yr",
+                    [prov("City vehicle registration fee", fee.source or "",
+                          fee.fy or "")],
+                    [a["vehicles_per_household"]],
+                    "new households x assumed vehicles per household x the "
+                    "city's annual fee per vehicle",
+                    adjust=terms_pow_extend(
+                        terms_scale(_terms_of(households_m, "Vehicle registration fees"),
+                                    a["vehicles_per_household"].value * fee.value),
+                        vehicles_per_household=1.0)))
             notes.append(
                 "Personal property tax is a rough estimate: the city rate is "
                 "pinned, but vehicles per household and average vehicle value "

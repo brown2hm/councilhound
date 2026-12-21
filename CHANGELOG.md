@@ -26,6 +26,11 @@ re-run to pick these up.
   roll already shows as rebuilt no longer has its new value subtracted
   as the baseline.
 - **Shop value.** New commercial space is valued at $450 per sq ft.
+- **Vehicle tax.** Vehicles per household rise from 1.4 to 1.8 (2.0 for
+  townhouses) and the city's $33 registration fee is counted, taking a
+  household from $809 to about $1,100 a year. The city template's $800-840
+  still divides a FY14 budget total; FY 2027 figures support the higher
+  number.
 
 ## Unreleased — design polish (December 2026)
 

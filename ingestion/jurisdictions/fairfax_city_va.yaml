@@ -33,6 +33,11 @@ tax:
     value: 4.13
     source: https://www.fairfaxva.gov/Government/Finance/Budget
     fy: FY2027 (rate unchanged; also FY2024 Rates & Levies, code 311210)
+  vehicle_registration_fee:
+    value: 33.0
+    source: https://fairfaxva.openbook.questica.com/#/budget-book/DA69D212-C02F-47F4-B92F-771352A43BB4
+    fy: FY2027 adopted (Personal Property Tax page — "The Vehicle Registration Fee
+      is $33.00 per annum"; acct 412013 Motor Vehicle Licenses $750,000)
   bpol_retail_rate_per_100:
     value: 0.20
     source: https://portal2.fairfaxva.gov/Budget/edoc/704029/19%20FY%202024%20Rates%20and%20Levies.pdf?dbid=0&repo=cityoffairfax

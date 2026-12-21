@@ -91,6 +91,9 @@ function formulaForMetric(name: string): string | null {
   if (name === "Personal property tax on resident vehicles (rough estimate)") {
     return String.raw`T_{\mathrm{pp}} \approx H \times \nu_{\mathrm{hh}} \times \bar{v}_{\mathrm{veh}} \times \frac{r_{\mathrm{pp}}}{100}`;
   }
+  if (name === "Vehicle registration fees (new households)") {
+    return String.raw`T_{\mathrm{reg}} = H \times \nu_{\mathrm{hh}} \times f_{\mathrm{veh}}`;
+  }
   if (name === "BPOL business license tax on project retail (rough estimate)") {
     return String.raw`\begin{aligned}
       B_{\mathrm{onsite}} &= F_{\mathrm{retail}}\,g_{\mathrm{sf}} - C_{\mathrm{own}} \\

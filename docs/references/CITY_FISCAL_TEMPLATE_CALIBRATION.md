@@ -139,7 +139,14 @@ The same division gives $1,568 per household. That is a ceiling: the
 personal property total includes business tangible property and the budget
 does not split it out. An ESTIMATE for household vehicles alone is about
 $1,100 (1.8 vehicles x $14,000 x 4.13% + $33 fee per vehicle). The model's
-rough estimate for multifamily households is $809 (1.4 vehicles), so the
+rough estimate for multifamily households was $809 (1.4 vehicles), so the
 city's published ranges understate vehicle tax by roughly $280-750 per
 home relative to current figures. `personal_property_per_household` is
 left unpinned because the residential share of the levy is not published.
+
+### `vehicles_per_household` = 1.8 flats (1.4-2.2), 2.0 townhouses (1.6-2.4)
+Raised from 1.4 on 2026-12-20, and the $33 registration fee
+(`tax.vehicle_registration_fee`) is now counted as its own revenue line.
+A household of flats now yields 1.8 x $14,000 x 4.13% + 1.8 x $33 = $1,100
+a year, up from $809. ESTIMATE: 1.8 is the citywide all-tenure average and
+new apartments may hold fewer vehicles, which the low bound of 1.4 covers.

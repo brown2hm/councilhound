@@ -61,6 +61,8 @@ class TaxRates(BaseModel):
     # (fallback) — fiscal.py uses whichever is pinned, actuals first
     personal_property_per_household: PinnedValue = Field(default_factory=PinnedValue)
     personal_property_rate_per_100: PinnedValue = Field(default_factory=PinnedValue)
+    # flat annual local fee per registered vehicle, $ (optional)
+    vehicle_registration_fee: PinnedValue = Field(default_factory=PinnedValue)
     bpol_retail_rate_per_100: PinnedValue = Field(default_factory=PinnedValue)
     # BPOL is levied by business class; professional/business-service rates run
     # several times the retail rate, so office tenants need their own
