@@ -109,8 +109,10 @@ export default function HomeBand({ docket, today }: { docket: DocketEntry[]; tod
               const name = e.body ? bodyLabel(e.body) : e.title;
               // a meeting under way whose listing carries no time is today's
               const when = e.starts_at ?? (e.in_progress ? `${today}T00:00:00` : null);
+              // relative: the strip's sr-only labels are absolutely placed;
+              // without it they hang off the page and phones scroll sideways
               return (
-                <li key={e.event_id} className="flex w-[82%] min-w-0 shrink-0 snap-start overflow-hidden rounded-lg border border-hairline bg-white sm:w-auto sm:flex-1 sm:shrink">
+                <li key={e.event_id} className="relative flex w-[82%] min-w-0 shrink-0 snap-start overflow-hidden rounded-lg border border-hairline bg-white sm:w-auto sm:flex-1 sm:shrink">
                   <Link
                     href={meetingHref(e)}
                     aria-label={`${name}${when ? `, ${fmt(when, { weekday: "long", month: "long", day: "numeric" })}` : ""}`}

@@ -329,7 +329,15 @@ def drop_address_repeats(topics: list[dict], positions: dict[str, int] | None = 
     positions = positions or {}
     matters = [t for t in topics if t["entity_type"] != "location"]
 
+    def same_item(a: dict | None, b: dict | None) -> bool:
+        return bool(a and b) and a["meeting_id"] == b["meeting_id"] and (
+            a.get("item_label"), a.get("item_title")) == (b.get("item_label"), b.get("item_title"))
+
     def site_of_a_matter(t: dict) -> bool:
+        # carried over from an earlier meeting: a repeat when its case was
+        # carried over from the same agenda item
+        if t.get("deferred_from"):
+            return any(same_item(t["deferred_from"], m.get("deferred_from")) for m in matters)
         addr = _plain(t["name"])
         if any(addr in _plain(m.get("agenda_context")) for m in matters):
             return True
@@ -340,7 +348,7 @@ def drop_address_repeats(topics: list[dict], positions: dict[str, int] | None = 
 
     return [t for t in topics
             if not (t["entity_type"] == "location" and _ADDRESS.match(t["name"] or "")
-                    and not t.get("deferred_from") and site_of_a_matter(t))]
+                    and site_of_a_matter(t))]
 
 
 def _topic_row(session: Session, entity: Entity, n: int, last_date) -> dict:
