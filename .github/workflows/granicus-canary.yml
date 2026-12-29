@@ -36,8 +36,9 @@ jobs:
         run: |
           uv run python - <<'EOF'
           from councilhound.config import GRANICUS_VIEW_IDS, JURISDICTION
+          from councilhound import http
           from councilhound.scraper.granicus import (
-              fetch_index_points, list_meetings, list_upcoming,
+              GRANICUS_BASE_URL, fetch_index_points, list_meetings, list_upcoming,
           )
 
           c = JURISDICTION.granicus.canary
@@ -82,15 +83,22 @@ jobs:
 
           # The upcoming table drifted alone once (event_id moved into a
           # data attribute) while every archive assertion stayed green, so
-          # it needs its own check.
-          assert len(upcoming) >= c.min_upcoming, \
+          # it needs its own check. The County lists a meeting only a week or
+          # two out, so between meetings its pages say "Currently there are no
+          # agendas ready..." - zero is right then, but only if every view
+          # says so.
+          none_posted = not upcoming and all(
+              "currently there are no" in http.get(
+                  f"{GRANICUS_BASE_URL}/ViewPublisher.php?view_id={v}").text.lower()
+              for v in GRANICUS_VIEW_IDS)
+          assert none_posted or len(upcoming) >= c.min_upcoming, \
               f"only {len(upcoming)} upcoming events parsed - markup drift?"
           assert all(e.event_id for e in upcoming), "upcoming event missing event_id"
           dated = [e for e in upcoming if e.starts_at or e.in_progress]
           assert len(dated) >= min(c.min_upcoming, len(upcoming)), \
               f"only {len(dated)}/{len(upcoming)} upcoming events have a date"
           in_scope = [e for e in upcoming if e.body]
-          assert in_scope, "no tracked-body meetings in the upcoming table"
+          assert none_posted or in_scope, "no tracked-body meetings in the upcoming table"
 
           print(f"OK {JURISDICTION.slug}: {len(meetings)} meetings; recent 10: {with_agenda} agendas, "
                 f"{with_audio} mp3s, {with_video} videos; index points by clip {tried}; "
