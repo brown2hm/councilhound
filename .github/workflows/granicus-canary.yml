@@ -36,8 +36,9 @@ jobs:
         run: |
           uv run python - <<'EOF'
           from councilhound.config import GRANICUS_VIEW_IDS, JURISDICTION
+          from councilhound import http
           from councilhound.scraper.granicus import (
-              fetch_index_points, list_meetings, list_upcoming,
+              GRANICUS_BASE_URL, fetch_index_points, list_meetings, list_upcoming,
           )
 
           c = JURISDICTION.granicus.canary
@@ -62,28 +63,44 @@ jobs:
               assert with_video >= c.min_recent_audio, \
                   f"only {with_video}/10 recent meetings have video links"
 
-          # watch links depend on MediaPlayer index-point markup — check a
-          # recent recorded meeting still yields markers (durations are
-          # null on archives without a Duration column, so fall back to the
-          # most recent recorded clip)
+          # watch links depend on MediaPlayer index-point markup. Staff don't
+          # index every recording (short committee meetings often have no
+          # markers), so one bare clip proves nothing: try the recent
+          # recordings, hour-plus ones first where the archive gives a
+          # duration, until one yields markers. Real markup drift empties
+          # them all.
           recorded = [m for m in recent if m.audio_url or m.video_url]
-          probe = next((m for m in recorded if (m.duration_seconds or 0) > 3600), recorded[0])
-          points = fetch_index_points(probe.clip_id, probe.view_id)
-          assert len(points) >= 3, f"only {len(points)} index points on clip {probe.clip_id}"
+          assert recorded, "no recent recordings to probe for index points"
+          recorded.sort(key=lambda m: (m.duration_seconds or 0) <= 3600)
+          tried = {}
+          for probe in recorded:
+              points = fetch_index_points(probe.clip_id, probe.view_id)
+              tried[probe.clip_id] = len(points)
+              if len(points) >= 3:
+                  break
+          else:
+              raise AssertionError(f"no recent recording has 3+ index points - markup drift? {tried}")
 
           # The upcoming table drifted alone once (event_id moved into a
           # data attribute) while every archive assertion stayed green, so
-          # it needs its own check.
-          assert len(upcoming) >= c.min_upcoming, \
+          # it needs its own check. The County lists a meeting only a week or
+          # two out, so between meetings its pages say "Currently there are no
+          # agendas ready..." - zero is right then, but only if every view
+          # says so.
+          none_posted = not upcoming and all(
+              "currently there are no" in http.get(
+                  f"{GRANICUS_BASE_URL}/ViewPublisher.php?view_id={v}").text.lower()
+              for v in GRANICUS_VIEW_IDS)
+          assert none_posted or len(upcoming) >= c.min_upcoming, \
               f"only {len(upcoming)} upcoming events parsed - markup drift?"
           assert all(e.event_id for e in upcoming), "upcoming event missing event_id"
           dated = [e for e in upcoming if e.starts_at or e.in_progress]
           assert len(dated) >= min(c.min_upcoming, len(upcoming)), \
               f"only {len(dated)}/{len(upcoming)} upcoming events have a date"
           in_scope = [e for e in upcoming if e.body]
-          assert in_scope, "no tracked-body meetings in the upcoming table"
+          assert none_posted or in_scope, "no tracked-body meetings in the upcoming table"
 
           print(f"OK {JURISDICTION.slug}: {len(meetings)} meetings; recent 10: {with_agenda} agendas, "
-                f"{with_audio} mp3s, {with_video} videos; {len(points)} index points on clip "
-                f"{probe.clip_id}; {len(upcoming)} upcoming ({len(in_scope)} in scope)")
+                f"{with_audio} mp3s, {with_video} videos; index points by clip {tried}; "
+                f"{len(upcoming)} upcoming ({len(in_scope)} in scope)")
           EOF
